@@ -66,6 +66,7 @@ try
     Drag(fx.X + 60, fx.Y + 12, fy.X + fy.Width / 2, fy.Y + fy.Height / 2);
     Check("dropping a window on another swaps them", () => Window.Frame(x) == fy && Window.Frame(y) == fx);
     var (l, r) = LeftAndRightNeighbours(a, b, c, d);
+    Focus(l);
     var (fl, fr) = (Window.Frame(l), Window.Frame(r));
     Drag(fl.Right + 1, fl.Y + fl.Height / 2, fl.Right - 59, fl.Y + fl.Height / 2);
     Check("dragging an edge resizes both sides of the split", () =>
