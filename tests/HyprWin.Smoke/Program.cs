@@ -63,7 +63,7 @@ try
     // Drag the title bar of one window onto another, then the edge between two windows.
     Focus(x); // raises it above the dialog
     var (fx, fy) = (Window.Frame(x), Window.Frame(y));
-    Drag(fx.X + fx.Width / 2, fx.Y + 12, fy.X + fy.Width / 2, fy.Y + fy.Height / 2);
+    Drag(fx.X + 60, fx.Y + 12, fy.X + fy.Width / 2, fy.Y + fy.Height / 2);
     Check("dropping a window on another swaps them", () => Window.Frame(x) == fy && Window.Frame(y) == fx);
     var (l, r) = LeftAndRightNeighbours(a, b, c, d);
     var (fl, fr) = (Window.Frame(l), Window.Frame(r));
