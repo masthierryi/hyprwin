@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- A console program, so --list and --debug behave in terminals and pipes; app.manifest keeps the console away otherwise. -->
+    <!-- A console program, so its output works in terminals and pipes; app.manifest keeps the console away otherwise. -->
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>hyprwin</AssemblyName>
