@@ -12,6 +12,15 @@ int failures = 0;
 WndProc proc = (hwnd, msg, w, l) => DefWindowProc(hwnd, msg, w, l);
 RegisterClass("HyprWinSmoke", proc);
 
+// Other windows would be tiled among ours, so get them out of the way for the duration of the test.
+List<nint> others = [];
+EnumWindows((hwnd, _) =>
+{
+    if (Window.IsShown(hwnd) && WindowClassifier.Classify(Window.Info(hwnd), new Config()) != WindowKind.Ignore) others.Add(hwnd);
+    return true;
+}, 0);
+foreach (nint w in others) ShowWindowAsync(w, SW_SHOWMINNOACTIVE);
+
 nint a = Open("A", WS_OVERLAPPEDWINDOW, 60), b = Open("B", WS_OVERLAPPEDWINDOW, 120), c = Open("C", WS_OVERLAPPEDWINDOW, 180);
 nint dialog = Open("Dialog", WS_CAPTION | WS_SYSMENU, 240);
 nint tool = Open("Tool", WS_OVERLAPPEDWINDOW, 300, WS_EX_TOOLWINDOW);
@@ -38,28 +47,38 @@ try
     Check("SUPER+SHIFT+Left swaps windows", () => Window.Frame(x) == ry && Window.Frame(y) == rx);
 
     Press(Win, 'V');
-    nint[] others = new[] { a, b, c, d }.Where(w => w != y).ToArray();
-    Check("SUPER+V floats a window back at its old place", () => Unmoved(y) && Tiled(others));
+    nint[] remaining = new[] { a, b, c, d }.Where(w => w != y).ToArray();
+    Check("SUPER+V floats a window back at its old place", () => Unmoved(y) && Tiled(remaining));
     Press(Win, 'V');
     Check("SUPER+V tiles it again", () => Tiled(a, b, c, d));
 
     ShowWindowAsync(y, SW_SHOWMINNOACTIVE);
-    Check("minimizing gives the space to the others", () => IsIconic(y) && Tiled(others));
+    Check("minimizing gives the space to the others", () => IsIconic(y) && Tiled(remaining));
     ShowWindowAsync(y, SW_SHOWNOACTIVATE);
     Check("restoring brings it back", () => Tiled(a, b, c, d));
 
     SetWindowPos(x, 0, 700, 30, 300, 200, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     Check("a window that moves itself is put back", () => Tiled(a, b, c, d));
 
+    // Drag the title bar of one window onto another, then the edge between two windows.
+    var (fx, fy) = (Window.Frame(x), Window.Frame(y));
+    Drag(fx.X + fx.Width / 2, fx.Y + 12, fy.X + fy.Width / 2, fy.Y + fy.Height / 2);
+    Check("dropping a window on another swaps them", () => Window.Frame(x) == fy && Window.Frame(y) == fx);
+    var (l, r) = LeftAndRightNeighbours(a, b, c, d);
+    var (fl, fr) = (Window.Frame(l), Window.Frame(r));
+    Drag(fl.Right + 1, fl.Y + fl.Height / 2, fl.Right - 59, fl.Y + fl.Height / 2);
+    Check("dragging an edge resizes both sides of the split", () =>
+        Tiled(a, b, c, d) && Math.Abs(Window.Frame(l).Right - fl.Right + 60) <= 1 && Math.Abs(Window.Frame(r).X - fr.X + 60) <= 1);
+
     Focus(y);
     Press(Win, 'Q');
-    Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(others));
-    nint[] rest = others.Append(dialog).Append(tool).ToArray();
+    Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(remaining));
+    nint[] rest = remaining.Append(dialog).Append(tool).ToArray();
 
     Press(Ctrl, Alt, Shift, 'P');
     Check("Ctrl+Alt+Shift+P restores every window", () => Unmoved(rest));
     Press(Ctrl, Alt, Shift, 'P');
-    Check("Ctrl+Alt+Shift+P again resumes tiling", () => Tiled(others));
+    Check("Ctrl+Alt+Shift+P again resumes tiling", () => Tiled(remaining));
 
     Press(Ctrl, Alt, Shift, 'Q');
     Check("Ctrl+Alt+Shift+Q exits cleanly", () => hyprwin.HasExited && hyprwin.ExitCode == 0);
@@ -68,6 +87,7 @@ try
 finally
 {
     if (!hyprwin.HasExited) hyprwin.Kill();
+    foreach (nint w in others) ShowWindowAsync(w, SW_SHOWNOACTIVATE);
 }
 Console.WriteLine(failures == 0 ? "All passed" : $"{failures} FAILED");
 GC.KeepAlive(proc);
@@ -128,6 +148,28 @@ void Focus(nint hwnd)
     SendKeys(0, ((ushort)0xE8, true)); // Windows only lets the process with the last input change the focus
     SetForegroundWindow(hwnd);
     Check($"(focus {Window.Info(hwnd).Title})", () => GetForegroundWindow() == hwnd);
+}
+
+static unsafe void Drag(int x1, int y1, int x2, int y2)
+{
+    const uint Move = 1, Down = 2, Up = 4, Absolute = 0x8000;
+    var info = new MONITORINFO { Size = 40 };
+    GetMonitorInfo(MonitorFromPoint(default, MONITOR_DEFAULTTONEAREST), ref info);
+    void Mouse(int x, int y, uint button)
+    {
+        var input = new INPUT();
+        input.U.Mouse = new MOUSEINPUT
+        {
+            Dx = (int)((x + 0.5) * 65536 / info.Monitor.Right), Dy = (int)((y + 0.5) * 65536 / info.Monitor.Bottom),
+            Flags = Move | Absolute | button,
+        };
+        SendInput(1, &input, sizeof(INPUT));
+        Thread.Sleep(30);
+    }
+    Mouse(x1, y1, 0);
+    Mouse(x1, y1, Down);
+    for (int i = 1; i <= 10; i++) Mouse(x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10, 0);
+    Mouse(x2, y2, Up);
 }
 
 static void Press(params ushort[] keys)

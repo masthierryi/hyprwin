@@ -20,18 +20,3 @@ jobs:
         run: src\HyprWin\bin\Release\net10.0-windows\hyprwin.exe --list
       - name: End-to-end test
         run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows/hyprwin.exe
-      - name: TEMPORARY screenshot
-        if: always()
-        shell: pwsh
-        run: |
-          Start-Process notepad; Start-Process charmap; Start-Process mmc; Start-Process msinfo32; Start-Sleep 5
-          $exe = "src/HyprWin/bin/Release/net10.0-windows/hyprwin.exe"
-          Start-Process $exe -ArgumentList '--debug'; Start-Sleep 5
-          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
-          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $b.Size)
-          $m = [IO.MemoryStream]::new(); $bmp.Save($m, [Drawing.Imaging.ImageFormat]::Png)
-          "SHOT:" + [Convert]::ToBase64String($m.ToArray())
-          taskkill /im hyprwin.exe; Start-Sleep 2
-          Get-Content "$env:LOCALAPPDATA/HyprWin/hyprwin.log"

@@ -20,7 +20,6 @@ internal static class Program
     private static int Main(string[] args)
     {
         bool list = args.Contains("--list"), debug = args.Contains("--debug");
-        if (list || debug || args.Length > 0) AttachConsole(unchecked((uint)-1)); // a GUI exe has no console of its own
         if (args.Any(a => a is not ("--list" or "--debug")))
         {
             Console.WriteLine("Usage: hyprwin [--debug | --list]\n"
@@ -37,6 +36,7 @@ internal static class Program
             return 1;
         }
 
+        if (!debug) CloseOwnConsole();
         Log.Verbose = debug;
         Log.Open();
         Log.Info($"HyprWin {typeof(Program).Assembly.GetName().Version} on {Environment.OSVersion.VersionString}");
@@ -106,6 +106,13 @@ internal static class Program
             Log.Error($"Message 0x{msg:X} failed", e);
         }
         return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    /// <summary>Closes the console window Windows opened just for us. One shared with a terminal stays, so Ctrl+C works.</summary>
+    private static unsafe void CloseOwnConsole()
+    {
+        uint pid;
+        if (GetConsoleProcessList(&pid, 1) == 1) FreeConsole();
     }
 
     private static int ListWindows()

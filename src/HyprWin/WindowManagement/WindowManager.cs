@@ -68,9 +68,9 @@ internal sealed unsafe class WindowManager
             if (hook == 0) throw new Win32Exception("SetWinEventHook failed");
             _eventHooks.Add(hook);
         }
-        _active = GetForegroundWindow();
         UpdateMonitors();
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
+        OnForeground(GetForegroundWindow());
         ArrangeDirty();
         Log.Info($"Managing {_windows.Count} windows on {_monitors.Count} monitors");
     }

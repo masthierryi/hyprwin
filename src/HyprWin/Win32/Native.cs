@@ -165,7 +165,8 @@ internal static unsafe partial class Native
     [LibraryImport("kernel32.dll")] public static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
     [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool CloseHandle(nint handle);
     [LibraryImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool QueryFullProcessImageName(nint process, uint flags, char* name, ref uint size);
-    [LibraryImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool AttachConsole(uint pid);
+    [LibraryImport("kernel32.dll")] public static partial uint GetConsoleProcessList(uint* pids, uint count);
+    [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool FreeConsole();
 
     /// <summary>Registers a window class. The caller must keep <paramref name="proc"/> alive for the life of the process.</summary>
     public static void RegisterClass(string name, WndProc proc)
