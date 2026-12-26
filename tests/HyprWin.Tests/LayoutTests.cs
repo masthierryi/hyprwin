@@ -91,6 +91,7 @@ public class LayoutTests
     [InlineData(2, Direction.Down, 3)]
     [InlineData(3, Direction.Left, 1)]
     [InlineData(1, Direction.Left, null)]
+    [InlineData(2, Direction.Right, null)] // 4 is further right, but below
     public void Focus_moves_to_the_window_next_to_it(int from, Direction direction, int? expected)
     {
         var boxes = Boxes(With(4));

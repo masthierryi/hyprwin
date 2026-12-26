@@ -26,10 +26,12 @@ public static class Geometry
         };
 
         var f = Project(from, direction);
+        bool SideBySide((int Near, int Far, int Lo, int Hi) c) => c.Lo < f.Hi && c.Hi > f.Lo;
         return candidates
             .Select(c => (c.Id, P: Project(c.Rect, direction)))
             .Where(c => c.P.Near + c.P.Far > f.Near + f.Far)
-            .OrderBy(c => c.P.Lo < f.Hi && c.P.Hi > f.Lo ? 0 : 1)          // side by side beats diagonal
+            .Where(c => SideBySide(c.P) || c.P.Near >= f.Far)              // a window below is not "to the right"
+            .OrderBy(c => SideBySide(c.P) ? 0 : 1)                         // side by side beats diagonal
             .ThenBy(c => Math.Max(0, c.P.Near - f.Far))                    // then the closest one
             .ThenBy(c => Math.Abs(c.P.Lo + c.P.Hi - f.Lo - f.Hi))          // then the best aligned one
             .Select(c => (nint?)c.Id)
