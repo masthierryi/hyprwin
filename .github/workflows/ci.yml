@@ -20,38 +20,18 @@ jobs:
         run: src\HyprWin\bin\Release\net10.0-windows\hyprwin.exe --list
       - name: End-to-end test
         run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows/hyprwin.exe
-      - name: TEMPORARY probe of API limits on another process's window
+      - name: TEMPORARY screenshot
         if: always()
         shell: pwsh
         run: |
-          Add-Type -TypeDefinition @'
-          using System; using System.Runtime.InteropServices;
-          [ComImport, Guid("a5cd92ff-29be-454c-8d04-d82879fb3f1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-          public interface IVDM {
-            [PreserveSig] int IsOnCurrent(IntPtr h, out int on);
-            [PreserveSig] int GetId(IntPtr h, out Guid id);
-            [PreserveSig] int Move(IntPtr h, ref Guid id);
-          }
-          public static class P {
-            [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
-            [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
-            [DllImport("user32.dll", SetLastError=true)] public static extern int GetWindowLongW(IntPtr h, int i);
-            [DllImport("user32.dll", SetLastError=true)] public static extern int SetWindowLongW(IntPtr h, int i, int v);
-            [DllImport("user32.dll", SetLastError=true)] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint k, byte a, uint f);
-            public static string Vdm(IntPtr h) {
-              var m = (IVDM)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("aa509086-5ca9-4c25-8f95-589d3c07b48a")));
-              Guid id; int g = m.GetId(h, out id); int mv = m.Move(h, ref id);
-              return string.Format("GetWindowDesktopId=0x{0:X8} id={1} MoveWindowToDesktop=0x{2:X8}", g, id, mv);
-            }
-          }
-          '@
-          [Environment]::OSVersion.Version.ToString()
-          $p = Start-Process mmc.exe -PassThru; Start-Sleep 4; $p.Refresh(); $h = $p.MainWindowHandle; "hwnd $h"
-          foreach ($t in @(@('BORDER_COLOR',34,0xFF),@('CORNER_PREFERENCE',33,1),@('TRANSITIONS_FORCEDISABLED',3,1),@('CLOAK',13,1))) {
-            $v = [int]$t[2]; "{0} = 0x{1:X8}" -f $t[0], [P]::DwmSetWindowAttribute($h, $t[1], [ref]$v, 4)
-          }
-          $c = 0; $null = [P]::DwmGetWindowAttribute($h, 14, [ref]$c, 4); "cloaked now: $c"
-          $null = [P]::SetWindowLongW($h, -20, [P]::GetWindowLongW($h, -20) -bor 0x80000)
-          "opacity: $([P]::SetLayeredWindowAttributes($h, 0, 200, 2))"
-          try { [P]::Vdm($h) } catch { "VDM: $_" }
-          Stop-Process $p
+          Start-Process notepad; Start-Process charmap; Start-Process mmc; Start-Process msinfo32; Start-Sleep 5
+          $exe = "src/HyprWin/bin/Release/net10.0-windows/hyprwin.exe"
+          Start-Process $exe -ArgumentList '--debug'; Start-Sleep 5
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $m = [IO.MemoryStream]::new(); $bmp.Save($m, [Drawing.Imaging.ImageFormat]::Png)
+          "SHOT:" + [Convert]::ToBase64String($m.ToArray())
+          taskkill /im hyprwin.exe; Start-Sleep 2
+          Get-Content "$env:LOCALAPPDATA/HyprWin/hyprwin.log"

@@ -1,0 +1,204 @@
+using System.Runtime.InteropServices;
+
+namespace HyprWin.Win32;
+
+/// <summary>Raw Win32 declarations. Names and constants match the Windows SDK headers.</summary>
+internal static unsafe partial class Native
+{
+    // Window messages
+    public const uint WM_CLOSE = 0x10, WM_ERASEBKGND = 0x14, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E,
+        WM_QUIT = 0x12, WM_HOTKEY = 0x312, WM_APP = 0x8000,
+        WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
+    public const int SPI_SETWORKAREA = 0x2F;
+
+    // WinEvents
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x3, EVENT_SYSTEM_MOVESIZESTART = 0xA, EVENT_SYSTEM_MOVESIZEEND = 0xB,
+        EVENT_SYSTEM_MINIMIZESTART = 0x16, EVENT_SYSTEM_MINIMIZEEND = 0x17,
+        EVENT_OBJECT_DESTROY = 0x8001, EVENT_OBJECT_SHOW = 0x8002, EVENT_OBJECT_HIDE = 0x8003,
+        EVENT_OBJECT_LOCATIONCHANGE = 0x800B, EVENT_OBJECT_NAMECHANGE = 0x800C,
+        EVENT_OBJECT_CLOAKED = 0x8017, EVENT_OBJECT_UNCLOAKED = 0x8018;
+    public const uint WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
+
+    // Window styles and positioning
+    public const uint WS_POPUP = 0x80000000;
+    public const uint WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
+    public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+    public const uint GA_ROOT = 2, GW_OWNER = 4;
+    public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
+    public const int SW_HIDE = 0, SW_SHOWMAXIMIZED = 3, SW_SHOWNOACTIVATE = 4, SW_SHOWMINNOACTIVE = 7;
+    public const uint WPF_RESTORETOMAXIMIZED = 2, WPF_ASYNCWINDOWPLACEMENT = 4;
+    public const uint LWA_ALPHA = 2;
+    public const int RGN_DIFF = 4;
+    public const uint MONITOR_DEFAULTTONEAREST = 2;
+
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9, DWMWA_CLOAKED = 14;
+
+    // Input
+    public const int WH_KEYBOARD_LL = 13;
+    public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_NOREPEAT = 0x4000;
+    public const uint KEYEVENTF_KEYUP = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSG { public nint Hwnd; public uint Message; public nint WParam, LParam; public uint Time; public POINT Pt; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WNDCLASSEXW
+    {
+        public uint Size, Style;
+        public nint WndProc;
+        public int ClsExtra, WndExtra;
+        public nint Instance, Icon, Cursor, Background, MenuName, ClassName, IconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPLACEMENT
+    {
+        public uint Length, Flags;
+        public int ShowCmd;
+        public POINT MinPosition, MaxPosition;
+        public RECT NormalPosition;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO { public uint Size; public RECT Monitor, Work; public uint Flags; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT { public uint VkCode, ScanCode, Flags, Time; public nint ExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT { public ushort Vk, Scan; public uint Flags, Time; public nint ExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEINPUT { public int Dx, Dy; public uint MouseData, Flags, Time; public nint ExtraInfo; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    public struct INPUTUNION
+    {
+        [FieldOffset(0)] public MOUSEINPUT Mouse; // the largest member, so the size is right
+        [FieldOffset(0)] public KEYBDINPUT Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT { public uint Type; public INPUTUNION U; } // Type: 0 = mouse, 1 = keyboard
+
+    public delegate nint WndProc(nint hwnd, uint msg, nint wParam, nint lParam);
+    public delegate nint HookProc(int code, nint wParam, nint lParam);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public delegate bool MonitorEnumProc(nint monitor, nint hdc, nint rect, nint lParam);
+    public delegate void WinEventProc(nint hook, uint ev, nint hwnd, int idObject, int idChild, uint thread, uint time);
+
+    // Window queries. None of these send a message to the target, so a hung app cannot block us.
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool EnumWindows(EnumWindowsProc proc, nint lParam);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsWindow(nint hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsWindowVisible(nint hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsIconic(nint hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsZoomed(nint hwnd);
+    [LibraryImport("user32.dll")] public static partial nint GetAncestor(nint hwnd, uint flags);
+    [LibraryImport("user32.dll")] public static partial nint GetWindow(nint hwnd, uint cmd);
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW")] public static partial int GetWindowLong(nint hwnd, int index);
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW")] public static partial int GetWindowText(nint hwnd, char* text, int max);
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")] public static partial int GetClassName(nint hwnd, char* text, int max);
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)] public static partial nint FindWindowEx(nint parent, nint after, string? cls, string? title);
+    [LibraryImport("user32.dll")] public static partial uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetWindowRect(nint hwnd, out RECT rect);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetWindowPlacement(nint hwnd, ref WINDOWPLACEMENT placement);
+    [LibraryImport("user32.dll")] public static partial nint GetForegroundWindow();
+    [LibraryImport("dwmapi.dll")] public static partial int DwmGetWindowAttribute(nint hwnd, int attribute, void* value, int size);
+
+    // Window changes
+    [LibraryImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    [LibraryImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWindowPlacement(nint hwnd, in WINDOWPLACEMENT placement);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShowWindowAsync(nint hwnd, int cmd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetForegroundWindow(nint hwnd);
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostMessage(nint hwnd, uint msg, nint wParam, nint lParam);
+
+    // Our own windows
+    [LibraryImport("user32.dll", EntryPoint = "RegisterClassExW", SetLastError = true)] public static partial ushort RegisterClassEx(in WNDCLASSEXW cls);
+    [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint CreateWindowEx(uint exStyle, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool DestroyWindow(nint hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShowWindow(nint hwnd, int cmd);
+    [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")] public static partial nint DefWindowProc(nint hwnd, uint msg, nint wParam, nint lParam);
+    [LibraryImport("user32.dll", EntryPoint = "GetMessageW", SetLastError = true)] public static partial int GetMessage(out MSG msg, nint hwnd, uint min, uint max);
+    [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")] public static partial nint DispatchMessage(in MSG msg);
+    [LibraryImport("user32.dll")] public static partial void PostQuitMessage(int code);
+    [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostThreadMessage(uint thread, uint msg, nint wParam, nint lParam);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    [LibraryImport("user32.dll")] public static partial int SetWindowRgn(nint hwnd, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool InvalidateRect(nint hwnd, nint rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
+    [LibraryImport("user32.dll")] public static partial int FillRect(nint hdc, in RECT rect, nint brush);
+    [LibraryImport("gdi32.dll")] public static partial nint CreateSolidBrush(uint color);
+    [LibraryImport("gdi32.dll")] public static partial nint CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+    [LibraryImport("gdi32.dll")] public static partial int CombineRgn(nint dest, nint a, nint b, int mode);
+    [LibraryImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool DeleteObject(nint obj);
+
+    // Monitors
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool EnumDisplayMonitors(nint hdc, nint clip, MonitorEnumProc proc, nint lParam);
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetMonitorInfo(nint monitor, ref MONITORINFO info);
+    [LibraryImport("user32.dll")] public static partial nint MonitorFromWindow(nint hwnd, uint flags);
+    [LibraryImport("user32.dll")] public static partial nint MonitorFromPoint(POINT pt, uint flags);
+    [LibraryImport("shcore.dll")] public static partial int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
+    // Hooks and input
+    [LibraryImport("user32.dll", SetLastError = true)] public static partial nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnhookWinEvent(nint hook);
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowsHookExW", SetLastError = true)] public static partial nint SetWindowsHookEx(int type, HookProc proc, nint module, uint thread);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnhookWindowsHookEx(nint hook);
+    [LibraryImport("user32.dll")] public static partial nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+    [LibraryImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnregisterHotKey(nint hwnd, int id);
+    [LibraryImport("user32.dll")] public static partial short GetAsyncKeyState(int vk);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetCursorPos(out POINT pt);
+    [LibraryImport("user32.dll", SetLastError = true)] public static partial uint SendInput(uint count, INPUT* inputs, int size);
+
+    // Processes
+    [LibraryImport("kernel32.dll")] public static partial uint GetCurrentThreadId();
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")] public static partial nint GetModuleHandle(nint name);
+    [LibraryImport("kernel32.dll")] public static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
+    [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool CloseHandle(nint handle);
+    [LibraryImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool QueryFullProcessImageName(nint process, uint flags, char* name, ref uint size);
+    [LibraryImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool AttachConsole(uint pid);
+
+    /// <summary>Registers a window class. The caller must keep <paramref name="proc"/> alive for the life of the process.</summary>
+    public static void RegisterClass(string name, WndProc proc)
+    {
+        fixed (char* p = name)
+        {
+            var cls = new WNDCLASSEXW
+            {
+                Size = (uint)sizeof(WNDCLASSEXW),
+                WndProc = Marshal.GetFunctionPointerForDelegate(proc),
+                Instance = GetModuleHandle(0),
+                ClassName = (nint)p,
+            };
+            if (RegisterClassEx(cls) == 0)
+                throw new System.ComponentModel.Win32Exception();
+        }
+    }
+
+    public static void SendKeys(nint extraInfo, params ReadOnlySpan<(ushort Vk, bool Up)> keys)
+    {
+        var inputs = stackalloc INPUT[keys.Length];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            inputs[i].Type = 1;
+            inputs[i].U.Keyboard = new KEYBDINPUT { Vk = keys[i].Vk, Flags = keys[i].Up ? KEYEVENTF_KEYUP : 0, ExtraInfo = extraInfo };
+        }
+        SendInput((uint)keys.Length, inputs, sizeof(INPUT));
+    }
+
+    /// <summary>Runs the calling thread's message loop until WM_QUIT.</summary>
+    public static void RunMessageLoop()
+    {
+        while (GetMessage(out var msg, 0, 0, 0) > 0)
+            DispatchMessage(msg);
+    }
+}
