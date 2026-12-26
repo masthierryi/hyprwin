@@ -1,0 +1,49 @@
+namespace HyprWin.Core;
+
+public enum Direction { Left, Right, Up, Down }
+
+/// <summary>A rectangle in physical screen pixels.</summary>
+public readonly record struct Rect(int X, int Y, int Width, int Height)
+{
+    public int Right => X + Width;
+    public int Bottom => Y + Height;
+
+    public bool Contains(int x, int y) => x >= X && x < Right && y >= Y && y < Bottom;
+}
+
+public static class Geometry
+{
+    /// <summary>The candidate to go to when moving from <paramref name="from"/> in a direction, or null.</summary>
+    public static nint? Neighbor(Rect from, Direction direction, IEnumerable<(nint Id, Rect Rect)> candidates)
+    {
+        // Rotate/mirror everything so the question is always "what is to the right?".
+        static (int Near, int Far, int Lo, int Hi) Project(Rect r, Direction d) => d switch
+        {
+            Direction.Right => (r.X, r.Right, r.Y, r.Bottom),
+            Direction.Left => (-r.Right, -r.X, r.Y, r.Bottom),
+            Direction.Down => (r.Y, r.Bottom, r.X, r.Right),
+            _ => (-r.Bottom, -r.Y, r.X, r.Right),
+        };
+
+        var f = Project(from, direction);
+        return candidates
+            .Select(c => (c.Id, P: Project(c.Rect, direction)))
+            .Where(c => c.P.Near + c.P.Far > f.Near + f.Far)
+            .OrderBy(c => c.P.Lo < f.Hi && c.P.Hi > f.Lo ? 0 : 1)          // side by side beats diagonal
+            .ThenBy(c => Math.Max(0, c.P.Near - f.Far))                    // then the closest one
+            .ThenBy(c => Math.Abs(c.P.Lo + c.P.Hi - f.Lo - f.Hi))          // then the best aligned one
+            .Select(c => (nint?)c.Id)
+            .FirstOrDefault();
+    }
+
+    /// <summary>Shrinks a layout box: outer gap on the sides touching the area's edge, inner gap elsewhere.</summary>
+    public static Rect ApplyGaps(Rect box, Rect area, int inner, int outer)
+    {
+        int left = box.X == area.X ? outer : inner;
+        int top = box.Y == area.Y ? outer : inner;
+        int right = box.Right == area.Right ? outer : inner;
+        int bottom = box.Bottom == area.Bottom ? outer : inner;
+        return new Rect(box.X + left, box.Y + top,
+            Math.Max(1, box.Width - left - right), Math.Max(1, box.Height - top - bottom));
+    }
+}

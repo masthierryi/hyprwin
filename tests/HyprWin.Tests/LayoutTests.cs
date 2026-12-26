@@ -1,0 +1,100 @@
+using HyprWin.Core;
+using HyprWin.Core.Layouts;
+
+namespace HyprWin.Tests;
+
+public class LayoutTests
+{
+    private static readonly Rect Area = new(100, 50, 1600, 900);
+
+    private static DwindleLayout With(int count)
+    {
+        var layout = new DwindleLayout();
+        for (nint w = 1; w <= count; w++) layout.Add(w, w - 1); // like opening windows one after another
+        return layout;
+    }
+
+    private static Dictionary<nint, Rect> Boxes(ILayout layout) => layout.Arrange(Area).ToDictionary(p => p.Window, p => p.Box);
+
+    [Fact]
+    public void Splits_alternate_and_shrink_towards_the_newest_window()
+    {
+        var boxes = Boxes(With(4));
+        Assert.Equal(new Rect(100, 50, 800, 900), boxes[1]);
+        Assert.Equal(new Rect(900, 50, 800, 450), boxes[2]);
+        Assert.Equal(new Rect(900, 500, 400, 450), boxes[3]);
+        Assert.Equal(new Rect(1300, 500, 400, 450), boxes[4]);
+    }
+
+    [Fact]
+    public void Any_sequence_of_changes_covers_the_area_exactly_without_overlap()
+    {
+        var random = new Random(1);
+        var layout = new DwindleLayout();
+        List<nint> open = [];
+        for (nint step = 1; step <= 500; step++)
+        {
+            nint Any() => open[random.Next(open.Count)];
+            switch (open.Count == 0 ? 0 : random.Next(open.Count > 8 ? 1 : 0, 4))
+            {
+                case 0: layout.Add(step, open.Count == 0 ? 0 : Any()); open.Add(step); break;
+                case 1: var gone = Any(); layout.Remove(gone); open.Remove(gone); break;
+                case 2: layout.Swap(Any(), Any()); break;
+                case 3: layout.MoveEdge(Any(), (Direction)random.Next(4), random.Next(-80, 80)); break;
+            }
+            var boxes = Boxes(layout);
+            Assert.Equal(open.Order(), boxes.Keys.Order());
+            if (open.Count == 0) continue;
+            Assert.Equal((long)Area.Width * Area.Height, boxes.Values.Sum(b => (long)b.Width * b.Height));
+            foreach (var a in boxes)
+                foreach (var b in boxes.Where(b => b.Key > a.Key))
+                    Assert.False(a.Value.X < b.Value.Right && b.Value.X < a.Value.Right
+                        && a.Value.Y < b.Value.Bottom && b.Value.Y < a.Value.Bottom);
+        }
+    }
+
+    [Fact]
+    public void Swap_exchanges_boxes()
+    {
+        var layout = With(3);
+        var before = Boxes(layout);
+        layout.Swap(1, 3);
+        var after = Boxes(layout);
+        Assert.Equal((before[1], before[2], before[3]), (after[3], after[2], after[1]));
+    }
+
+    [Fact]
+    public void Dragging_an_edge_moves_the_split_it_belongs_to_and_outer_edges_stay_put()
+    {
+        var layout = With(3);
+        Boxes(layout);
+        layout.MoveEdge(3, Direction.Left, -50); // 3 is bottom right: its left edge is the root split
+        layout.MoveEdge(2, Direction.Up, 40);     // the top of the screen
+        var boxes = Boxes(layout);
+        Assert.Equal(750, boxes[1].Width);
+        Assert.Equal(850, boxes[2].Width);
+        Assert.Equal(450, boxes[2].Height);
+    }
+
+    [Fact]
+    public void Gaps_are_outer_at_the_screen_edge_and_inner_between_windows()
+    {
+        var boxes = Boxes(With(2)).Values.Select(b => Geometry.ApplyGaps(b, Area, 5, 10)).ToList();
+        Assert.Equal(new Rect(110, 60, 785, 880), boxes[0]);
+        Assert.Equal(new Rect(905, 60, 785, 880), boxes[1]);
+    }
+
+    [Theory]
+    [InlineData(1, Direction.Right, 2)] // equally close: 2 and 3 are aligned the same, first one wins
+    [InlineData(4, Direction.Left, 3)]
+    [InlineData(4, Direction.Up, 2)]
+    [InlineData(2, Direction.Down, 3)]
+    [InlineData(3, Direction.Left, 1)]
+    [InlineData(1, Direction.Left, null)]
+    public void Focus_moves_to_the_window_next_to_it(int from, Direction direction, int? expected)
+    {
+        var boxes = Boxes(With(4));
+        var next = Geometry.Neighbor(boxes[from], direction, boxes.Where(b => b.Key != from).Select(b => (b.Key, b.Value)));
+        Assert.Equal(expected, (int?)next);
+    }
+}
