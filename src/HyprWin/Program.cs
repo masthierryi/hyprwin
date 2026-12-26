@@ -92,7 +92,7 @@ internal static class Program
                     else _manager?.Start();
                     return 0;
                 case WM_HOTKEY when wParam == HotkeyQuit:
-                case WM_CLOSE: // also what "taskkill /im hyprwin.exe" sends
+                case WM_CLOSE:
                     PostQuitMessage(0);
                     return 0;
                 case WM_DISPLAYCHANGE:

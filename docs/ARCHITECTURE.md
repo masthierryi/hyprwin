@@ -1,0 +1,104 @@
+# Architecture and feasibility
+
+## The basic constraint
+
+Hyprland *is* the compositor: every pixel and every input event goes through it. On Windows that is DWM,
+which cannot be replaced or extended. HyprWin is an ordinary program that asks other programs' windows to
+move. Almost every limit below follows from that.
+
+## What Windows allows
+
+"Measured" means tried on another process's window on Windows Server 2025 (build 26100, same base as
+Windows 11 24H2) from CI.
+
+| Hyprland feature | On Windows | Basis |
+|---|---|---|
+| Tiling, focus, floating | Works with `SetWindowPos` and WinEvents | Measured, in the end-to-end test |
+| Border colour | `DWMWA_BORDER_COLOR` works on other processes' windows, but needs Windows 11 and has no width setting | Measured |
+| Border width, gradients | We draw our own windows around the target | Implemented |
+| Rounding | Only on Windows 11 and only Windows' own radii (`DWMWA_WINDOW_CORNER_PREFERENCE`): default, small, none. `rounding = 10` cannot be honoured exactly | Setting it: measured. Radii: [docs][corners] |
+| Opacity | Works by making the window layered. Some apps may misrender | Measured on one app |
+| Hiding windows (workspaces) | `DWMWA_CLOAK` is refused with `E_ACCESSDENIED`. `SW_HIDE` works. | Measured / documented |
+| Native virtual desktops | `MoveWindowToDesktop` is refused with `E_ACCESSDENIED` for windows we do not own, and there is no documented way to switch desktops | Measured, [docs][vdesk] |
+| Animation | We cannot transform another program's window. See below | [docs][thumb] |
+| Blur behind other apps | No documented API. To be investigated in milestone 6 | Open |
+| SUPER shortcuts | A low-level keyboard hook can take them all except `Win+L` and `Ctrl+Alt+Del` | [PowerToys issue][winl] |
+| Elevated windows | A normal process may not move them or see keys typed into them. HyprWin leaves them floating | Documented (UIPI). Not tested |
+
+[corners]: https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/apply-rounded-corners
+[vdesk]: https://learn.microsoft.com/en-us/archive/blogs/winsdk/virtual-desktop-switching-in-windows-10
+[thumb]: https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmregisterthumbnail
+[winl]: https://lightrun.com/answers/microsoft-powertoys-lowlevel_keyboard_event_datah-doesnt-seem-to-swallow-keyboard-events
+[hook]: https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc
+
+## Structure
+
+```
+src/HyprWin.Core/          no Windows dependency, unit tested on any OS
+  Layouts/                 ILayout, DwindleLayout
+  Geometry.cs              gaps, "which window is to the left?"
+  WindowClassifier.cs      tile, float or ignore
+  Config.cs                every setting and its default
+src/HyprWin/               the Windows program
+  Program.cs               lifecycle, hidden message window, emergency hotkeys
+  WindowManagement/        WindowManager: events and commands in, window positions out
+  Input/                   keyboard hook
+  Rendering/               border windows
+  Win32/                   P/Invoke declarations, window queries
+  Logging/
+tests/HyprWin.Tests/       unit tests
+tests/HyprWin.Smoke/       end-to-end test: opens windows, presses keys, checks positions
+```
+
+Folders for Lua, IPC, workspaces, animations and UI are added by the milestone that needs them.
+
+```
+WinEvents ──────────┐
+display changes ────┤                       ┌─> SetWindowPos (async)
+keyboard hook ──────┼─> WindowManager ──────┤
+  (own thread)      │     │      ▲          └─> border windows
+Lua, IPC (later) ───┘     ▼      │
+                        ILayout: windows + area -> boxes
+```
+
+## Decisions
+
+**One thread owns all state.** Events, commands and layout run on the main thread, so there are no locks.
+The keyboard hook has its own thread because [Windows silently removes a hook][hook] that takes longer than
+its timeout (at most one second), and later a slow Lua callback must not delay typing.
+
+**A hung app must not hang us.** Moves use `SWP_ASYNCWINDOWPOS`, and no message is ever sent to another
+program and waited for.
+
+**State is compared, not tracked.** Windows events arrive late, twice or out of order. Show, hide, minimize
+and cloak events all lead to one function, `Sync`, that looks at the window as it is now and corrects our state.
+
+**Apps that move themselves are corrected three times, then left alone.** Many apps restore their old
+position just after opening. Fighting without a limit would loop with apps that enforce a minimum size, so
+such a window may overlap its neighbour.
+
+**Commands are strings with an argument** (`movefocus`, `left`). Lua `bind()` and IPC will use the same
+`WindowManager.Execute`.
+
+**Shell windows are protected in one place.** `WindowClassifier` rejects them before any user rule, and
+commands only act on windows that passed it. `close` sends `WM_CLOSE`, it never ends a process.
+
+**Restoring.** The original placement of each window is saved before it is first tiled, and restored on
+pause, quit and unhandled exceptions. If the process is killed, windows stay where they were tiled.
+
+## Decided for later milestones
+
+**Lua: NLua.** It wraps the real Lua 5.4 and is still updated. MoonSharp is pure C#, but implements Lua 5.2
+and its last release is years old. Hyprland itself has [configured in Lua since 0.55](https://wiki.hypr.land/Configuring/Start/)
+with `hl.bind` and `hl.config`. HyprWin keeps the simpler `bind()` / `config = {}` form from the project
+brief. Unknown settings will warn and not fail, so that configs survive version changes.
+
+**Workspaces: our own, by hiding windows with `SW_HIDE`.** Native virtual desktops are out (see the table).
+komorebi and GlazeWM can also cloak through an undocumented shell interface. It is smoother, but can break
+with any Windows update, so it could become an option but not the only way. Hiding brings a new risk: after
+a crash, windows would stay invisible. Milestone 5 therefore has to write the hidden windows to disk
+*before* hiding them, and show them again at the next start.
+
+**Animations: two candidates to measure in milestone 6.** (1) Move the real window every frame: simple, but
+each app must redraw in time. (2) Animate a live DWM thumbnail in an overlay of ours with DirectComposition,
+then move the real window once: smooth, but the overlay briefly shows a stretched picture.
