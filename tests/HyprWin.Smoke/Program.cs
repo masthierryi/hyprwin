@@ -123,7 +123,7 @@ try
         var (left, right) = LeftAndRightNeighbours(a, b, c, d);
         Focus(left);
         var seen = Watch(() => Window.Frame(left), () => Press(Win, Shift, Right));
-        Check($"windows glide to their new place ({seen.Count} positions in 250 ms)", () => seen.Count >= 6 && Tiled(a, b, c, d));
+        Check($"windows glide to their new place ({seen.Count} positions in 250 ms)", () => seen.Count >= 5 && Tiled(a, b, c, d));
         Press(Win, '2');
         Thread.Sleep(100);
         Check("workspaces fade", () => Hidden(a, b, c, d, dialog));

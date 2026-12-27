@@ -1,6 +1,8 @@
-The first public release of HyprWin, a tiling window manager for Windows 10 and 11 inspired by Hyprland.
+HyprWin is a tiling window manager for Windows 10 and 11, inspired by Hyprland.
 
-**Install:** download `HyprWin-Setup-0.7.0.exe` below and run it. It needs no administrator rights and includes .NET.
+**New in 0.7.1:** windows that grow during an animation no longer show leftovers of their old content.
+
+**Install:** download `HyprWin-Setup-0.7.1.exe` below and run it. It needs no administrator rights and includes .NET.
 The program is not signed, so Windows SmartScreen may warn about it: "More info", then "Run anyway".
 
 **Get out at any time:** `Ctrl+Alt+Shift+P` pauses it and `Ctrl+Alt+Shift+Q` quits it. Both put your windows back.
@@ -13,7 +15,7 @@ The program is not signed, so Windows SmartScreen may warn about it: "More info"
 - Animations, gradient borders, opacity
 - Status bar with your own widgets, app launcher, control from scripts
 
-The [README](https://github.com/wcif/hyprwin#keys) lists the keys, and [CONFIG.md](https://github.com/wcif/hyprwin/blob/v0.7.0/docs/CONFIG.md) every setting.
+The [README](https://github.com/wcif/hyprwin#keys) lists the keys, and [CONFIG.md](https://github.com/wcif/hyprwin/blob/v0.7.1/docs/CONFIG.md) every setting.
 
 ## Early version
 
