@@ -43,9 +43,9 @@ foreach ($mode in 0..3) {
   $env:HYPRWIN_EXP = "$mode"
   Start-Process "$dir\hyprwin.exe" -ArgumentList '--config C:\shots\init.lua'; Start-Sleep 5
   [Cam]::Tag = "m$mode"
-  [Cam]::Start(); Start-Sleep -Milliseconds 150
+  Msg dispatch movewindow right; Start-Sleep 2
+  [Cam]::Start(); Start-Sleep -Milliseconds 100
   Msg dispatch movewindow left; Start-Sleep -Milliseconds 700
-  Msg dispatch movewindow right; Start-Sleep -Milliseconds 700
   [Cam]::Stop()
 }
 Msg quit
