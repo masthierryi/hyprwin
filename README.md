@@ -2,9 +2,19 @@
 
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
+![Three tiled windows with gaps, a gradient border around the active one, and a status bar on top](docs/images/tiled.png)
+
 Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, animations, gradient borders, opacity, a
 status bar, an app launcher, control from scripts, and a Lua config that reloads when saved. All planned milestones
 are built; what is untested or missing is in the [roadmap](docs/ROADMAP.md).
+
+Windows glide to their place when you swap them, change the layout or switch workspaces:
+
+![Animation: two windows swap places, the layout changes, and one workspace fades into another](docs/images/animations.gif)
+
+`Win+R` opens the launcher:
+
+![The launcher with "vis" typed in, listing Visual Studio and other matching apps](docs/images/launcher.png)
 
 ## Install
 

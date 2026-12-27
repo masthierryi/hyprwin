@@ -34,10 +34,11 @@ public class AnimationTests
     {
         Rect small = new(800, 450, 800, 450), large = new(0, 0, 800, 900);
         Assert.Equal((large.Width, large.Height), (Rect.Glide(small, large, 0).Width, Rect.Glide(small, large, 0).Height));
-        for (double t = -0.1; t <= 1.1; t += 0.1) // curves may overshoot
+        for (int i = -1; i <= 11; i++) // curves may overshoot
         {
-            var step = Rect.Glide(small, large, t);
-            Assert.True(step.X >= 0 && step.Right <= 1600 && step.Y == 0 && step.Bottom == 900, step.ToString());
+            var step = Rect.Glide(small, large, i / 10.0);
+            Assert.Equal((0, 900), (step.Y, step.Bottom)); // it grows this way, so it fills the space from the start
+            Assert.Equal((int)Math.Round(800 - 80.0 * i), step.X);
         }
         Assert.Equal(large, Rect.Glide(small, large, 1));
         Assert.Equal(Rect.Lerp(large, small, 0.3), Rect.Glide(large, small, 0.3)); // shrinking is gradual
