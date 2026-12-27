@@ -126,7 +126,9 @@ the compositor at 57 to 61 Hz:
 
 That is close enough to the compositor, and avoids what thumbnails bring: stretched content while resizing, and a
 second picture of each window to keep in step. A window only gets its next step when it has reached the last one, so
-a slow app skips steps and does not fall behind.
+a slow app skips steps and does not fall behind. Steps that change the size are at least 40 ms apart: apps redraw only
+when they have nothing else to do, and with a new size every frame Explorer showed leftovers of its old content until
+the end.
 
 **Animations never hold up decisions.** Layout, focus and workspaces change at once. An animation only delays when a
 window arrives, so commands can be given faster than windows move.

@@ -14,9 +14,14 @@ internal sealed unsafe partial class WindowManager
     /// <summary>A window that has not followed the last step gets the next one after this long, in ms.</summary>
     private const int SlowWindow = 100;
 
+    /// <summary>
+    /// The least time between two steps that change the size, in ms. Apps only redraw when they have nothing else to
+    /// do; with a new size every frame, Explorer showed smeared leftovers until the animation was over.
+    /// </summary>
+    private const int ResizeInterval = 40;
+
     public const uint FrameMessage = WM_APP + 10, LayeredMessage = WM_APP + 11;
 
-    private static readonly int Experiment = int.Parse(Environment.GetEnvironmentVariable("HYPRWIN_EXP") ?? "0");
     private (int X, int Y) _slide; // the direction in which new workspaces come in
 
     // ---- Starting -----------------------------------------------------------------------------
@@ -206,11 +211,10 @@ internal sealed unsafe partial class WindowManager
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
         bool resizes = (motion.From.Width, motion.From.Height) != (motion.To.Width, motion.To.Height);
-        if (resizes && Experiment is 2 or 3 && now - motion.SentAt < 40) return;
+        if (resizes && now - motion.SentAt < ResizeInterval) return;
         var next = Rect.Lerp(motion.From, motion.To, motion.Animation.Curve.At(time));
         (motion.Sent, motion.SentAt) = (Outer(w, next), now);
-        var o = Outer(w, next);
-        SetWindowPos(w.Hwnd, 0, o.X, o.Y, o.Width, o.Height, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | (resizes && Experiment is 1 or 2 ? 0x100u : 0));
+        Request(w, next);
     }
 
     private void StepFade(ManagedWindow w, Fade fade)
