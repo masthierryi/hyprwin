@@ -21,6 +21,9 @@ shared between monitors, assignments that survive a restart, recovery of hidden 
 **6. Visuals:** window, workspace, fade and border animations with custom curves, gradient borders, opacity, corner
 sizes, experimental blur.
 
+**7. Advanced:** named-pipe IPC, status bar with custom widgets, app launcher, tray icon, wallpaper, per-monitor
+settings.
+
 ### Not yet tested on real hardware
 
 CI has one monitor at 100% scaling and runs as administrator. Please try, with `--debug`:
@@ -38,12 +41,14 @@ CI has one monitor at 100% scaling and runs as administrator. Please try, with `
 - `resize` in the master layout only moves the line between master and stack.
 - Tool palettes that belong to a window stay on screen when its workspace is hidden.
 - Windows of programs running as administrator stay visible on every workspace.
-- Nothing shows which workspace you are on until there is a bar (milestone 7).
+- The bar does not show the icons of the Windows tray, because there is no documented way to get them. They stay on
+  the taskbar.
 - Switching native virtual desktops makes windows lose their place in the layout.
 - A window that closes disappears at once, and one that becomes floating jumps to its place.
 - Workspaces slide only a short way, because real windows would show up on the next monitor.
 - After HyprWin was killed, corners changed by `rounding` stay that way until the app restarts.
 
-## Next
+## Ideas
 
-**7. Advanced:** per-monitor settings and workspaces, named-pipe IPC, bar, launcher, wallpaper.
+Not planned in detail: a desktop overlay for widgets, app icons in the launcher, volume and network widgets, starting
+with Windows, an installer.

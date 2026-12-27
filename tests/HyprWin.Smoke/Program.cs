@@ -223,6 +223,14 @@ try
     foreach (var process in Process.GetProcessesByName("charmap")) process.Kill();
     Check("(it is gone)", () => Tiled(a, b, c, d));
 
+    if (Environment.GetEnvironmentVariable("CI") is not null) // do not change the wallpaper of a developer
+    {
+        static string? Current() => Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", null) as string;
+        string image = Directory.EnumerateFiles(@"C:\Windows\Web", "*.jpg", SearchOption.AllDirectories).First(f => !f.Equals(Current(), StringComparison.OrdinalIgnoreCase));
+        Ask("dispatch wallpaper " + image);
+        Check("it sets the wallpaper", () => image.Equals(Current(), StringComparison.OrdinalIgnoreCase));
+    }
+
     // ---- Workspaces
     Focus(y);
     Press(Win, '2');
@@ -277,6 +285,7 @@ try
     Press(Ctrl, Alt, Shift, 'Q');
     Check("Ctrl+Alt+Shift+Q exits cleanly", () => hyprwin.HasExited && hyprwin.ExitCode == 0);
     Check("and the listener ends", () => listener.HasExited);
+    Check("without errors in its log", () => LogErrors().Length == 0);
     Check("and restores every window", () => Unmoved(rest) && !rest.Any(IsLayered));
 
     // ---- Recovery
@@ -298,6 +307,7 @@ try
     Check("and a restart puts them back on their workspaces", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
     Press(Ctrl, Alt, Shift, 'Q');
     Check("(quit)", () => hyprwin.HasExited && rest.All(IsWindowVisible) && !rest.Any(IsLayered));
+    Check("(no errors in the log)", () => LogErrors().Length == 0);
 }
 finally
 {
@@ -347,6 +357,15 @@ static HashSet<T> Watch<T>(Func<T> sample, Action action)
     action();
     watch.Wait();
     return seen;
+}
+
+// Of the current and the previous run.
+static string[] LogErrors()
+{
+    string log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HyprWin", "hyprwin.log");
+    var errors = new[] { log, log + ".old" }.Where(File.Exists).SelectMany(File.ReadLines).Where(line => line.Contains(" ERROR ")).ToArray();
+    foreach (string error in errors) Console.WriteLine($"     {error}");
+    return errors;
 }
 
 Process Msg(string request) =>

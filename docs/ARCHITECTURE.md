@@ -40,6 +40,7 @@ src/HyprWin.Core/          no Windows dependency, unit tested on any OS
   Geometry.cs              gaps, "which window is to the left?"
   WindowClassifier.cs      tile, float or ignore
   Config.cs                every setting and its default
+  BarConfig.cs, Fuzzy.cs   bar settings, launcher search
   LuaConfig.cs             runs init.lua; prelude.lua is its Lua side
   Commands.cs, Keys.cs     names of commands and keys
 src/HyprWin/               the Windows program
@@ -48,19 +49,20 @@ src/HyprWin/               the Windows program
   Input/                   keyboard hook
   Rendering/               border windows, frame clock, error banner
   Win32/                   P/Invoke declarations, window queries, opacity, taskbar
+  Ipc/                     named pipe server, and the client behind "hyprwin msg"
+  UI/                      bar, launcher (WPF), tray icon
   Logging/
 tests/HyprWin.Tests/       unit tests
 tests/HyprWin.Smoke/       end-to-end test: opens windows, presses keys, checks positions
 ```
 
-Folders for IPC, workspaces, animations and UI are added by the milestone that needs them.
 
 ```
 WinEvents ──────────┐
 display changes ────┤                       ┌─> SetWindowPos (async)
 keyboard hook ──────┼─> WindowManager ──────┤
   (own thread)      │     │      ▲          └─> border windows
-init.lua ───────────┘     ▼      │
+init.lua, IPC ──────┘     ▼      │
                         ILayout: windows + area -> boxes
 ```
 
@@ -80,8 +82,8 @@ and cloak events all lead to one function, `Sync`, that looks at the window as i
 position just after opening. Fighting without a limit would loop with apps that enforce a minimum size, so
 such a window may overlap its neighbour.
 
-**Commands are strings with an argument** (`movefocus`, `left`). Shortcuts and Lua share
-`WindowManager.Execute`, and IPC will too.
+**Commands are strings with an argument** (`movefocus`, `left`). Shortcuts, Lua, the bar
+and IPC share `WindowManager.Execute`.
 
 **Shell windows are protected in one place.** `WindowClassifier` rejects them before any user rule, and
 commands only act on windows that passed it. `close` sends `WM_CLOSE`, it never ends a process.
@@ -136,3 +138,16 @@ third-party dependency, and it sets the minimum version to Windows 10 1809.
 **Opacity needs the same care as hiding.** A window left transparent after a crash is as lost as a hidden one, so
 `session.json` records it and the watchdog undoes it. Changing a window style waits for the app, so that happens on a
 background thread.
+
+**The bar and launcher use WPF on a thread of their own.** Text, rounded shapes and input fields are what WPF is good
+at, and it is part of .NET. The window manager sends the UI thread a snapshot when something changed, and clicks come
+back as commands, so slow drawing cannot delay window management, and an error there cannot stop it.
+
+**The bar is a Windows "app bar",** the documented way to reserve space at the edge of a screen, so all programs
+respect it. Explorer frees the space when HyprWin dies.
+
+**The main thread never waits for another thread while it manages windows.** It has a COM apartment, and while such a
+thread waits, Windows delivers window events to it, in the middle of whatever it was doing.
+
+**IPC is a named pipe with lines of text and JSON,** so any language can use it without a library. It is only open to
+programs of the same user at the same privilege level.

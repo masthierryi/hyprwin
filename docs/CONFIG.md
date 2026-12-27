@@ -36,6 +36,9 @@ config = {
 | `focus_follows_mouse` | `true` | |
 | `cursor_warping` | `false` | Move the mouse along when the keyboard moves the focus |
 
+| `wallpaper` | not set | An image file for all monitors. Windows remembers it, also after HyprWin quits |
+| `tray_icon` | `true` | The icon next to the clock, with a menu to pause, reload and quit |
+
 Sizes are in pixels at 100% scaling and grow with the scaling of each monitor.
 
 ## Shortcuts
@@ -71,6 +74,8 @@ Windows does not let programs replace `SUPER+L` (lock) or `CTRL+ALT+DELETE`. `CT
 | `movetoworkspace` | same | `SUPER+SHIFT` + `1` ... `9`, `0`. Goes there with the window |
 | `movetoworkspacesilent` | same | Moves the window and stays |
 | `togglespecialworkspace` | | `SUPER+S`. `SUPER+ALT+S` moves a window there |
+| `launcher` | | `SUPER+R` |
+| `wallpaper` | image file | |
 | `exec` | program and arguments, file or URL | `SUPER+RETURN` opens `wt.exe` |
 | `reload` | | `SUPER+SHIFT+R` |
 
@@ -96,7 +101,7 @@ matter, `title` matches any part of the title when the window opens, and the las
 workspacerule(3, { layout = "master", gaps_in = 0, gaps_out = 0 })
 ```
 
-A workspace can have its own `layout`, `gaps_in` and `gaps_out`.
+A workspace can have its own `layout`, `gaps_in` and `gaps_out`, and a `monitor` that it opens on.
 
 As in Hyprland, all monitors share the workspaces, and each monitor shows one. An empty workspace opens on the
 monitor you are on, and one with windows stays on its monitor. The workspaces of an unplugged monitor move to
@@ -106,6 +111,71 @@ The special workspace is a scratchpad that appears on top of the current workspa
 
 Windows on other workspaces are hidden, also from the taskbar and `Alt+Tab`. If one of them activates itself, for
 example because you clicked a link, HyprWin goes to its workspace.
+
+## Monitors
+
+```lua
+monitor(1, { gaps_out = 20, wallpaper = "~/Pictures/left.jpg" })
+monitor("DISPLAY2", { scale = 1.25, bar = false })
+workspacerule(1, { monitor = 1 })
+workspacerule(9, { monitor = 2 })
+```
+
+Monitors are numbered from left to right, starting at 1. The names are shown by `hyprwin msg monitors`.
+
+| Setting | |
+|---|---|
+| `gaps_in`, `gaps_out` | A `workspacerule` for the same setting comes first |
+| `scale` | Makes gaps, borders and the bar larger or smaller, on top of the scaling set in Windows. `0.25` to `4.0` |
+| `wallpaper` | An image file |
+| `bar` | `false` for no bar here |
+
+## Bar
+
+```lua
+bar = {
+    position = "top",
+    left = { "workspaces" },
+    center = { "title" },
+    right = {
+        "cpu", "memory",
+        { "clock", format = "ddd d MMM  HH:mm" },
+        { text = function() return "Hello " .. os.date("%A") end, interval = 60, on_click = function() exec("calc.exe") end },
+    },
+}
+```
+
+There is a bar on every monitor as soon as `bar` exists. Windows keeps its space free, so maximized windows stay
+clear of it. The Windows taskbar stays where it is.
+
+| Setting | Default | |
+|---|---|---|
+| `enabled` | `true` | `false` hides the bar, but the launcher still uses its colours and font |
+| `position` | `"top"` | Or `"bottom"` |
+| `height` | `30` | |
+| `background`, `foreground`, `accent` | `"#1e1e2e"`, `"#cdd6f4"`, `"#89b4fa"` | |
+| `opacity` | `0.9` | Of the background |
+| `font`, `font_size` | `"Segoe UI"`, `13` | |
+| `left`, `center`, `right` | `workspaces`; `title`; `cpu`, `memory`, `battery`, `clock` | Lists of widgets |
+
+A widget is a name, or a table with a name and settings:
+
+| Widget | Default `format` | |
+|---|---|---|
+| `workspaces` | | Click to go to one, or turn the mouse wheel anywhere on the bar |
+| `title` | `"{}"` | Of the focused window |
+| `layout` | `"{}"` | |
+| `clock` | `"HH:mm"` | A [.NET date format](https://learn.microsoft.com/en-us/dotnet/standard/base-types/custom-date-and-time-format-strings) |
+| `cpu`, `memory`, `battery` | `"CPU {}%"`, `"RAM {}%"`, `"BAT {}%"` | `battery` only shows up if there is one |
+
+Your own widget is a table with a `text` function. It runs every `interval` seconds (default 1) and shows what it
+returns; an empty text hides it. Any widget can have an `on_click` function. These functions hold up the window
+manager while they run, so keep them short.
+
+## Launcher
+
+`SUPER+R` replaces the Run dialog of Windows. Type a part of a name, such as `vsc` for Visual Studio Code, and press
+enter. It knows everything in the start menu. Without a match, enter runs what you typed as a command, file or address.
 
 ## Animations
 
@@ -146,9 +216,12 @@ end)
 | | |
 |---|---|
 | `on("start", f)` | Once, when HyprWin has started. Not on reload |
+| `on("workspace", f)` | A monitor shows another workspace. `f` receives a table with its `name` |
 | `on("window_open", f)`, `on("window_close", f)`, `on("focus", f)` | `f` receives a table with `process`, `class` and `title` |
 | `exec(command)` | Starts a program. Only inside `bind` and `on` functions |
 | `dispatch(command, argument)` | Runs any command from the table above. Same restriction |
 | `require("theme")` | Loads `theme.lua` from the config folder |
+
+Scripts outside of the config can do the same, see [IPC.md](IPC.md).
 
 A function that runs for more than two seconds is stopped, because the window manager waits for it.

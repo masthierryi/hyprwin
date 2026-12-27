@@ -2,8 +2,9 @@
 
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
-**Status: milestones 1 to 6 of 7.** Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad,
-animations, gradient borders, opacity, and a Lua config that reloads when saved. There is no status bar yet; see the [roadmap](docs/ROADMAP.md).
+Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, animations, gradient borders, opacity, a
+status bar, an app launcher, control from scripts, and a Lua config that reloads when saved. All planned milestones
+are built; what is untested or missing is in the [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -19,7 +20,7 @@ runs without the SDK.
 
 ### Get out
 
-These work even if the normal shortcuts do not:
+The icon next to the clock has a menu to pause and quit. These work even if the normal shortcuts do not:
 
 | Keys | |
 |---|---|
@@ -44,6 +45,7 @@ the windows of hidden workspaces when the first one is gone. If both were ended,
 | `Win+T` | Switch between the dwindle and master layouts |
 | `Win+Q` | Close the window |
 | `Win+Enter` | Open Windows Terminal |
+| `Win+R` | App launcher, instead of the Run dialog |
 | `Win+Shift+R` | Reload the config |
 
 The focus follows the mouse. Drag a tiled window onto another to swap them, or drag an edge to resize the split.
@@ -51,7 +53,8 @@ The focus follows the mouse. Drag a tiled window onto another to swap them, or d
 ### Configure
 
 Edit `%USERPROFILE%\.config\hyprwin\init.lua`, which is created on the first start. Everything it can do is in
-[docs/CONFIG.md](docs/CONFIG.md).
+[docs/CONFIG.md](docs/CONFIG.md). For a status bar, add `bar = {}`. Scripts can control HyprWin with
+[`hyprwin msg`](docs/IPC.md).
 
 **`Win+L` locks the PC.** Windows does not let programs block it, so use `Win+Right`. The other shortcuts
 above replace their Windows versions (such as clipboard history on `Win+V`) while HyprWin runs.

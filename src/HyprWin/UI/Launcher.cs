@@ -85,7 +85,10 @@ internal sealed class Launcher : System.Windows.Window
 
         _input.TextChanged += (_, _) => Search();
         _results.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(Start); // after the click has selected the item
-        Deactivated += (_, _) => Close();
+        Deactivated += (_, _) =>
+        {
+            if (_open == this) Close(); // else it is closing already, which also takes the focus away
+        };
         Search();
     }
 
@@ -103,7 +106,7 @@ internal sealed class Launcher : System.Windows.Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        _open = null; // before closing, because that also raises Deactivated
+        _open = null; // see Deactivated
         base.OnClosing(e);
     }
 
@@ -137,7 +140,7 @@ internal sealed class Launcher : System.Windows.Window
     {
         // Without a match it is a command, a file or an address, as in Windows' own Run dialog.
         string command = _results.SelectedItem is App app ? $@"shell:AppsFolder\{app.Path}" : _input.Text.Trim();
-        if (_open == this) Close();
+        Close();
         if (command.Length > 0) _run(command);
     }
 
