@@ -46,7 +46,7 @@ internal sealed unsafe partial class WindowManager
     private Workspaces _spaces;
     private Session _session = new([], []); // from the previous run or before the pause
     private readonly FrameClock _clock;
-    private bool _settling, _starting, _systemAnimations;
+    private bool _settling, _starting, _systemAnimations, _deliveringEvents;
     private Output? _cursorOutput;
     private InputHook? _input;
     private nint _active, _dragged, _hovered;
@@ -234,6 +234,7 @@ internal sealed unsafe partial class WindowManager
                     if (known is not null) known.Motion = null;
                     break;
                 case EVENT_SYSTEM_MOVESIZEEND:
+                    if (_dragged != hwnd) break;
                     _dragged = 0;
                     if (known is { Tiled: true } && GetCursorPos(out var dropped)) OnDragged(known, dropped);
                     else if (known is { Floating: true, OnScreen: true }) AdoptOutput(known, Window.Frame(hwnd));
@@ -403,7 +404,7 @@ internal sealed unsafe partial class WindowManager
         Finish();
     }
 
-    /// <summary>Focus follows mouse. Polled, because a mouse hook would delay every mouse movement in the system.</summary>
+    /// <summary>Sample hover separately from drag input. Never queue a message per pixel of movement.</summary>
     private void OnMouseTimer()
     {
         if (!GetCursorPos(out var cursor) || (cursor.X, cursor.Y) == (_cursor.X, _cursor.Y)) return;
@@ -660,7 +661,21 @@ internal sealed unsafe partial class WindowManager
     private void Finish()
     {
         ArrangeDirty();
-        while (_events.TryDequeue(out var e)) Happened?.Invoke(e);
+        if (_deliveringEvents) return;
+        // A Lua callback may dispatch another command. Drain its events after it returns so that
+        // a circular binding cannot recurse through the Lua and native stacks.
+        _deliveringEvents = true;
+        try
+        {
+            int budget = _events.Count + 32;
+            while (budget-- > 0 && _events.TryDequeue(out var e)) Happened?.Invoke(e);
+            if (_events.Count > 0)
+            {
+                Log.Warn("Stopped a loop of events from config callbacks");
+                _events.Clear();
+            }
+        }
+        finally { _deliveringEvents = false; }
         Changed?.Invoke();
     }
 

@@ -13,6 +13,12 @@ internal sealed partial class WindowManager
     internal void OnPointer(InputHook.PointerEvent e)
     {
         if (!Running) return;
+        if (e.Message == WM_CANCELMODE)
+        {
+            EndGesture();
+            Finish();
+            return;
+        }
         if (e.Message is WM_LBUTTONUP or WM_RBUTTONUP)
         {
             TrackGesture(e.At);

@@ -161,6 +161,20 @@ internal static partial class Program
         wm.Start();
         wm.Execute("workspace", "1");
         Check("resume restores workspace", () => IsWindowVisible(a) && IsWindowVisible(b));
+        int callbacks = 0, depth = 0, maxDepth = 0;
+        void Loop(ManagerEvent e)
+        {
+            if (e.Name != "workspace") return;
+            maxDepth = Math.Max(maxDepth, ++depth);
+            if (++callbacks < 100) wm.Execute("workspace", e.Workspace == "2" ? "3" : "2");
+            depth--;
+        }
+        wm.Happened += Loop;
+        wm.Execute("workspace", "2");
+        wm.Happened -= Loop;
+        Check("bound recursive event handlers", () => maxDepth == 1 && callbacks is > 1 and < 100);
+        wm.Execute("workspace", "1");
+        Check("commands still work after a callback loop", () => IsWindowVisible(a) && IsWindowVisible(b));
         Directory.CreateDirectory(Journal + ".new"); // force an atomic save failure
         try
         {

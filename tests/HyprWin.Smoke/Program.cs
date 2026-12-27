@@ -165,12 +165,21 @@ try
     Check("return floating window", () => Unmoved(r));
     Press(Win, 'V');
     Check("retile after dragging", () => Tiled(a, b, c, d));
+    var wheelTarget = Window.Frame(r);
+    int wheelX = wheelTarget.X + wheelTarget.Width / 2, wheelY = wheelTarget.Y + wheelTarget.Height / 2;
+    Mouse(wheelX, wheelY, 0);
+    SendKeys(0, (Win, false));
+    try { Mouse(wheelX, wheelY, 0x800, -120); }
+    finally { SendKeys(0, (Win, true)); }
+    Check("SUPER+wheel switches workspaces", () => Hidden(a, b, c, d));
+    Press(Win, '1');
+    Check("return from wheel navigation", () => Tiled(a, b, c, d));
 
     ShowWindowAsync(dialog, SW_SHOWNOACTIVATE);
     ShowWindowAsync(tool, SW_SHOWNOACTIVATE);
     Configure("""
         config.gaps_in = 20
-        windowrule("float", { title = "D" })
+        windowrule("float", { class = "HyprWinSmoke", title = "D" })
         """);
     Check("saving init.lua applies new settings and rules", () => Unmoved(d) && Tiled(a, b, c) && Gap(20));
     Configure("config = { gaps_in = }");
@@ -461,7 +470,7 @@ static MONITORINFO MonitorInfo()
     return info;
 }
 
-static unsafe void Mouse(int x, int y, uint button)
+static unsafe void Mouse(int x, int y, uint button, int wheel = 0)
 {
     const uint Move = 1, Absolute = 0x8000;
     var monitor = MonitorInfo().Monitor;
@@ -469,7 +478,7 @@ static unsafe void Mouse(int x, int y, uint button)
     input.U.Mouse = new MOUSEINPUT
     {
         Dx = (int)((x + 0.5) * 65536 / monitor.Right), Dy = (int)((y + 0.5) * 65536 / monitor.Bottom),
-        Flags = Move | Absolute | button,
+        Flags = Move | Absolute | button, MouseData = unchecked((uint)wheel),
     };
     SendInput(1, &input, sizeof(INPUT));
     Thread.Sleep(30);

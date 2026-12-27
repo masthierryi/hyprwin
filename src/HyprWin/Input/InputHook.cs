@@ -89,7 +89,9 @@ internal sealed unsafe class InputHook : IDisposable
             return _swallowed.Remove(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
 
         var bindings = _bindings;
-        if (!bindings.Keys.TryGetValue((PressedModifiers(), (int)key->VkCode), out var bind))
+        var mods = PressedModifiers();
+        if (mods == Modifiers.Super && key->VkCode == 'L') return CallNextHookEx(0, code, wParam, lParam);
+        if (!bindings.Keys.TryGetValue((mods, (int)key->VkCode), out var bind))
             return _swallowed.Contains(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
 
         if (_swallowed.Add(key->VkCode) || bind.Command == "resize") // Add is false while the key auto-repeats
@@ -110,8 +112,10 @@ internal sealed unsafe class InputHook : IDisposable
     private nint OnMouse(int code, nint wParam, nint lParam)
     {
         uint message = (uint)wParam;
-        if (code >= 0 && !_disposed && message is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_LBUTTONUP or WM_RBUTTONUP or WM_MOUSEWHEEL
-            && HandleMouse(message, *(MSLLHOOKSTRUCT*)lParam)) return 1;
+        if (code >= 0 && !_disposed && message is (WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_LBUTTONUP or WM_RBUTTONUP or WM_MOUSEWHEEL))
+        {
+            if (HandleMouse(message, *(MSLLHOOKSTRUCT*)lParam)) return 1;
+        }
         return CallNextHookEx(0, code, wParam, lParam);
     }
 
@@ -130,7 +134,14 @@ internal sealed unsafe class InputHook : IDisposable
             Post(new(0, mouse.Pt, message));
             return true;
         }
-        if (message is WM_LBUTTONUP or WM_RBUTTONUP || _release != 0) return false;
+        if (message is WM_LBUTTONUP or WM_RBUTTONUP) return false;
+        if (_release != 0)
+        {
+            // A secure desktop transition can eat the up event. A new down on that button ends the old drag.
+            if (message + 1 != _release) return false;
+            _release = 0;
+            Post(new(0, mouse.Pt, WM_CANCELMODE));
+        }
         var config = bindings.Config;
         bool wheel = message == WM_MOUSEWHEEL;
         if (!(wheel ? config.MouseWheelWorkspaces : config.MouseBinds) || PressedModifiers() != config.ModKey) return false;
