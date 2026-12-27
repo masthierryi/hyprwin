@@ -17,7 +17,7 @@ hyprwin msg dispatch exec notepad.exe
 | `workspaces` | Workspaces that are visible or have windows: `name`, `visible`, `focused`, `monitor`, `layout`, `windows` (a number) |
 | `monitors` | `number`, `device`, `x`, `y`, `width`, `height`, `scale`, `workspace`, `focused` |
 | `dispatch <command> <argument>` | Runs a command from [CONFIG.md](CONFIG.md#shortcuts). `{"ok":true}` or `{"error":"..."}` |
-| `reload` | Reloads the config |
+| `reload`, `quit` | Reloads the config, quits HyprWin. These also work while it is paused |
 | `subscribe` | Stays connected and prints a line for every event |
 
 Events have `event`, and either `process`, `class` and `title`, or `workspace`:

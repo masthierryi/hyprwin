@@ -78,6 +78,7 @@ Windows does not let programs replace `SUPER+L` (lock) or `CTRL+ALT+DELETE`. `CT
 | `wallpaper` | image file | |
 | `exec` | program and arguments, file or URL | `SUPER+RETURN` opens `wt.exe` |
 | `reload` | | `SUPER+SHIFT+R` |
+| `quit` | | `CTRL+ALT+SHIFT+Q` |
 
 ## Window rules
 

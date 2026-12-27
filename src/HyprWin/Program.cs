@@ -257,6 +257,7 @@ internal static class Program
     {
         // Posted, because the Lua function that asked for it may still be running.
         if (command == "reload") PostMessage(_window, WM_RELOAD, 0, 0);
+        else if (command == "quit") PostMessage(_window, WM_CLOSE, 0, 0);
         else if (command == "launcher")
         {
             if (_manager?.FocusedOutput() is not { } output) return;
@@ -268,9 +269,9 @@ internal static class Program
 
     private static object Answer(string verb, string rest)
     {
-        if (verb == "reload") (verb, rest) = ("dispatch", "reload");
-        if (_manager is not { Running: true }) return new { Error = "HyprWin is paused" };
-        if (verb != "dispatch") return _manager.Query(verb) ?? new { Error = $"unknown request \"{verb}\"" };
+        if (verb is "reload" or "quit") (verb, rest) = ("dispatch", verb);
+        if (_manager is not { Running: true } && (verb, rest) is not ("dispatch", "reload" or "quit")) return new { Error = "HyprWin is paused" };
+        if (verb != "dispatch") return _manager!.Query(verb) ?? new { Error = $"unknown request \"{verb}\"" };
         int space = rest.IndexOf(' ');
         var (command, arg) = space < 0 ? (rest, "") : (rest[..space], rest[(space + 1)..].Trim());
         if (Commands.Problem(command, arg) is { } problem) return new { Error = problem };

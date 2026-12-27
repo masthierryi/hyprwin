@@ -17,6 +17,7 @@ public static class Commands
         ["exec"] = null,
         ["launcher"] = [""],
         ["reload"] = [""],
+        ["quit"] = [""],
     };
 
     /// <summary>What is wrong with a command, or null.</summary>

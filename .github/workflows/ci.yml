@@ -24,3 +24,23 @@ jobs:
         run: src\HyprWin\bin\Release\net10.0-windows10.0.17763.0\hyprwin.exe --list
       - name: End-to-end test
         run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe ${{ matrix.variant }}
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish src/HyprWin -c Release -r win-x64 --self-contained -o artifacts/hyprwin
+      - run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          & $nsis /V2 installer/hyprwin.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - run: installer/test.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HyprWin-Setup
+          path: artifacts/HyprWin-Setup-*.exe
+          compression-level: 0
