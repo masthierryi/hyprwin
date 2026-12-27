@@ -14,20 +14,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet build probe -c Release
-      - name: TEMPORARY probe
-        shell: pwsh
-        run: |
-          probe/bin/Release/net10.0-windows10.0.17763.0/probe.exe &
-          $j = Get-Job; Wait-Job $j -Timeout 100 | Out-Null; Receive-Job $j
       - name: shot
         if: always()
         shell: pwsh
         run: |
-          $p = Start-Process probe/bin/Release/net10.0-windows10.0.17763.0/probe.exe -ArgumentList hold -PassThru
-          Start-Sleep 55
+          $p = Start-Process probe/bin/Release/net10.0-windows10.0.17763.0/probe.exe -ArgumentList hold -PassThru -RedirectStandardOutput o.txt
+          Start-Sleep 22
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
           [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $b.Size)
           $m = [IO.MemoryStream]::new(); $bmp.Save($m, [Drawing.Imaging.ImageFormat]::Png)
           "SHOT:" + [Convert]::ToBase64String($m.ToArray())
+          Get-Content o.txt
