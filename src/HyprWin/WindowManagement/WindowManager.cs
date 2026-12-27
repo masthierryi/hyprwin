@@ -20,7 +20,7 @@ internal sealed unsafe partial class WindowManager
 
     /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
     private const int KeyboardStep = 40;
-    private const nint MouseTimer = 1, SettleTimer = 2;
+    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3;
     private const uint MouseTimerInterval = 50, SettleTime = 250;
 
     private static readonly (uint Min, uint Max)[] EventRanges =
@@ -103,7 +103,7 @@ internal sealed unsafe partial class WindowManager
         KillTimer(_messageWindow, SettleTimer);
         _settling = false;
         foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
-        _clock.Stop();
+        StopFrames();
         RestoreWindows();
         // Opacity is taken off in the background, because it has to wait for the apps. Do not wait forever for one that hangs.
         Task.WaitAll([.. _windows.Values.Select(w => w.LayerTask)], 2000);
@@ -352,6 +352,7 @@ internal sealed unsafe partial class WindowManager
         if (!Running) return;
         if (id == MouseTimer) OnMouseTimer();
         else if (id == SettleTimer) Settle();
+        else if (id == FrameTimer) OnFrame();
         Finish();
     }
 

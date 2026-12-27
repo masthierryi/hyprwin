@@ -109,15 +109,21 @@ try
     if (animations)
     {
         // Watch the windows change places, and let the app notice where they have been.
-        var (from, seen) = (Window.Frame(x), new HashSet<Rect>());
-        Press(Win, Shift, LeftAndRightNeighbours(a, b, c, d).Item1 == x ? Right : Left);
-        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 400; Thread.Sleep(5)) seen.Add(Window.Frame(x));
-        Check($"windows glide to their new place ({seen.Count} steps in 250 ms)", () => seen.Count >= 6 && Tiled(a, b, c, d));
+        var (left, right) = LeftAndRightNeighbours(a, b, c, d);
+        Focus(left);
+        var seen = new HashSet<Rect>();
+        var watch = Task.Run(() =>
+        {
+            for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 600; Thread.Sleep(2)) seen.Add(Window.Frame(left));
+        });
+        Press(Win, Shift, Right);
+        watch.Wait();
+        Check($"windows glide to their new place ({seen.Count} positions in 250 ms)", () => seen.Count >= 6 && Tiled(a, b, c, d));
         Press(Win, '2');
         Thread.Sleep(100);
         Check("workspaces fade", () => Hidden(a, b, c, d, dialog));
         Press(Win, '1');
-        byte alpha = 255;
+        byte alpha = 255; // hidden windows are transparent, so this only shows something together with what follows
         for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 200; Thread.Sleep(5)) alpha = Math.Min(alpha, Alpha(dialog));
         Check($"in and out (lowest opacity {alpha})", () => alpha < 200 && Tiled(a, b, c, d) && Unmoved(dialog));
     }

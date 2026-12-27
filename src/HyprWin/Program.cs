@@ -115,7 +115,7 @@ internal static class Program
                     _manager?.OnTimer(wParam);
                     return 0;
                 case WindowManager.FrameMessage:
-                    _manager?.OnFrame();
+                    _manager?.OnFrameMessage();
                     return 0;
                 case WindowManager.LayeredMessage:
                     _manager?.OnLayered(wParam, lParam != 0);

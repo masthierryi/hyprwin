@@ -52,7 +52,7 @@ internal sealed unsafe partial class WindowManager
         w.Motion = new Motion { From = from, To = to, Animation = animation, Start = Now };
         w.Requested = to;
         w.Corrections = 0;
-        _clock.Start();
+        StartFrames();
     }
 
     private void StartFade(ManagedWindow w, double to, Animation? animation)
@@ -64,7 +64,7 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         w.Fade = new Fade { From = w.Alpha, To = to, Animation = animation, Start = Now };
-        _clock.Start();
+        StartFrames();
     }
 
     /// <summary>Shows a window whose workspace became visible.</summary>
@@ -150,11 +150,32 @@ internal sealed unsafe partial class WindowManager
 
     // ---- Running ------------------------------------------------------------------------------
 
+    /// <summary>
+    /// The clock follows the monitor, but it stands still while nothing on screen changes, such as when all windows
+    /// that fade in are still transparent. The timer gets it going again.
+    /// </summary>
+    private void StartFrames()
+    {
+        _clock.Start();
+        SetTimer(_messageWindow, FrameTimer, 15, 0);
+    }
+
+    private void StopFrames()
+    {
+        _clock.Stop();
+        KillTimer(_messageWindow, FrameTimer);
+    }
+
     private static double Now => System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
-    public void OnFrame()
+    public void OnFrameMessage()
     {
         _clock.FrameHandled();
+        OnFrame();
+    }
+
+    private void OnFrame()
+    {
         if (!Running) return;
         double start = Now;
         bool active = false;
@@ -166,7 +187,7 @@ internal sealed unsafe partial class WindowManager
             UpdateBorder(w);
             active |= w.Motion is not null || w.Fade is not null;
         }
-        if (!active) _clock.Stop();
+        if (!active) StopFrames();
         if (Now - start > 30) Log.Debug($"Slow frame: {Now - start:0} ms");
         Finish();
     }
@@ -178,6 +199,7 @@ internal sealed unsafe partial class WindowManager
         {
             w.Motion = null;
             Request(w, motion.To);
+            if (w.Fullscreen) Taskbar.MarkFullscreen(w.Hwnd, true); // it did not cover the monitor before
             return;
         }
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
