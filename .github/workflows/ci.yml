@@ -70,6 +70,24 @@ jobs:
           & $nsis /V2 installer/hyprwin.nsi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - run: installer/test.ps1
+      - name: Package and check portable release
+        shell: pwsh
+        run: |
+          ./installer/portable.ps1
+          $archive = Get-Item artifacts/HyprWin-*-win-x64.zip
+          $destination = Join-Path $env:RUNNER_TEMP "HyprWin portable"
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $destination
+          & "$destination/hyprwin.exe" --check-config --config "$destination/example-init.lua"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$destination/hyprwin.exe" --check-config --config "$destination/examples/desktop.lua"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HyprWin-Portable
+          path: |
+            artifacts/HyprWin-*-win-x64.zip
+            artifacts/HyprWin-*-win-x64.zip.sha256
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
           name: HyprWin-Setup
