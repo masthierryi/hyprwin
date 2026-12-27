@@ -10,6 +10,7 @@ public sealed class Output(string device)
     public Rect Bounds { get; set; }
     public Rect WorkArea { get; set; }
     public double Scale { get; set; } = 1;
+    public Workspace? Previous { get; internal set; }
     public Workspace Active { get; internal set; } = null!; // set by Workspaces.Add
 }
 
@@ -83,9 +84,50 @@ public sealed class Workspaces(Config config)
         }
     }
 
-    /// <summary>A name, or "next" and "prev" as seen from the focused monitor.</summary>
+    public Output? ResolveOutput(string selector)
+    {
+        if (Enum.GetNames<Direction>().Contains(selector, StringComparer.OrdinalIgnoreCase))
+        {
+            var direction = Enum.Parse<Direction>(selector, true);
+            var candidates = _outputs.Select((o, i) => ((nint)i, o.Bounds)).Where(c => _outputs[(int)c.Item1] != Focused);
+            return Geometry.Neighbor(Focused.Bounds, direction, candidates) is { } index ? _outputs[(int)index] : null;
+        }
+        return _outputs.Find(o => IsNamed(o, selector));
+    }
+
+    public void SwapActive(Output other)
+    {
+        if (other == Focused || !_outputs.Contains(other)) return;
+        var first = Focused.Active;
+        var second = other.Active;
+        (Focused.Active, other.Active) = (second, first);
+        first.Output = other;
+        second.Output = Focused;
+        first.Home = second.Home = null;
+    }
+
+    /// <summary>Explicit names, history and relative workspace selectors.</summary>
     public Workspace Find(string arg)
     {
+        if (arg == "previous")
+            return Focused.Previous is { Visible: false } back && back.Output == Focused ? back : Focused.Active;
+        if (arg == "empty")
+        {
+            for (int n = 1; n <= 99; n++)
+            {
+                string name = n.ToString();
+                if (_all.GetValueOrDefault(name) is not { Visible: true } and not { Windows.Count: > 0 }
+                    && (Bound(name) is not { } bound || bound == Focused)) return this[name];
+            }
+            return Focused.Active;
+        }
+        if (arg is "nextoccupied" or "prevoccupied")
+        {
+            var choices = All.Where(w => !w.IsSpecial && w.Windows.Count > 0 && w != Focused.Active);
+            int sign = arg == "nextoccupied" ? 1 : -1;
+            int here = int.Parse(Focused.Active.Name);
+            return choices.MinBy(w => (sign * (int.Parse(w.Name) - here) + 99) % 99) ?? Focused.Active;
+        }
         if (arg is not ("next" or "prev")) return this[arg];
         return FindRelative(arg == "next" ? -1 : 1);
     }
@@ -118,7 +160,8 @@ public sealed class Workspaces(Config config)
 
     public void Assign(nint window, Workspace workspace)
     {
-        foreach (var other in _all.Values) other.Windows.Remove(window);
+        foreach (var other in _all.Values)
+            if (other != workspace && other.Windows.Remove(window) && other.LastFocused == window) other.LastFocused = 0;
         workspace.Windows.Add(window);
     }
 
@@ -203,7 +246,11 @@ public sealed class Workspaces(Config config)
 
     private static void Activate(Workspace workspace, Output output)
     {
-        if (output.Active is { } previous) previous.Visible = false;
+        if (output.Active is { } previous)
+        {
+            output.Previous = previous;
+            previous.Visible = false;
+        }
         (output.Active, workspace.Output, workspace.Visible) = (workspace, output, true);
     }
 }

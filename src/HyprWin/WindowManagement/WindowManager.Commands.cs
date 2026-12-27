@@ -11,33 +11,110 @@ namespace HyprWin.WindowManagement;
 /// <summary>What shortcuts and scripts can do.</summary>
 internal sealed unsafe partial class WindowManager
 {
-    public void Execute(string command, string arg)
+    public bool Execute(string command, string arg, nint target = 0)
     {
-        if (!Running) return;
+        if (!Running || _spaces.Outputs.Count == 0) return false;
+        var selected = target == 0 ? Active() : _windows.GetValueOrDefault(target);
+        if (target != 0 && (!Commands.CanTarget(command) || selected is not { OnScreen: true, Sticky: false }
+            || !IsWindowEnabled(target) || !Window.IsShown(target))) return false;
         EndGesture();
         Log.Debug($"Command: {command} {arg}");
         switch (command)
         {
-            case "close": if (Active() is { } c) PostMessage(c.Hwnd, WM_CLOSE, 0, 0); break;
-            case "togglefloating": if (Active() is { } f) ToggleFloating(f); break;
+            case "close": if (selected is { } c) PostMessage(c.Hwnd, WM_CLOSE, 0, 0); break;
+            case "togglefloating": if (selected is { } f) ToggleFloating(f); break;
             case "movefocus": MoveFocus(Enum.Parse<Direction>(arg, ignoreCase: true)); break;
-            case "movewindow": if (Active() is { } m) MoveWindow(m, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
-            case "resize": if (Active() is { } r) ResizeWindow(r, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
-            case "fullscreen": if (Active() is { } s) ToggleFullscreen(s); break;
+            case "movewindow": if (selected is { } m) MoveWindow(m, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
+            case "resize": if (selected is { } r) ResizeWindow(r, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
+            case "fullscreen": if (selected is { } s) ToggleFullscreen(s); break;
             case "togglesplit":
-                if (Active() is { Tiled: true, Workspace.Layout: DwindleLayout layout } tile && layout.ToggleSplit(tile.Hwnd))
+                if (selected is { Tiled: true, Workspace.Layout: DwindleLayout layout } tile && layout.ToggleSplit(tile.Hwnd))
                     _dirty.Add(tile.Workspace);
+                break;
+            case "swapsplit":
+                if (selected is { Tiled: true, Workspace.Layout: DwindleLayout tree } swap && tree.SwapSplit(swap.Hwnd))
+                    _dirty.Add(swap.Workspace);
+                break;
+            case "preselect":
+                if ((selected?.Workspace ?? _spaces.Focused.Active).Layout is DwindleLayout d)
+                    d.Preselect = Enum.TryParse<Direction>(arg, true, out var side) ? side : null;
+                break;
+            case "focuswindow":
+                if (_windows.GetValueOrDefault((nint)long.Parse(arg)) is not { Shown: true, Sticky: false } focus) return false;
+                focus.Workspace.LastFocused = focus.Hwnd;
+                if (!focus.OnScreen) SwitchTo(focus.Workspace);
+                else Focus(focus);
+                break;
+            case "cycle": Cycle(selected, arg.ToLowerInvariant()); break;
+            case "pin": if (selected is { Sticky: false, Fullscreen: false } pin && !pin.Workspace.IsSpecial) TogglePin(pin); break;
+            case "centerwindow":
+                if (selected is { Floating: true, Sticky: false, Fullscreen: false, Workspace.Output: { } screen } floating)
+                {
+                    var place = floating.Place;
+                    var area = screen.WorkArea;
+                    Nudge(floating, area.X + (area.Width - place.Width) / 2 - place.X,
+                        area.Y + (area.Height - place.Height) / 2 - place.Y, 0, 0);
+                }
+                break;
+            case "pseudo":
+                if (selected is { Tiled: true } pseudo)
+                {
+                    pseudo.PseudoSize = pseudo.PseudoSize is null ? pseudo.NaturalSize : null;
+                    _dirty.Add(pseudo.Workspace);
+                }
+                break;
+            case "focusmonitor" or "movetomonitor" or "swapactiveworkspaces":
+                if (_spaces.ResolveOutput(arg) is not { } output) return false;
+                if (command == "focusmonitor") SwitchTo(output.Active);
+                else if (command == "movetomonitor")
+                {
+                    if (selected is not { Sticky: false } moving) return false;
+                    SendToWorkspace(moving, output.Active, true);
+                }
+                else
+                {
+                    _spaces.SwapActive(output);
+                    _dirty.Add(output.Active);
+                    _dirty.Add(_spaces.Focused.Active);
+                    ShowAndHide(_spaces.Focused.Active);
+                    _events.Enqueue(new("workspace", Workspace: _spaces.Focused.Active.Name));
+                }
                 break;
             case "layout": ChangeLayout(arg); break;
             case "workspace": SwitchTo(_spaces.Find(arg)); break;
-            case "movetoworkspace": if (Active() is { } t) SendToWorkspace(t, _spaces.Find(arg), follow: true); break;
-            case "movetoworkspacesilent": if (Active() is { } u) SendToWorkspace(u, _spaces.Find(arg), follow: false); break;
+            case "movetoworkspace": if (selected is { } t) SendToWorkspace(t, _spaces.Find(arg), follow: true); break;
+            case "movetoworkspacesilent": if (selected is { } u) SendToWorkspace(u, _spaces.Find(arg), follow: false); break;
             case "togglespecialworkspace": ToggleSpecial(); break;
             case "wallpaper": SetWallpaperAsync(Environment.ExpandEnvironmentVariables(arg), null); break;
             case "exec": Exec(arg); break;
-            default: Log.Warn($"Unknown command \"{command}\""); break;
+            default: Log.Warn($"Unknown command \"{command}\""); return false;
         }
         Finish();
+        return true;
+    }
+
+    private void TogglePin(ManagedWindow w)
+    {
+        if (!w.Floating) ToggleFloating(w);
+        w.Pin = w.Pin is null ? w.Workspace.Output : null;
+        ScheduleSave();
+    }
+
+    private void Cycle(ManagedWindow? current, string direction)
+    {
+        var workspace = current?.Workspace ?? _spaces.Focused.Active;
+        var available = _windows.Values.Where(w => w.Workspace == workspace && w.OnScreen && !w.Sticky && IsWindowEnabled(w.Hwnd));
+        if (direction == "last")
+        {
+            if (available.Where(w => w != current).MaxBy(w => w.FocusOrder) is { } last) Focus(last);
+            return;
+        }
+        var order = workspace.Layout.Windows.Concat(available.Where(w => w.Floating).Select(w => w.Hwnd));
+        var windows = order.Intersect(available.Select(w => w.Hwnd)).ToList();
+        if (windows.Count == 0) return;
+        int index = windows.IndexOf(current?.Hwnd ?? 0);
+        if (index < 0) index = direction == "next" ? -1 : 0;
+        Focus(_windows[windows[(index + (direction == "next" ? 1 : -1) + windows.Count) % windows.Count]]);
     }
 
     /// <summary>Commands only ever act on windows we manage, so never on the taskbar, desktop or other shell windows.</summary>
@@ -103,6 +180,7 @@ internal sealed unsafe partial class WindowManager
     {
         var source = w.Workspace;
         if (target == source || w.Sticky) return;
+        w.Pin = null;
         MoveToWorkspace(w, target);
         if (follow) SwitchTo(target);
         else
@@ -133,6 +211,12 @@ internal sealed unsafe partial class WindowManager
         if (!w.Tiled)
         {
             Nudge(w, 0, 0, x, y);
+            return;
+        }
+        if (w.PseudoSize is { } size)
+        {
+            w.PseudoSize = size with { Width = Math.Max(100, size.Width + x), Height = Math.Max(100, size.Height + y) };
+            _dirty.Add(w.Workspace);
             return;
         }
         var layout = w.Workspace.Layout;
@@ -173,6 +257,7 @@ internal sealed unsafe partial class WindowManager
     private void ToggleFullscreen(ManagedWindow w)
     {
         if (!w.OnScreen || w.Sticky || OutputOf(w.Hwnd) is not { } output) return;
+        w.Pin = null;
         w.Fullscreen = !w.Fullscreen;
         w.Corrections = 0;
         if (!w.Fullscreen) Taskbar.MarkFullscreen(w.Hwnd, false); // see TellTaskbar for the opposite
@@ -204,13 +289,20 @@ internal sealed unsafe partial class WindowManager
     {
         if (w.Sticky) return;
         if (w.Fullscreen) ToggleFullscreen(w);
+        w.Pin = null;
+        w.PseudoSize = null;
         w.Floating = !w.Floating;
+        ScheduleSave();
         if (w.Floating)
         {
             Untile(w);
             Restore(w);
         }
-        else if (w.Shown) Tile(w);
+        else if (w.Shown)
+        {
+            w.NaturalSize = Window.Frame(w.Hwnd);
+            Tile(w);
+        }
         UpdateBorder(w);
     }
 

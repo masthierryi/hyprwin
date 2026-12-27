@@ -54,6 +54,7 @@ public sealed record Config
     public bool DefaultBinds { get; init; } = true;
     public bool MouseBinds { get; init; } = true;
     public bool MouseWheelWorkspaces { get; init; } = true;
+    public int SnapDistance { get; init; } = 10;
     public int DragThreshold { get; init; } = 4;
 
     public bool FocusFollowsMouse { get; init; } = true;
@@ -134,6 +135,13 @@ public sealed record Config
         List<Keybind> binds =
         [
             new(mod, 'Q', "close"),
+            new(mod, 0x08, "workspace", "previous"),
+            new(alternate, 'P', "pin"),
+            new(alternate, 'C', "centerwindow"),
+            new(alternate, 'V', "pseudo"),
+            new(alternate, 'T', "swapsplit"),
+            new(mod, 0xBE, "cycle", "next"),
+            new(mod, 0xBC, "cycle", "prev"),
             new(mod, 'V', "togglefloating"),
             new(mod, 'F', "fullscreen"),
             new(mod, 'T', "layout", "toggle"),

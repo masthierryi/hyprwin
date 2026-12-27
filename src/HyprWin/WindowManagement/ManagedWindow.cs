@@ -31,6 +31,10 @@ internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace worksp
     public string Title { get; set; } = info.Title;
     public Workspace Workspace { get; set; } = workspace;
     public bool Floating { get; set; }
+    public Output? Pin { get; set; }
+    public Rect? PseudoSize { get; set; }
+    public Rect NaturalSize { get; set; } = Window.Frame(hwnd);
+    public long FocusOrder { get; set; }
 
     /// <summary>Has a slot in the layout, possibly suspended while minimized or cloaked.</summary>
     public bool Tiled { get; set; }

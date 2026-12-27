@@ -1,0 +1,86 @@
+using HyprWin.Core;
+
+namespace HyprWin.Tests;
+
+public class NavigationTests
+{
+    private readonly Output _left = new(@"\\.\DISPLAY4") { Bounds = new(-1600, -50, 1600, 900) };
+    private readonly Output _right = new(@"\\.\DISPLAY1") { Bounds = new(0, 0, 1920, 1080) };
+    private readonly Workspaces _spaces = new(new Config());
+
+    [Fact]
+    public void Previous_is_per_output_and_ignores_scratchpad_and_repeated_focus()
+    {
+        _spaces.Add([_left, _right]);
+        Assert.Same(_left.Active, _spaces.Find("previous"));
+        _spaces.Show(_spaces["5"]);
+        _spaces.Show(_spaces["2"]);
+        _spaces.Show(_spaces["7"]);
+        _spaces.Show(_spaces.Special);
+        _spaces.HideSpecial();
+        _spaces.Show(_spaces["7"]);
+        Assert.Equal("2", _spaces.Find("previous").Name);
+        _spaces.Show(_spaces["5"]);
+        _spaces.Show(_spaces.Find("previous"));
+        Assert.Equal("1", _left.Active.Name);
+        Assert.Equal("5", _spaces.Find("previous").Name);
+        Assert.Equal("7", _right.Active.Name);
+    }
+
+    [Fact]
+    public void Monitor_selectors_and_swaps_preserve_unique_visible_workspaces()
+    {
+        _spaces.Add([_left, _right]);
+        Assert.Same(_right, _spaces.ResolveOutput("right"));
+        Assert.Same(_right, _spaces.ResolveOutput("DISPLAY1"));
+        Assert.Same(_left, _spaces.ResolveOutput("1"));
+        Assert.Null(_spaces.ResolveOutput("up"));
+        _spaces.SwapActive(_right);
+        Assert.Equal(("2", "1"), (_left.Active.Name, _right.Active.Name));
+        Assert.Same(_left, _left.Active.Output);
+        Assert.Same(_right, _right.Active.Output);
+        _spaces.Remove(_right);
+        Assert.Same(_left, Assert.Single(_spaces.All, w => w.Visible).Output);
+    }
+
+    [Fact]
+    public void Occupied_wraps_and_empty_never_displaces_a_visible_workspace()
+    {
+        _spaces.Add([_left, _right]);
+        _spaces.Assign(1, _spaces["3"]);
+        _spaces.Assign(2, _spaces["97"]);
+        Assert.Equal("4", _spaces.Find("empty").Name);
+        Assert.Equal("97", _spaces.Find("prevoccupied").Name);
+        Assert.Equal("3", _spaces.Find("nextoccupied").Name);
+        _spaces.Show(_spaces["97"]);
+        Assert.Equal("3", _spaces.Find("nextoccupied").Name);
+    }
+
+    [Fact]
+    public void Floating_snap_uses_facing_edges_and_keeps_the_title_reachable()
+    {
+        Rect work = new(-1500, 100, 1500, 900);
+        Rect frame = new(-1496, 105, 400, 300);
+        Assert.Equal(frame.Moved(-4, -5), Geometry.Snap(frame, work, [], 10, 8));
+        Assert.Equal(frame, Geometry.Snap(frame, work, [], 0, 8));
+        var other = new Rect(-800, 400, 180, 120);
+        frame = new(-610, 410, 300, 200);
+        Assert.Equal(frame.Moved(-2, 0), Geometry.Snap(frame, work, [other], 6, 8));
+        Assert.Equal(frame, Geometry.Snap(frame, work, [other.Moved(0, 300)], 6, 8));
+        Assert.Equal(new Rect(-64, 100, 900, 300), new Rect(4200, -500, 900, 300).Reachable(work));
+    }
+
+    [Theory]
+    [InlineData("focuswindow", "0", false)]
+    [InlineData("focuswindow", "1234", true)]
+    [InlineData("workspace", "previous", true)]
+    [InlineData("workspace", "empty", true)]
+    [InlineData("workspace", "prevoccupied", true)]
+    [InlineData("cycle", "last", true)]
+    [InlineData("preselect", "down", true)]
+    [InlineData("preselect", "diagonal", false)]
+    [InlineData("pin", "yes", false)]
+    [InlineData("layout", "grid", true)]
+    public void Dispatch_arguments_are_checked(string command, string arg, bool accepted)
+        => Assert.Equal(accepted, Commands.Problem(command, arg) is null);
+}

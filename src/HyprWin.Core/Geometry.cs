@@ -17,6 +17,24 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
         return new(X + (Width - width) / 2, Y + (Height - height) / 2, width, height);
     }
 
+    public Rect FitCentered(Rect preferred)
+    {
+        int width = Math.Clamp(preferred.Width, 1, Math.Max(1, Width));
+        int height = Math.Clamp(preferred.Height, 1, Math.Max(1, Height));
+        return new(X + (Width - width) / 2, Y + (Height - height) / 2, width, height);
+    }
+
+    /// <summary>Keep a usable strip of the title bar on the work area, even for oversized apps.</summary>
+    public Rect Reachable(Rect area)
+    {
+        int grab = Math.Max(1, Math.Min(64, Math.Min(Width, area.Width)));
+        return this with
+        {
+            X = Math.Clamp(X, area.X - Width + grab, Math.Max(area.X - Width + grab, area.Right - grab)),
+            Y = Math.Clamp(Y, area.Y, Math.Max(area.Y, area.Bottom - Math.Min(40, Height))),
+        };
+    }
+
     public static Rect Lerp(Rect a, Rect b, double t)
     {
         int Mix(int from, int to) => (int)Math.Round(double.Lerp(from, to, t));
@@ -51,6 +69,33 @@ public static class Geometry
             .ThenBy(c => Math.Abs(c.P.Lo + c.P.Hi - f.Lo - f.Hi))          // then the best aligned one
             .Select(c => (nint?)c.Id)
             .FirstOrDefault();
+    }
+
+    /// <summary>Snap independently along each axis. Only facing edges with a shared span attract.</summary>
+    public static Rect Snap(Rect frame, Rect work, IEnumerable<Rect> neighbors, int threshold, int gap)
+    {
+        if (threshold <= 0) return frame;
+        int dx = threshold + 1, dy = threshold + 1;
+        void X(int d) { if (Math.Abs(d) < Math.Abs(dx)) dx = d; }
+        void Y(int d) { if (Math.Abs(d) < Math.Abs(dy)) dy = d; }
+        X(work.X - frame.X);
+        X(work.Right - frame.Right);
+        Y(work.Y - frame.Y);
+        Y(work.Bottom - frame.Bottom);
+        foreach (var n in neighbors)
+        {
+            if (frame.Y < n.Bottom && frame.Bottom > n.Y)
+            {
+                X(n.Right + gap - frame.X);
+                X(n.X - gap - frame.Right);
+            }
+            if (frame.X < n.Right && frame.Right > n.X)
+            {
+                Y(n.Bottom + gap - frame.Y);
+                Y(n.Y - gap - frame.Bottom);
+            }
+        }
+        return frame.Moved(dx > threshold ? 0 : dx, dy > threshold ? 0 : dy);
     }
 
     /// <summary>Shrinks a layout box: outer gap on the sides touching the area's edge, inner gap elsewhere.</summary>

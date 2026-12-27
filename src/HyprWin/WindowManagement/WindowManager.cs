@@ -50,6 +50,7 @@ internal sealed unsafe partial class WindowManager
     private bool _settling, _starting, _systemAnimations, _deliveringEvents;
     private Output? _cursorOutput;
     private InputHook? _input;
+    private long _focusSequence;
     private nint _active, _dragged, _hovered;
     private POINT _cursor;
     private Rect _dragStart;
@@ -273,6 +274,8 @@ internal sealed unsafe partial class WindowManager
             if (kind == WindowKind.Ignore) return;
             var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && IsSameWindow(e, hwnd));
             w = _windows[hwnd] = new ManagedWindow(hwnd, info, ChooseWorkspace(hwnd, info, saved)) { Floating = saved?.Floating ?? kind == WindowKind.Float };
+            if (!w.Floating && saved?.PseudoSize is { Width: > 0 and <= 65535, Height: > 0 and <= 65535 } size) w.PseudoSize = size;
+            if (w.Floating && saved?.Pinned == true && !w.Workspace.IsSpecial) w.Pin = OutputOf(hwnd);
             _spaces.Assign(hwnd, w.Workspace);
             Log.Info($"New window {w}: {(w.Floating ? "float" : "tile")} on workspace {w.Workspace.Name}");
             _events.Enqueue(new("window_open", info));
@@ -342,6 +345,8 @@ internal sealed unsafe partial class WindowManager
         w.Border.Dispose();
         _windows.Remove(w.Hwnd);
         w.Workspace.Windows.Remove(w.Hwnd);
+        if (w.Workspace.LastFocused == w.Hwnd)
+            w.Workspace.LastFocused = _windows.Values.Where(o => o.Workspace == w.Workspace && o.Shown).MaxBy(o => o.FocusOrder)?.Hwnd ?? 0;
     }
 
     private void OnForeground(nint hwnd)
@@ -361,6 +366,7 @@ internal sealed unsafe partial class WindowManager
         }
         if (!w.Sticky)
         {
+            w.FocusOrder = ++_focusSequence;
             w.Workspace.LastFocused = hwnd;
             _spaces.Focused = w.Workspace.Output!;
         }
@@ -513,6 +519,7 @@ internal sealed unsafe partial class WindowManager
     private void AdoptOutput(ManagedWindow w, Rect position)
     {
         if (OutputAt(position) is not { } output || output == w.Workspace.Output || w.Workspace.IsSpecial || w.Sticky) return;
+        if (w.Pin is not null) w.Pin = output;
         w.Workspace = output.Active;
         _spaces.Assign(w.Hwnd, w.Workspace);
         if (w.Hwnd == _active) (w.Workspace.LastFocused, _spaces.Focused) = (w.Hwnd, output);
@@ -547,6 +554,14 @@ internal sealed unsafe partial class WindowManager
     /// <param name="focus">The workspace to give the focus to, if any.</param>
     private void ShowAndHide(Workspace? focus = null)
     {
+        foreach (var pinned in _windows.Values.Where(w => w.Pin is not null))
+        {
+            var screen = _spaces.Outputs.Contains(pinned.Pin!) ? pinned.Pin! : _spaces.Focused;
+            pinned.Pin = screen;
+            if (pinned.Workspace == screen.Active) continue;
+            pinned.Workspace = screen.Active;
+            _spaces.Assign(pinned.Hwnd, pinned.Workspace);
+        }
         ArrangeDirty(); // positions windows before they appear
         foreach (var w in _windows.Values.Where(w => !w.Hidden && w.Floating && w.OnScreen && !w.Sticky)) KeepOnOutput(w);
         foreach (var w in _windows.Values.Where(w => w.Hidden && w.OnScreen)) Appear(w);
@@ -605,7 +620,8 @@ internal sealed unsafe partial class WindowManager
     private void FocusWorkspace(Workspace workspace)
     {
         if (Active() is { OnScreen: true } active && active.Workspace == workspace && active.Hwnd == workspace.LastFocused) return;
-        var windows = _windows.Values.Where(w => w.Shown && w.Workspace == workspace).ToList();
+        var windows = _windows.Values.Where(w => w.OnScreen && w.Workspace == workspace && IsWindowEnabled(w.Hwnd))
+            .OrderByDescending(w => w.FocusOrder).ToList();
         var next = windows.Find(w => w.Hwnd == workspace.LastFocused) ?? windows.Find(w => w.Tiled) ?? windows.FirstOrDefault();
         if (next is not null)
         {
@@ -635,7 +651,12 @@ internal sealed unsafe partial class WindowManager
             w.Target = to.Bounds;
             MoveToTarget(w);
         }
-        else Nudge(w, to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y, 0, 0);
+        else
+        {
+            var place = w.Place;
+            var target = place.Moved(to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y).Reachable(to.WorkArea);
+            Nudge(w, target.X - place.X, target.Y - place.Y, 0, 0);
+        }
     }
 
     private void RestoreLayouts()
@@ -663,7 +684,7 @@ internal sealed unsafe partial class WindowManager
         _windows.Values.Select(w =>
         {
             GetWindowThreadProcessId(w.Hwnd, out uint pid);
-            return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer);
+            return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer, w.Pin is not null, w.PseudoSize);
         }).ToList())
         {
             Displays = _spaces.Outputs.ToDictionary(o => o.Device, o => o.Active.Name),
@@ -757,6 +778,7 @@ internal sealed unsafe partial class WindowManager
         {
             var w = _windows[hwnd];
             var target = w.Fullscreen ? output.Bounds : Geometry.ApplyGaps(box, area, inner, outer);
+            if (!w.Fullscreen && w.PseudoSize is { } size) target = target.FitCentered(size);
             if (target != w.Target) w.Corrections = 0;
             w.Target = target;
             if (!MoveToTarget(w))

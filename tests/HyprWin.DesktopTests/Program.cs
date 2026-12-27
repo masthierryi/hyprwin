@@ -126,6 +126,20 @@ internal static partial class Program
         Check("restore window", () => Window.IsShown(a));
         wm.ApplyConfig(config);
         Check("restoring preserves the resized split", () => (Window.Frame(a), Window.Frame(b)) == pair);
+        Check("reject non-managed and unsafe targets", () => !wm.Execute("close", "", a)
+            && !wm.Execute("resize", "left", target) && !wm.Execute("focuswindow", "99999999"));
+        wm.Execute("pseudo", "", a);
+        Check("pseudo centers the natural size in its tile", () => Window.Frame(a).Width <= 420 && Window.Frame(a).X > pair.Item1.X);
+        wm.Execute("resize", "left", a);
+        Check("pseudo resizes inside the tile", () => Window.Frame(a).Width <= 380 && Window.Frame(b) == pair.Item2);
+        wm.Execute("pseudo", "", a);
+        Check("toggle pseudo restores tile", () => Window.Frame(a) == pair.Item1);
+        wm.Execute("pin", "", f);
+        wm.Execute("workspace", "empty");
+        Check("pinned float stays on the monitor", () => !IsWindowVisible(a) && !IsWindowVisible(b) && IsWindowVisible(f));
+        wm.Execute("workspace", "previous");
+        Check("previous workspace returns", () => IsWindowVisible(a) && IsWindowVisible(b) && IsWindowVisible(f));
+        wm.Execute("pin", "", f);
         var floating = Window.Frame(f);
         Drag(f, Center(floating), Center(floating.Moved(35, 20)), false);
         Check("move floating window", () => Window.Frame(f) == floating.Moved(35, 20));

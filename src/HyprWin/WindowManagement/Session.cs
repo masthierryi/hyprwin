@@ -17,7 +17,7 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
     public Dictionary<string, SavedLayout>? Layouts { get; init; }
     public Dictionary<string, string>? Displays { get; init; }
 
-    public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered);
+    public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered, bool Pinned = false, Rect? PseudoSize = null);
 
     internal static readonly string FilePath = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, "session.json");
 

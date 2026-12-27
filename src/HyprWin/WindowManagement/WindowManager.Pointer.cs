@@ -76,9 +76,25 @@ internal sealed partial class WindowManager
         }
         if (resize && w.Tiled)
         {
-            if (drag.Resize(w.Workspace.Layout, w.Hwnd, dx, dy)) _dirty.Add(w.Workspace);
+            if (w.PseudoSize is not null)
+            {
+                w.PseudoSize = drag.Position(true, minimum);
+                _dirty.Add(w.Workspace);
+            }
+            else if (drag.Resize(w.Workspace.Layout, w.Hwnd, dx, dy)) _dirty.Add(w.Workspace);
         }
-        else Request(w, drag.Position(resize, minimum));
+        else
+        {
+            var frame = drag.Position(resize, minimum);
+            if (!resize && !w.Tiled && _config.SnapDistance > 0 && OutputAt(frame) is { } output)
+            {
+                var neighbors = _windows.Values.Where(o => o != w && o.OnScreen && !o.Sticky && !o.Fullscreen
+                    && o.Workspace.Output == output).Select(o => o.Place);
+                frame = Geometry.Snap(frame, output.WorkArea, neighbors, Scaled(_config.SnapDistance, output),
+                    2 * Scaled(_config.GapsIn, output));
+            }
+            Request(w, frame);
+        }
     }
 
     private void EndGesture(POINT? drop = null)

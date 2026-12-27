@@ -1,4 +1,5 @@
 using HyprWin.Core;
+using HyprWin.Core.Layouts;
 using HyprWin.Logging;
 using HyprWin.Win32;
 
@@ -53,11 +54,13 @@ internal sealed partial class WindowManager
             {
                 w.Name, w.Visible, Focused = !w.IsSpecial && w == _spaces.Focused.Active, Monitor = w.Output?.Device,
                 Layout = w.LayoutType.ToString().ToLowerInvariant(), Windows = w.Windows.Count,
+                Preselect = (w.Layout as DwindleLayout)?.Preselect?.ToString().ToLowerInvariant(),
             }).ToList(),
         "monitors" => _spaces.Ordered.Select((o, i) => new
             {
                 Number = i + 1, o.Device, o.Bounds.X, o.Bounds.Y, o.Bounds.Width, o.Bounds.Height, o.Scale,
-                Workspace = o.Active.Name, Focused = o == _spaces.Focused,
+                Workspace = o.Active.Name, Focused = o == _spaces.Focused, Previous = o.Previous?.Name,
+            WorkArea = o.WorkArea,
             }).ToList(),
         _ => null,
     };
@@ -68,6 +71,7 @@ internal sealed partial class WindowManager
         return new
         {
             Hwnd = (long)w.Hwnd, w.Info.Process, w.Info.Class, w.Title, Workspace = w.Workspace.Name, w.Floating, w.Fullscreen,
+            Pinned = w.Pin is not null, Pseudo = w.PseudoSize is not null, w.Sticky,
             Visible = w.OnScreen, Minimized = Native.IsIconic(w.Hwnd), Focused = w.Hwnd == Native.GetForegroundWindow(),
             place.X, place.Y, place.Width, place.Height,
         };

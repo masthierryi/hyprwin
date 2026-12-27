@@ -270,11 +270,21 @@ internal static class Program
     {
         if (verb is "reload" or "quit") (verb, rest) = ("dispatch", verb);
         if (_manager is not { Running: true } && (verb, rest) is not ("dispatch", "reload" or "quit")) return new { Error = "HyprWin is paused" };
-        if (verb != "dispatch") return _manager!.Query(verb) ?? new { Error = $"unknown request \"{verb}\"" };
+        nint target = 0;
+        if (verb == "dispatchwindow")
+        {
+            int end = rest.IndexOf(' ');
+            if (end < 1 || !long.TryParse(rest[..end], out long hwnd) || hwnd <= 0)
+                return new { Error = "dispatchwindow needs a window handle and command" };
+            target = (nint)hwnd;
+            rest = rest[(end + 1)..].Trim();
+        }
+        else if (verb != "dispatch") return _manager!.Query(verb) ?? new { Error = $"unknown request \"{verb}\"" };
         int space = rest.IndexOf(' ');
         var (command, arg) = space < 0 ? (rest, "") : (rest[..space], rest[(space + 1)..].Trim());
         if (Commands.Problem(command, arg) is { } problem) return new { Error = problem };
-        Dispatch(command, arg);
+        if (command is "reload" or "quit" or "launcher" && target == 0) Dispatch(command, arg);
+        else if (!_manager!.Execute(command, arg, target)) return new { Error = "Command or target is unavailable" };
         return new { Ok = true };
     }
 
