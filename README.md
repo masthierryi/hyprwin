@@ -2,12 +2,12 @@
 
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
-**Status: milestones 1 to 5 of 7.** Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, and a
-Lua config that reloads when saved. There are no animations or status bar yet; see the [roadmap](docs/ROADMAP.md).
+**Status: milestones 1 to 6 of 7.** Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad,
+animations, gradient borders, opacity, and a Lua config that reloads when saved. There is no status bar yet; see the [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
-Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+Needs Windows 10 version 1809 or later and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```
 dotnet run --project src/HyprWin -- --list     # shows how each window would be treated, changes nothing

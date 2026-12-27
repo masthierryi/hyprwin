@@ -111,21 +111,13 @@ try
         // Watch the windows change places, and let the app notice where they have been.
         var (left, right) = LeftAndRightNeighbours(a, b, c, d);
         Focus(left);
-        var seen = new HashSet<Rect>();
-        var watch = Task.Run(() =>
-        {
-            for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 600; Thread.Sleep(2)) seen.Add(Window.Frame(left));
-        });
-        Press(Win, Shift, Right);
-        watch.Wait();
+        var seen = Watch(() => Window.Frame(left), () => Press(Win, Shift, Right));
         Check($"windows glide to their new place ({seen.Count} positions in 250 ms)", () => seen.Count >= 6 && Tiled(a, b, c, d));
         Press(Win, '2');
         Thread.Sleep(100);
         Check("workspaces fade", () => Hidden(a, b, c, d, dialog));
-        Press(Win, '1');
-        byte alpha = 255; // hidden windows are transparent, so this only shows something together with what follows
-        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 200; Thread.Sleep(5)) alpha = Math.Min(alpha, Alpha(dialog));
-        Check($"in and out (lowest opacity {alpha})", () => alpha < 200 && Tiled(a, b, c, d) && Unmoved(dialog));
+        var alphas = Watch(() => IsWindowVisible(dialog) ? Alpha(dialog) : (byte)255, () => Press(Win, '1'));
+        Check($"in and out ({alphas.Count} levels, lowest {alphas.Min()})", () => alphas.Count >= 4 && alphas.Min() < 100 && Tiled(a, b, c, d) && Unmoved(dialog));
     }
 
     // Drag the title bar of one window onto another, then the edge between two windows.
@@ -281,6 +273,19 @@ void Check(string what, Func<bool> condition)
 bool Settled() { Thread.Sleep(250); return true; }
 
 IEnumerable<nint> EnumWindowsOfThisProcess() => all.Where(IsWindow);
+
+// Every different value that something has during an action and the animation it starts.
+static HashSet<T> Watch<T>(Func<T> sample, Action action)
+{
+    var seen = new HashSet<T>();
+    var watch = Task.Run(() =>
+    {
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 600; Thread.Sleep(2)) seen.Add(sample());
+    });
+    action();
+    watch.Wait();
+    return seen;
+}
 
 static bool IsLayered(nint hwnd) => (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;
 

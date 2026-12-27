@@ -15,19 +15,18 @@ Windows 11 24H2) from CI.
 |---|---|---|
 | Tiling, focus, floating | Works with `SetWindowPos` and WinEvents | Measured, in the end-to-end test |
 | Border colour | `DWMWA_BORDER_COLOR` works on other processes' windows, but needs Windows 11 and has no width setting | Measured |
-| Border width, gradients | We draw our own windows around the target | Implemented |
+| Border width, gradients | Our own windows beneath the target, drawn by Windows' compositor | Implemented |
 | Rounding | Only on Windows 11 and only Windows' own radii (`DWMWA_WINDOW_CORNER_PREFERENCE`): default, small, none. `rounding = 10` cannot be honoured exactly | Setting it: measured. Radii: [docs][corners] |
-| Opacity | Works by making the window layered. Some apps may misrender | Measured on one app |
+| Opacity, fading | Works by making the window layered. Some apps may misrender. A window that is closing cannot fade out, because it is gone when we hear of it | Implemented |
 | Hiding windows (workspaces) | `DWMWA_CLOAK` is refused with `E_ACCESSDENIED`. `SW_HIDE` works. | Measured / documented |
 | Native virtual desktops | `MoveWindowToDesktop` is refused with `E_ACCESSDENIED` for windows we do not own, and there is no documented way to switch desktops | Measured, [docs][vdesk] |
-| Animation | We cannot transform another program's window. See below | [docs][thumb] |
-| Blur behind other apps | No documented API. To be investigated in milestone 6 | Open |
+| Animation | We cannot transform another program's window, but can move it every frame. See below | Measured |
+| Blur behind other apps | A blurred surface of ours beneath a translucent window. All four known methods show a solid colour without a GPU | Implemented, not seen working |
 | SUPER shortcuts | A low-level keyboard hook can take them all except `Win+L` and `Ctrl+Alt+Del` | [PowerToys issue][winl] |
 | Elevated windows | A normal process may not move them or see keys typed into them. HyprWin leaves them floating | Documented (UIPI). Not tested |
 
 [corners]: https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/apply-rounded-corners
 [vdesk]: https://learn.microsoft.com/en-us/archive/blogs/winsdk/virtual-desktop-switching-in-windows-10
-[thumb]: https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmregisterthumbnail
 [winl]: https://lightrun.com/answers/microsoft-powertoys-lowlevel_keyboard_event_datah-doesnt-seem-to-swallow-keyboard-events
 [hook]: https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc
 
@@ -36,6 +35,7 @@ Windows 11 24H2) from CI.
 ```
 src/HyprWin.Core/          no Windows dependency, unit tested on any OS
   Layouts/                 ILayout, DwindleLayout, MasterLayout
+  Animation.cs             curves, gradients
   Workspaces.cs            which workspace is on which monitor
   Geometry.cs              gaps, "which window is to the left?"
   WindowClassifier.cs      tile, float or ignore
@@ -44,10 +44,10 @@ src/HyprWin.Core/          no Windows dependency, unit tested on any OS
   Commands.cs, Keys.cs     names of commands and keys
 src/HyprWin/               the Windows program
   Program.cs               lifecycle, hidden message window, emergency hotkeys
-  WindowManagement/        WindowManager: events and commands in, window positions out. Session: crash recovery
+  WindowManagement/        WindowManager: events and commands in, window positions out, animation. Session: crash recovery
   Input/                   keyboard hook
-  Rendering/               border windows, error banner
-  Win32/                   P/Invoke declarations, window queries, taskbar
+  Rendering/               border windows, frame clock, error banner
+  Win32/                   P/Invoke declarations, window queries, opacity, taskbar
   Logging/
 tests/HyprWin.Tests/       unit tests
 tests/HyprWin.Smoke/       end-to-end test: opens windows, presses keys, checks positions
@@ -112,8 +112,27 @@ and its last release is years old. Hyprland itself has [configured in Lua since 
 with `hl.bind` and `hl.config`. HyprWin keeps the simpler `bind()` / `config = {}` form from the project
 brief. Unknown settings will warn and not fail, so that configs survive version changes.
 
-## Decided for later milestones
+**Animations move the real windows.** The alternative was to animate a live DWM thumbnail in an overlay and move the
+window once. On a virtual machine without a GPU, stepping real windows reached this many positions per second, with
+the compositor at 57 to 61 Hz:
 
-**Animations: two candidates to measure in milestone 6.** (1) Move the real window every frame: simple, but
-each app must redraw in time. (2) Animate a live DWM thumbnail in an overlay of ours with DirectComposition,
-then move the real window once: smooth, but the overlay briefly shows a stretched picture.
+| | Moving | Resizing |
+|---|---|---|
+| Notepad | 57 | 57 |
+| Explorer | 59 | 48 |
+| Edge | 55 | 46 |
+
+That is close enough to the compositor, and avoids what thumbnails bring: stretched content while resizing, and a
+second picture of each window to keep in step. A window only gets its next step when it has reached the last one, so
+a slow app skips steps and does not fall behind.
+
+**Animations never hold up decisions.** Layout, focus and workspaces change at once. An animation only delays when a
+window arrives, so commands can be given faster than windows move.
+
+**Borders use `Windows.UI.Composition`,** the public API on top of DirectComposition. It draws anti-aliased shapes and
+gradients on the GPU and runs colour animations inside the compositor. It comes with the Windows SDK, so it adds no
+third-party dependency, and it sets the minimum version to Windows 10 1809.
+
+**Opacity needs the same care as hiding.** A window left transparent after a crash is as lost as a hidden one, so
+`session.json` records it and the watchdog undoes it. Changing a window style waits for the app, so that happens on a
+background thread.

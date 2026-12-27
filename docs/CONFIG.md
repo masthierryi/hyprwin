@@ -21,7 +21,12 @@ config = {
 | `gaps_in`, `gaps_out` | `5`, `10` | Space around each window, and at the screen edge |
 | `smart_gaps` | `false` | No gaps or border when a monitor has only one tiled window |
 | `border_size` | `2` | `0` turns borders off |
-| `active_border`, `inactive_border` | `"#89b4fa"`, `"#45475a"` | |
+| `active_border`, `inactive_border` | `"#89b4fa"`, `"#45475a"` | A colour, or a gradient of up to ten: `{ "#89b4fa", "#cba6f7", angle = 45 }` |
+| `rounding` | not set | Windows 11 only has three corner sizes: `0` is square, `1` to `5` small (4 pixels), more is normal (8 pixels) |
+| `active_opacity`, `inactive_opacity` | `1.0` | `0.1` to `1.0` |
+| `blur` | `false` | Blur what is behind translucent windows. Experimental, see below |
+| `animations` | not set | `true` or `false`. If not set, the "Animation effects" switch in the Windows settings decides |
+| `animation_speed` | `1.0` | `2.0` is twice as fast |
 | `layout` | `"dwindle"` | Or `"master"` |
 | `workspaces` | `10` | How many have shortcuts and take part in `next` and `prev` |
 | `split_direction` | `"auto"` | Dwindle: where new windows go. `"right"`, `"down"`, or `"auto"` for the longer side |
@@ -76,9 +81,12 @@ windowrule("float", "CalculatorApp.exe")
 windowrule("float", { process = "chrome.exe", title = "Picture in picture" })
 windowrule("ignore", { class = "SomeWindowClass" })
 windowrule("workspace", "Spotify.exe", 9)
+windowrule("opacity", "WindowsTerminal.exe", 0.9)
+windowrule("noanimation", "game.exe")
 ```
 
-The rule is `float`, `tile`, `ignore` (leave the window alone completely), or `workspace` (where it opens). Upper and lower case do not
+The rule is `float`, `tile`, `ignore` (leave the window alone completely), `workspace` (where it opens), `opacity`
+(replaces `active_opacity` and `inactive_opacity`), or `noanimation`. Upper and lower case do not
 matter, `title` matches any part of the title when the window opens, and the last matching rule wins.
 `hyprwin --list` shows the process, class and title of every open window.
 
@@ -98,6 +106,33 @@ The special workspace is a scratchpad that appears on top of the current workspa
 
 Windows on other workspaces are hidden, also from the taskbar and `Alt+Tab`. If one of them activates itself, for
 example because you clicked a link, HyprWin goes to its workspace.
+
+## Animations
+
+```lua
+curve("overshoot", { 0.05, 0.9, 0.1, 1.05 })
+animation("windows", { duration = 300, curve = "overshoot" })
+animation("workspaces", { style = "fade" })
+animation("borderangle", { enabled = true, duration = 5000 })
+```
+
+| Animation | Default | |
+|---|---|---|
+| `windows` | 250 ms, `easeOutQuint` | Moving and resizing |
+| `fade` | 150 ms, `almostLinear` | A window opens, or its opacity changes with the focus |
+| `workspaces` | 200 ms, `easeOutQuint` | `style` is `"slide"` (a short way, while fading) or `"fade"` |
+| `border` | 250 ms, `easeOutQuint` | Colour changes with the focus |
+| `borderangle` | off, 5000 ms, `linear` | Turns the gradient of the active border. The duration is one full turn |
+
+Each has `enabled`, `duration` in milliseconds and `curve`. The curves are `linear`, `almostLinear`, `easeOutQuint`,
+`easeInOutCubic`, `quick`, and your own: `curve(name, { x1, y1, x2, y2 })` takes the same numbers as `cubic-bezier` in CSS.
+
+If a program flickers, turns black or resizes slowly, give it `windowrule("noanimation", ...)`. Without opacity
+settings, HyprWin then leaves its appearance alone.
+
+**Blur** uses the same effect as Windows' own acrylic surfaces. Windows replaces it with a solid colour without a
+GPU, in battery saver, and when "Transparency effects" is off in its settings. The test machine has no GPU, so this
+has not been seen working yet.
 
 ## Events and functions
 

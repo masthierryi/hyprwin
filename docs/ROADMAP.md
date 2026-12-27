@@ -18,6 +18,9 @@ mouse, split options. Floating windows now stay above tiled ones.
 **5. Workspaces:** ten and more, special workspace, window assignments, layout and gaps per workspace, workspaces
 shared between monitors, assignments that survive a restart, recovery of hidden windows after a crash.
 
+**6. Visuals:** window, workspace, fade and border animations with custom curves, gradient borders, opacity, corner
+sizes, experimental blur.
+
 ### Not yet tested on real hardware
 
 CI has one monitor at 100% scaling and runs as administrator. Please try, with `--debug`:
@@ -27,6 +30,7 @@ CI has one monitor at 100% scaling and runs as administrator. Please try, with `
 - windows running as administrator while HyprWin does not
 - UWP apps (Settings, Calculator), games, fullscreen video
 - Windows 10
+- `blur = true`, which needs a GPU
 
 ### Known limits
 
@@ -36,11 +40,10 @@ CI has one monitor at 100% scaling and runs as administrator. Please try, with `
 - Windows of programs running as administrator stay visible on every workspace.
 - Nothing shows which workspace you are on until there is a bar (milestone 7).
 - Switching native virtual desktops makes windows lose their place in the layout.
-- Border corners are not anti-aliased (milestone 6).
+- A window that closes disappears at once, and one that becomes floating jumps to its place.
+- Workspaces slide only a short way, because real windows would show up on the next monitor.
+- After HyprWin was killed, corners changed by `rounding` stay that way until the app restarts.
 
 ## Next
-
-**6. Visuals:** measure the two animation methods, then window, workspace and border animations, opacity,
-smoother borders, blur if possible.
 
 **7. Advanced:** per-monitor settings and workspaces, named-pipe IPC, bar, launcher, wallpaper.
