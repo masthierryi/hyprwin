@@ -8,10 +8,10 @@ SetCompressor /SOLID lzma
 !include WinVer.nsh
 !include FileFunc.nsh
 
-!define FILES "../artifacts/hyprwin"
+!define FILES "..\artifacts\hyprwin"
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\HyprWin"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
-!getdllversion "${FILES}/hyprwin.exe" V_
+!getdllversion "${FILES}\hyprwin.exe" V_
 !define VERSION "${V_1}.${V_2}.${V_3}"
 
 Name "HyprWin"
@@ -66,7 +66,7 @@ Section "HyprWin" Main
   Call QuitRunning
   RMDir /r "$INSTDIR" ; always our own folder, see .onInit
   SetOutPath "$INSTDIR"
-  File /r "${FILES}/*.*"
+  File /r "${FILES}\*"
   File path.ps1
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\HyprWin.lnk" "$INSTDIR\hyprwin.exe"
