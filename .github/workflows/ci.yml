@@ -2,6 +2,10 @@ name: CI
 on:
   push:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish this version as a release
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -44,9 +48,10 @@ jobs:
           name: HyprWin-Setup
           path: artifacts/HyprWin-Setup-*.exe
           compression-level: 0
-  # A tag such as v1.2.3 publishes the setup program that passed the tests above.
+  # Started by hand with "Publish this version as a release", or by a tag such as v1.2.3.
+  # Publishes the setup program that passed the tests above.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.release || startsWith(github.ref, 'refs/tags/v')
     needs: [windows, installer]
     runs-on: ubuntu-latest
     permissions:
@@ -58,5 +63,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: HyprWin-Setup
-      # Fails if the tag does not match the version in HyprWin.csproj.
-      - run: gh release create "$GITHUB_REF_NAME" "HyprWin-Setup-${GITHUB_REF_NAME#v}.exe" --verify-tag --title "HyprWin ${GITHUB_REF_NAME#v}" --notes-file docs/RELEASE_NOTES.md
+      - run: |
+          setup=$(ls HyprWin-Setup-*.exe)
+          version=${setup#HyprWin-Setup-}; version=${version%.exe}
+          if [[ $GITHUB_REF == refs/tags/* && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but HyprWin.csproj says $version"; exit 1
+          fi
+          # Fails if this version was released before, instead of replacing what people downloaded.
+          gh release create "v$version" "$setup" --target "$GITHUB_SHA" --title "HyprWin $version" --notes-file docs/RELEASE_NOTES.md

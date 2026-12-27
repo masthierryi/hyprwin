@@ -80,5 +80,6 @@ makensis installer/hyprwin.nsi
 ```
 
 CI runs the tests on a real Windows desktop, and also installs, updates and uninstalls the setup program there. To
-publish a release, raise the version in `src/HyprWin/HyprWin.csproj`, update `docs/RELEASE_NOTES.md`, and push a tag
-such as `v1.2.3`; CI attaches the setup program once all tests pass. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+publish a release, raise the version in `src/HyprWin/HyprWin.csproj`, update `docs/RELEASE_NOTES.md`, push, and start
+the [CI workflow](https://github.com/wcif/hyprwin/actions/workflows/ci.yml) by hand with "Publish this version as a
+release" ticked. It publishes once all tests pass. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
