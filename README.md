@@ -6,17 +6,18 @@ Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, animati
 status bar, an app launcher, control from scripts, and a Lua config that reloads when saved. All planned milestones
 are built; what is untested or missing is in the [roadmap](docs/ROADMAP.md).
 
-## Try it
+## Install
 
-Needs Windows 10 version 1809 or later and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+Needs 64-bit Windows 10 version 1809 or later. Nothing else: .NET is included.
 
-```
-dotnet run --project src/HyprWin -- --list     # shows how each window would be treated, changes nothing
-dotnet run --project src/HyprWin -- --debug    # starts it, with a live log
-```
+1. Open the latest green run on the [Actions page](https://github.com/wcif/hyprwin/actions) (sign in to GitHub), and
+   download **HyprWin-Setup** at the bottom.
+2. Unpack it and run `HyprWin-Setup-<version>.exe`. It installs for your user only, without administrator rights.
 
-`dotnet publish src/HyprWin -c Release -r win-x64 --self-contained -o artifacts/hyprwin` makes a build that
-runs without the SDK.
+The program is not signed, so Windows SmartScreen may warn about it: "More info", then "Run anyway".
+
+To update, run a newer setup. It closes HyprWin first and puts your windows back. Uninstall it like any other
+program. Your settings in `.config\hyprwin` are kept.
 
 ### Get out
 
@@ -63,9 +64,20 @@ The log is in `%LOCALAPPDATA%\HyprWin\hyprwin.log`.
 
 ## Development
 
+With the [.NET 10 SDK](https://dotnet.microsoft.com/download):
+
 ```
+dotnet run --project src/HyprWin -- --list     # shows how each window would be treated, changes nothing
+dotnet run --project src/HyprWin -- --debug    # starts it, with a live log
 dotnet test tests/HyprWin.Tests      # layout and classification logic, runs on any OS
 dotnet run --project tests/HyprWin.Smoke -- <path to hyprwin.exe>   # real windows and key presses, Windows only
 ```
 
-CI runs both on a real Windows desktop. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The setup program is built with [NSIS](https://nsis.sourceforge.io), on Windows or Linux:
+
+```
+dotnet publish src/HyprWin -c Release -r win-x64 --self-contained -o artifacts/hyprwin
+makensis installer/hyprwin.nsi
+```
+
+CI runs the tests on a real Windows desktop, and also installs, updates and uninstalls the setup program there. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

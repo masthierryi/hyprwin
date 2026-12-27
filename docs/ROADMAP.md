@@ -24,6 +24,8 @@ sizes, experimental blur.
 **7. Advanced:** named-pipe IPC, status bar with custom widgets, app launcher, tray icon, wallpaper, per-monitor
 settings.
 
+**Installer:** for the current user, with .NET included and an option to start with Windows.
+
 ### Not yet tested on real hardware
 
 CI has one monitor at 100% scaling and runs as administrator. Please try, with `--debug`:
@@ -50,5 +52,5 @@ CI has one monitor at 100% scaling and runs as administrator. Please try, with `
 
 ## Ideas
 
-Not planned in detail: a desktop overlay for widgets, app icons in the launcher, volume and network widgets, starting
-with Windows, an installer.
+Not planned in detail: a desktop overlay for widgets, app icons in the launcher, volume and network widgets, a
+signed setup program, automatic updates.
