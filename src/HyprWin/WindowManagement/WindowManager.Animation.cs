@@ -199,7 +199,7 @@ internal sealed unsafe partial class WindowManager
         {
             w.Motion = null;
             Request(w, motion.To);
-            if (w.Fullscreen) Taskbar.MarkFullscreen(w.Hwnd, true); // see OnLocationChange
+            TellTaskbar(w);
             return;
         }
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.

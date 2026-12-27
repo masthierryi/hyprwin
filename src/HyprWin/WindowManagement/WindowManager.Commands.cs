@@ -162,7 +162,7 @@ internal sealed unsafe partial class WindowManager
         if (!w.OnScreen || w.Sticky || OutputOf(w.Hwnd) is not { } output) return;
         w.Fullscreen = !w.Fullscreen;
         w.Corrections = 0;
-        Taskbar.MarkFullscreen(w.Hwnd, w.Fullscreen);
+        if (!w.Fullscreen) Taskbar.MarkFullscreen(w.Hwnd, false); // see TellTaskbar for the opposite
         if (w.Fullscreen)
         {
             PrepareToMove(w);

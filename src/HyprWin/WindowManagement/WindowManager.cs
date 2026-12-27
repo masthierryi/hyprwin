@@ -392,9 +392,17 @@ internal sealed unsafe partial class WindowManager
                 Position(w);
             }
         }
-        // The taskbar checks whether the window covers the monitor when it is told, so tell it on arrival.
-        if (w.Fullscreen && w.OnScreen && w.Motion is null && Window.Frame(w.Hwnd) == w.Target) Taskbar.MarkFullscreen(w.Hwnd, true);
+        TellTaskbar(w);
         UpdateBorder(w);
+    }
+
+    /// <summary>
+    /// The taskbar checks only once whether a fullscreen window covers the monitor: when it is told about it. So this
+    /// must not happen before the window has arrived.
+    /// </summary>
+    private static void TellTaskbar(ManagedWindow w)
+    {
+        if (w.Fullscreen && w.OnScreen && w.Motion is null && Window.Frame(w.Hwnd) == w.Target) Taskbar.MarkFullscreen(w.Hwnd, true);
     }
 
     /// <summary>The user finished dragging a tiled window or one of its edges.</summary>
