@@ -3,6 +3,7 @@ using System.Text.Json;
 using HyprWin.Core;
 using HyprWin.Core.Layouts;
 using HyprWin.Logging;
+using HyprWin.Win32;
 using static HyprWin.Win32.Native;
 
 namespace HyprWin.WindowManagement;
@@ -18,7 +19,32 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
     public Dictionary<string, SavedLayout>? Layouts { get; init; }
     public Dictionary<string, string>? Displays { get; init; }
 
-    public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered, bool Pinned = false, Rect? PseudoSize = null);
+    public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered,
+        bool Pinned = false, Rect? PseudoSize = null, string? Class = null, Placement? Original = null)
+    {
+        public bool Matches(nint hwnd) => hwnd == Hwnd && GetWindowThreadProcessId(hwnd, out uint pid) != 0 && pid == Pid
+            && (Class is null || Class == Window.ClassName(hwnd));
+    }
+
+    // WINDOWPLACEMENT uses workspace coordinates. Never mix them with monitor or frame rectangles.
+    public sealed record Placement(int Left, int Top, int Right, int Bottom, bool Maximized)
+    {
+        public static Placement? From(WINDOWPLACEMENT? placement) => placement is { NormalPosition: var r } p
+            ? new(r.Left, r.Top, r.Right, r.Bottom, p.ShowCmd == SW_SHOWMAXIMIZED) : null;
+
+        public unsafe bool Restore(nint hwnd, bool hidden)
+        {
+            if ((long)Right - Left is < 1 or > 65535 || (long)Bottom - Top is < 1 or > 65535) return false;
+            var p = new WINDOWPLACEMENT { Length = (uint)sizeof(WINDOWPLACEMENT) };
+            if (!GetWindowPlacement(hwnd, ref p)) return false;
+            p.NormalPosition = new RECT { Left = Left, Top = Top, Right = Right, Bottom = Bottom };
+            p.Flags = WPF_ASYNCWINDOWPLACEMENT;
+            p.ShowCmd = !hidden && !IsWindowVisible(hwnd) ? SW_HIDE
+                : IsIconic(hwnd) ? SW_SHOWMINNOACTIVE : Maximized ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE;
+            if (Maximized && p.ShowCmd == SW_SHOWMINNOACTIVE) p.Flags |= WPF_RESTORETOMAXIMIZED;
+            return SetWindowPlacement(hwnd, p);
+        }
+    }
 
     internal static readonly string FilePath = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, "session.json");
 
@@ -56,16 +82,23 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
     /// <summary>Shows the windows that a HyprWin that did not exit normally left hidden or translucent.</summary>
     public static int Recover(string? path = null)
     {
+        path ??= FilePath;
+        var session = Load(path);
+        var windows = session.Windows.ToArray();
         int count = 0;
-        foreach (var w in Load(path ?? FilePath).Windows)
+        for (int i = 0; i < windows.Length; i++)
         {
+            var w = windows[i];
             nint hwnd = (nint)w.Hwnd;
-            if (GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != w.Pid) continue;
+            if ((!w.Hidden && !w.Layered && w.Original is null) || !w.Matches(hwnd)) continue;
             if (w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0) Win32.Layered.Remove(hwnd);
-            if (!w.Hidden || IsWindowVisible(hwnd)) continue;
-            ShowWindowAsync(hwnd, SW_SHOWNA);
-            count++;
+            bool restored = w.Original?.Restore(hwnd, w.Hidden) == true;
+            bool visible = !w.Hidden || restored || IsWindowVisible(hwnd) || ShowWindowAsync(hwnd, SW_SHOWNA);
+            windows[i] = w with { Hidden = !visible, Original = restored ? null : w.Original,
+                Layered = w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0 };
+            if (windows[i] != w) count++;
         }
+        if (count > 0) (session with { Windows = windows }).Save(path);
         return count;
     }
 
@@ -91,8 +124,8 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         }
         catch (ArgumentException) { } // it is gone already
         // If HyprWin was started again in the meantime, it has taken care of them.
-        if (Mutex.TryOpenExisting(Program.MutexName, out var other)) other.Dispose();
-        else Recover();
+        using var mutex = new Mutex(true, Program.MutexName, out bool first);
+        if (first) Recover();
         return 0;
     }
 }

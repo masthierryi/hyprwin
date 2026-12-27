@@ -24,9 +24,11 @@ internal sealed class Fade
 /// <summary>Whether we can control the window's opacity, see <see cref="Layered"/>. Refused is final.</summary>
 internal enum LayerState { None, Pending, Ready, Refused }
 
-internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace workspace)
+internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Workspace workspace)
 {
     public nint Hwnd { get; } = hwnd;
+    public uint Pid { get; } = pid;
+    public bool StillExists => Native.GetWindowThreadProcessId(Hwnd, out uint current) != 0 && current == Pid;
     public WindowInfo Info { get; } = info; // as it was when the window opened
     public string Title { get; set; } = info.Title;
     public Workspace Workspace { get; set; } = workspace;

@@ -143,7 +143,7 @@ internal sealed unsafe partial class WindowManager
 
         foreach (var w in _windows.Values.ToList())
         {
-            if (!IsWindow(w.Hwnd))
+            if (!w.StillExists)
             {
                 Forget(w);
                 continue;
@@ -203,6 +203,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Puts a window back as if we had never touched it.</summary>
     private void Release(ManagedWindow w)
     {
+        if (!w.StillExists) return;
         if (w.Hidden) ShowWindowAsync(w.Hwnd, SW_SHOWNA);
         w.Hidden = w.Leaving = false;
         if (!w.Tiled && !w.Fullscreen && (w.Rest ?? w.Motion?.To) is { } rest) Request(w, rest);
@@ -270,15 +271,17 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Brings our state for a window in line with what is on screen, whatever event got us here.</summary>
     private void Sync(nint hwnd)
     {
+        if (_windows.TryGetValue(hwnd, out var previous) && !previous.StillExists) Forget(previous);
         bool shown = Window.IsShown(hwnd);
         if (!_windows.TryGetValue(hwnd, out var w))
         {
             if (_spaces.Outputs.Count == 0 || !shown || GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+            if (GetWindowThreadProcessId(hwnd, out uint pid) == 0) return;
             var info = Window.Info(hwnd);
             var kind = WindowClassifier.Classify(info, _config);
             if (kind == WindowKind.Ignore) return;
             var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && IsSameWindow(e, hwnd));
-            w = _windows[hwnd] = new ManagedWindow(hwnd, info, ChooseWorkspace(hwnd, info, saved)) { Floating = saved?.Floating ?? kind == WindowKind.Float };
+            w = _windows[hwnd] = new ManagedWindow(hwnd, pid, info, ChooseWorkspace(hwnd, info, saved)) { Floating = saved?.Floating ?? kind == WindowKind.Float };
             if (!w.Floating && saved?.PseudoSize is { Width: > 0 and <= 65535, Height: > 0 and <= 65535 } size) w.PseudoSize = size;
             if (w.Floating && saved?.Pinned == true && !w.Workspace.IsSpecial) w.Pin = OutputOf(hwnd);
             _spaces.Assign(hwnd, w.Workspace);
@@ -328,7 +331,7 @@ internal sealed unsafe partial class WindowManager
         UpdateBorder(w);
     }
 
-    private static bool IsSameWindow(Session.Entry e, nint hwnd) => GetWindowThreadProcessId(hwnd, out uint pid) != 0 && pid == e.Pid;
+    private static bool IsSameWindow(Session.Entry e, nint hwnd) => e.Matches(hwnd);
 
     private Workspace ChooseWorkspace(nint hwnd, WindowInfo info, Session.Entry? saved)
     {
@@ -693,12 +696,9 @@ internal sealed unsafe partial class WindowManager
     {
         KillTimer(_messageWindow, SessionTimer);
         var session = new Session(
-        _spaces.Outputs.Select(o => o.Active.Name).ToList(),
-        _windows.Values.Select(w =>
-        {
-            GetWindowThreadProcessId(w.Hwnd, out uint pid);
-            return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer, w.Pin is not null, w.PseudoSize);
-        }).ToList())
+            _spaces.Outputs.Select(o => o.Active.Name).ToList(),
+            _windows.Values.Select(w => new Session.Entry(w.Hwnd, w.Pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer,
+                w.Pin is not null, w.PseudoSize, w.Info.Class, Session.Placement.From(w.Original))).ToList())
         {
             Displays = _spaces.Outputs.ToDictionary(o => o.Device, o => o.Active.Name),
             Layouts = _spaces.All.Where(s => s.Windows.Count != 0).ToDictionary(s => s.Name, s =>

@@ -223,6 +223,7 @@ try
         && new[] { a, b, c, d }.Count(IsWindowVisible) == 3);
     Ask($"dispatchwindow {x} ungroup");
     Check("ungroup restores all tiles", () => Tiled(a, b, c, d));
+    Check("status and bindings are queryable", () => Ask("status").Contains("\"running\":true") && Ask("binds").Contains("\"command\":\"togglegroup\""));
     Ask("dispatch workspace 4");
     Check("it can switch workspaces", () => Hidden(a, b, c, d) && Event("\"workspace\":\"4\"") && Ask("workspaces").Contains("\"name\":\"4\",\"visible\":true"));
     Ask("dispatch workspace 1");

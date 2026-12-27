@@ -298,7 +298,7 @@ internal sealed unsafe partial class WindowManager
             // Start opaque. Only the manager can fade after journalling a successful style change.
             w.LayerTask = w.LayerTask.ContinueWith(_ =>
             {
-                w.OwnsLayer = Layered.Add(w.Hwnd, 255);
+                w.OwnsLayer = w.StillExists && Layered.Add(w.Hwnd, 255);
                 MainThread.Post(() => OnLayered(w));
             });
         }
@@ -313,7 +313,7 @@ internal sealed unsafe partial class WindowManager
         (w.Layer, w.Fade, w.Alpha) = (LayerState.None, null, 1);
         w.LayerTask = w.LayerTask.ContinueWith(_ =>
         {
-            if (w.OwnsLayer) Layered.Remove(w.Hwnd);
+            if (w.OwnsLayer && w.StillExists) Layered.Remove(w.Hwnd);
             w.OwnsLayer = false;
         });
     }

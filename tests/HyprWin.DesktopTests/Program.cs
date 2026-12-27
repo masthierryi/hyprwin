@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using HyprWin.Ipc;
 using System.Runtime.InteropServices;
 using HyprWin.Core;
 using HyprWin.Win32;
@@ -99,6 +102,31 @@ internal static partial class Program
 
     private static POINT Center(Rect r) => new() { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 };
 
+    private static void TestIpc(WindowManager wm, nint active)
+    {
+        string pipeName = $"hyprwin-test-{Guid.NewGuid():N}";
+        using var server = new IpcServer((verb, _) => wm.Query(verb) ?? new { Error = "unknown" }, pipeName);
+        server.Start();
+        async Task<string?> Send(string request)
+        {
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.ConnectAsync(2000);
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(request + "\n"));
+            using var reader = new StreamReader(pipe);
+            return await reader.ReadLineAsync();
+        }
+        string Ask(string request)
+        {
+            var task = Send(request);
+            Check("private pipe answers request", () => task.IsCompleted);
+            return task.GetAwaiter().GetResult() ?? "";
+        }
+        if (!Ask(new string('X', IpcServer.MaxRequestLength + 1)).Contains("too long"))
+            throw new Exception("oversized request accepted");
+        if (!Ask("windows").Contains($"\"groupActive\":{active}") || !Ask("monitors").Contains("\"workArea\""))
+            throw new Exception("missing IPC response fields");
+    }
+
     private static void Test(nint target, string desktop)
     {
         nint a = Open("First", 50), b = Open("Second", 100), f = Open("Floating", 150, WS_EX_LAYERED);
@@ -191,9 +219,24 @@ internal static partial class Program
         Check("resume animations", () => Session.Load(Journal).Windows.Count(w => w.Layered) == 2);
         wm.Execute("workspace", "2");
         Check("hide before stop", () => !IsWindowVisible(a) && !IsWindowVisible(f));
+        var crash = Session.Load(Journal);
         wm.Stop();
         Check("restore placements and preserve app opacity", () => IsWindowVisible(a) && IsWindowVisible(b) && IsWindowVisible(f)
             && (Window.OuterRect(a), Window.OuterRect(b)) == original && AppAlpha() && (GetWindowLong(a, GWL_EXSTYLE) & WS_EX_LAYERED) == 0);
+
+        // Replay the recovery journal independently of Stop. Only matching identities may be changed.
+        ShowWindowAsync(a, SW_HIDE);
+        ShowWindowAsync(b, SW_HIDE);
+        Check("simulate crash with hidden windows", () => !IsWindowVisible(a) && !IsWindowVisible(b));
+        var wrong = crash with { Windows = crash.Windows.Select(e => e.Hwnd == b ? e with { Class = "AnotherApp" } : e).ToArray() };
+        if (!wrong.Save(Journal)) throw new Exception("journal write failed");
+        Session.Recover(Journal);
+        Check("recovery checks identity and restores original placement", () => IsWindowVisible(a) && !IsWindowVisible(b)
+            && Window.OuterRect(a) == original.Item1 && AppAlpha());
+        if (Session.Recover(Journal) != 0) throw new Exception("recovery should be idempotent");
+        if (!crash.Save(Journal)) throw new Exception("journal write failed");
+        Session.Recover(Journal);
+        Check("recover second window", () => IsWindowVisible(b) && Window.OuterRect(b) == original.Item2);
 
         wm.ApplyConfig(config);
         wm.Start();
@@ -203,6 +246,7 @@ internal static partial class Program
         if (!wm.Execute("togglegroup", "", a)) throw new Exception("could not group");
         Check("only the selected tab is visible and other tab is recoverable", () => IsWindowVisible(a) && !IsWindowVisible(b)
             && Session.Load(Journal).Windows.Any(w => w.Hwnd == b && w.Hidden));
+        TestIpc(wm, a);
         var grouped = Window.Frame(a);
         wm.Execute("changegroupactive", "next", a);
         Check("tab switch reuses slot", () => !IsWindowVisible(a) && IsWindowVisible(b) && Window.Frame(b) == grouped

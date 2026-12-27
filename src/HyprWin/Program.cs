@@ -35,29 +35,39 @@ internal static class Program
 
         if (args is ["msg", .. var request]) return IpcServer.RunClient(string.Join(' ', request));
 
-        bool list = args.Contains("--list"), debug = args.Contains("--debug");
+        bool debug = args.Contains("--debug");
         int config = Array.IndexOf(args, "--config");
         if (config >= 0 && config + 1 < args.Length)
         {
             _configPath = Path.GetFullPath(args[config + 1]);
             args = [.. args[..config], .. args[(config + 2)..]];
         }
-        if (args.Any(a => a is not ("--list" or "--debug")))
+        if (args is ["--check-config"]) return CheckConfig();
+        if (args is ["--list"]) return ListWindows();
+        bool restore = args is ["--restore"] && config < 0;
+        if (!restore && args is not ([] or ["--debug"]))
         {
-            Console.WriteLine("Usage: hyprwin [--debug | --list] [--config <file>]\n"
+            Console.WriteLine("Usage: hyprwin [--debug | --list | --check-config] [--config <file>]\n"
                 + "       hyprwin msg <request>   asks a running HyprWin something, see docs/IPC.md\n"
+                + "  --check-config  validate the Lua file without starting the manager\n"
+                + "  --restore  recover windows from an interrupted session and exit\n"
                 + "  --debug  verbose log, also printed to this console\n"
                 + "  --list   print how each open window would be treated, then exit without touching anything\n"
                 + $"  --config use this file instead of {_configPath}");
             return 2;
         }
-        if (list) return ListWindows();
 
         using var mutex = new Mutex(true, MutexName, out bool first);
         if (!first)
         {
             Console.Error.WriteLine("HyprWin is already running.");
             return 1;
+        }
+
+        if (restore)
+        {
+            Console.WriteLine($"Recovered {Session.Recover()} windows.");
+            return 0;
         }
 
         if (!debug) CloseOwnConsole();
@@ -70,7 +80,7 @@ internal static class Program
             _manager?.RestoreWindows();
         };
 
-        if (Session.Recover() is var lost and > 0) Log.Warn($"HyprWin did not exit normally last time, brought back {lost} hidden windows");
+        if (Session.Recover() is var lost and > 0) Log.Warn($"HyprWin did not exit normally last time, recovered {lost} windows");
         Session.StartWatchdog();
 
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.
@@ -268,6 +278,17 @@ internal static class Program
 
     private static object Answer(string verb, string rest)
     {
+        if (verb == "status") return new { Running = _manager?.Running == true, Version = typeof(Program).Assembly.GetName().Version?.ToString(3) };
+        if (verb is "pause" or "resume")
+        {
+            if (_manager?.Running == (verb == "pause")) TogglePause();
+            return new { Ok = true, Running = _manager?.Running == true };
+        }
+        if (verb == "binds") return _config.Keybinds.Select(b => new
+        {
+            Modifiers = b.Mods.ToString(), Key = b.Key, Command = b.Callback is null ? b.Command : "callback",
+            Argument = b.Command == "exec" ? null : b.Arg,
+        }).ToList();
         if (verb is "reload" or "quit") (verb, rest) = ("dispatch", verb);
         if (_manager is not { Running: true } && (verb, rest) is not ("dispatch", "reload" or "quit")) return new { Error = "HyprWin is paused" };
         nint target = 0;
@@ -286,6 +307,23 @@ internal static class Program
         if (command is "reload" or "quit" or "launcher" && target == 0) Dispatch(command, arg);
         else if (!_manager!.Execute(command, arg, target)) return new { Error = "Command or target is unavailable" };
         return new { Ok = true };
+    }
+
+    private static int CheckConfig()
+    {
+        try
+        {
+            using var lua = new LuaConfig(_configPath, (_, _) => { }, _ => { }, Console.Error.WriteLine);
+            foreach (var warning in lua.Warnings) Console.Error.WriteLine(warning);
+            if (lua.Warnings.Count > 0) return 1;
+            Console.WriteLine($"Valid config. {lua.Config.Keybinds.Count} bindings, {lua.Config.WindowRules.Count} window rules.");
+            return 0;
+        }
+        catch (ConfigException e)
+        {
+            Console.Error.WriteLine(e.Message);
+            return 1;
+        }
     }
 
     private static int ListWindows()
