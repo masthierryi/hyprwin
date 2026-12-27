@@ -71,6 +71,33 @@ public class NavigationTests
     }
 
     [Theory]
+    [InlineData(-20, 100, Direction.Right)]
+    [InlineData(-399, 100, Direction.Left)]
+    [InlineData(-200, 5, Direction.Up)]
+    [InlineData(-200, 190, Direction.Down)]
+    [InlineData(-200, 100, null)]
+    [InlineData(100, 20, null)]
+    public void Edge_drop_uses_relative_distance_on_each_axis(int x, int y, Direction? side)
+        => Assert.Equal(side, Geometry.DropSide(new Rect(-400, 0, 400, 200), x, y));
+
+    [Fact]
+    public void Edge_drop_reparents_one_leaf_and_preserves_launch_side()
+    {
+        var tree = new HyprWin.Core.Layouts.DwindleLayout { Preselect = Direction.Down };
+        tree.Add(1, 0);
+        tree.Add(2, 1);
+        tree.Add(3, 2);
+        Assert.False(tree.MoveBeside(2, 2, Direction.Right));
+        Assert.False(tree.MoveBeside(2, 4, Direction.Left));
+        Assert.True(tree.MoveBeside(3, 1, Direction.Up));
+        var frames = tree.Arrange(new(0, 0, 200, 100)).ToDictionary(item => item.Window, item => item.Box);
+        Assert.Equal(new Rect(0, 0, 100, 50), frames[3]);
+        Assert.Equal(new Rect(0, 50, 100, 50), frames[1]);
+        Assert.Equal(new Rect(100, 0, 100, 100), frames[2]);
+        Assert.Equal(Direction.Down, tree.Preselect);
+    }
+
+    [Theory]
     [InlineData("focuswindow", "0", false)]
     [InlineData("focuswindow", "1234", true)]
     [InlineData("workspace", "previous", true)]

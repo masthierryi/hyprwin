@@ -35,6 +35,8 @@ public sealed class LuaConfig : IDisposable
         ["default_binds"] = (c, v) => c with { DefaultBinds = Bool(v) },
         ["mouse_binds"] = (c, v) => c with { MouseBinds = Bool(v) },
         ["mouse_wheel_workspaces"] = (c, v) => c with { MouseWheelWorkspaces = Bool(v) },
+        ["drag_split"] = (c, v) => c with { DragSplit = Bool(v) },
+        ["drop_preview"] = (c, v) => c with { DropPreview = Bool(v) },
         ["snap_distance"] = (c, v) => c with { SnapDistance = Size(v) },
         ["drag_threshold"] = (c, v) => c with { DragThreshold = Size(v) },
         ["focus_follows_mouse"] = (c, v) => c with { FocusFollowsMouse = Bool(v) },

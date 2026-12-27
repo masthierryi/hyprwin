@@ -67,9 +67,9 @@ internal sealed unsafe class InputHook : IDisposable
 
     public void Configure(Config config) => _bindings = new(config);
 
-    public void SetTarget(nint hwnd, bool enabled)
+    public void SetTarget(nint hwnd, bool enabled, bool tiled = false)
     {
-        if (enabled) _targets.TryAdd(hwnd, true);
+        if (enabled) _targets[hwnd] = tiled;
         else _targets.TryRemove(hwnd, out _);
     }
 
@@ -112,7 +112,7 @@ internal sealed unsafe class InputHook : IDisposable
     private nint OnMouse(int code, nint wParam, nint lParam)
     {
         uint message = (uint)wParam;
-        if (code >= 0 && !_disposed && message is (WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_LBUTTONUP or WM_RBUTTONUP or WM_MOUSEWHEEL))
+        if (code >= 0 && !_disposed && message is (WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_LBUTTONUP or WM_RBUTTONUP or WM_MBUTTONDOWN or WM_MBUTTONUP or WM_MOUSEWHEEL))
         {
             if (HandleMouse(message, *(MSLLHOOKSTRUCT*)lParam)) return 1;
         }
@@ -131,10 +131,10 @@ internal sealed unsafe class InputHook : IDisposable
         if (message == _release)
         {
             _release = 0;
-            Post(new(0, mouse.Pt, message));
+            if (message != WM_MBUTTONUP) Post(new(0, mouse.Pt, message));
             return true;
         }
-        if (message is WM_LBUTTONUP or WM_RBUTTONUP) return false;
+        if (message is WM_LBUTTONUP or WM_RBUTTONUP or WM_MBUTTONUP) return false;
         if (_release != 0)
         {
             // A secure desktop transition can eat the up event. A new down on that button ends the old drag.
@@ -146,13 +146,14 @@ internal sealed unsafe class InputHook : IDisposable
         bool wheel = message == WM_MOUSEWHEEL;
         if (!(wheel ? config.MouseWheelWorkspaces : config.MouseBinds) || PressedModifiers() != config.ModKey) return false;
         nint hwnd = GetAncestor(WindowFromPoint(mouse.Pt), GA_ROOT);
-        if (!_targets.ContainsKey(hwnd))
+        if (!_targets.TryGetValue(hwnd, out bool tiled))
         {
             // An empty workspace still needs a way back. The desktop is never a drag target.
             if (!wheel || Window.ClassName(hwnd) is not ("Progman" or "WorkerW")) return false;
             hwnd = 0;
         }
         else if (!IsWindowEnabled(hwnd) || IsZoomed(hwnd) || IsHungAppWindow(hwnd)) return false;
+        if (message == WM_MBUTTONDOWN && !tiled) return false;
         if (message == WM_RBUTTONDOWN && (GetWindowLong(hwnd, GWL_STYLE) & 0x40000) == 0) return false;
 
         SendKeys(OwnInput, (VK_UNASSIGNED, false), (VK_UNASSIGNED, true));
@@ -163,7 +164,7 @@ internal sealed unsafe class InputHook : IDisposable
         }
         else
         {
-            _release = message == WM_LBUTTONDOWN ? WM_LBUTTONUP : WM_RBUTTONUP;
+            _release = message + 1; // each button has adjacent down/up message numbers
             Post(new(hwnd, mouse.Pt, message));
         }
         return true;

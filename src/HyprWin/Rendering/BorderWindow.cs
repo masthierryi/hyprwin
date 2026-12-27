@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using HyprWin.Core;
+using HyprWin.Logging;
 using Windows.UI;
 using Windows.UI.Composition;
 using Windows.UI.Composition.Desktop;
@@ -8,11 +9,45 @@ using static HyprWin.Win32.Native;
 
 namespace HyprWin.Rendering;
 
+/// <summary>Composition is optional. A failed visual must never block tiling or window recovery.</summary>
+internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDisposable
+{
+    private CompositionBorder? _visual;
+    private bool _failed;
+
+    public nint Hwnd => _visual?.Hwnd ?? 0;
+
+    public void Show(nint above, Rect frame, int size, int radius, float opacity, bool blur, Gradient colors, Animation? change, Animation? turning)
+    {
+        if (_failed || frame.Width <= 0 || frame.Height <= 0) return;
+        try
+        {
+            _visual ??= create?.Invoke() ?? new CompositionBorder();
+            _visual.Show(above, frame, size, radius, opacity, blur, colors, change, turning);
+        }
+        catch (Exception e)
+        {
+            _failed = true;
+            Log.Warn($"Disabling this border because composition failed: {e.GetBaseException().Message}");
+            Dispose();
+        }
+    }
+
+    public void Hide() => _visual?.Hide();
+
+    public void Dispose()
+    {
+        try { _visual?.Dispose(); }
+        catch (Exception e) { Log.Warn($"Cannot release composition target: {e.Message}"); }
+        finally { _visual = null; }
+    }
+}
+
 /// <summary>
 /// The coloured frame around a window: a click-through window of ours, kept directly beneath it. It has no bitmap of
 /// its own. Windows' compositor draws the shapes on the GPU, and runs the colour animations without our help.
 /// </summary>
-internal sealed unsafe class BorderWindow : IDisposable
+internal sealed unsafe class CompositionBorder : IDisposable
 {
     private const string ClassName = "HyprWinBorder";
     private const int Stops = 13; // every gradient is resampled to this, so that any two can blend into each other
@@ -35,7 +70,7 @@ internal sealed unsafe class BorderWindow : IDisposable
     private Gradient? _colors;
     private Animation? _turning;
 
-    static BorderWindow()
+    static CompositionBorder()
     {
         RegisterClass(ClassName, Proc);
         // The compositor needs a dispatcher queue on this thread; our message loop drives it.
@@ -46,23 +81,32 @@ internal sealed unsafe class BorderWindow : IDisposable
         Marshal.ThrowExceptionForHR(Marshal.QueryInterface(((WinRT.IWinRTObject)Compositor).NativeObject.ThisPtr, in interop, out DesktopInterop));
     }
 
-    public BorderWindow()
+    public CompositionBorder()
     {
         _hwnd = CreateWindowEx(WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             ClassName, "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
-        nint target;
-        var create = ((delegate* unmanaged<nint, nint, int, nint*, int>**)DesktopInterop)[0][3]; // CreateDesktopWindowTarget
-        Marshal.ThrowExceptionForHR(create(DesktopInterop, _hwnd, 0, &target));
-        _target = DesktopWindowTarget.FromAbi(target);
-        Marshal.Release(target);
+        if (_hwnd == 0) throw new System.ComponentModel.Win32Exception();
+        try
+        {
+            nint target;
+            var create = ((delegate* unmanaged<nint, nint, int, nint*, int>**)DesktopInterop)[0][3]; // CreateDesktopWindowTarget
+            Marshal.ThrowExceptionForHR(create(DesktopInterop, _hwnd, 0, &target));
+            try { _target = DesktopWindowTarget.FromAbi(target); }
+            finally { Marshal.Release(target); }
 
-        for (int i = 0; i < Stops; i++) _brush.ColorStops.Add(Compositor.CreateColorGradientStop(i / (Stops - 1f), default));
-        _stroke = Compositor.CreateSpriteShape(_outline);
-        _stroke.StrokeBrush = _brush;
-        _shapes.Shapes.Add(_stroke);
-        _shapes.RelativeSizeAdjustment = _root.RelativeSizeAdjustment = Vector2.One;
-        _root.Children.InsertAtTop(_shapes);
-        _target.Root = _root;
+            for (int i = 0; i < Stops; i++) _brush.ColorStops.Add(Compositor.CreateColorGradientStop(i / (Stops - 1f), default));
+            _stroke = Compositor.CreateSpriteShape(_outline);
+            _stroke.StrokeBrush = _brush;
+            _shapes.Shapes.Add(_stroke);
+            _shapes.RelativeSizeAdjustment = _root.RelativeSizeAdjustment = Vector2.One;
+            _root.Children.InsertAtTop(_shapes);
+            _target.Root = _root;
+        }
+        catch
+        {
+            DestroyWindow(_hwnd);
+            throw;
+        }
     }
 
     /// <summary>The handle while it is on screen, else 0.</summary>
@@ -101,8 +145,8 @@ internal sealed unsafe class BorderWindow : IDisposable
 
     public void Dispose()
     {
-        _target.Dispose();
-        DestroyWindow(_hwnd);
+        try { _target.Dispose(); }
+        finally { DestroyWindow(_hwnd); }
     }
 
     private void SetColors(Gradient colors, Animation? change, Animation? turning)

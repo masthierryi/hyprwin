@@ -57,6 +57,16 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
         target.Parent = leaf.Parent = split;
     }
 
+    /// <summary>Reinsert this leaf on a chosen side, leaving the next launch direction intact.</summary>
+    public bool MoveBeside(nint window, nint neighbor, Direction side)
+    {
+        if (window == neighbor || !_leaves.TryGetValue(window, out var leaf) || leaf.Suspended
+            || !_leaves.TryGetValue(neighbor, out var target) || target.Suspended) return false;
+        Remove(window);
+        Insert(window, neighbor, side);
+        return true;
+    }
+
     public void Remove(nint window)
     {
         if (!_leaves.Remove(window, out var leaf)) return;

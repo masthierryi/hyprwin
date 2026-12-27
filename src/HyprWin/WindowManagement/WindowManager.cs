@@ -107,6 +107,8 @@ internal sealed unsafe partial class WindowManager
         _input?.Dispose();
         _input = null;
         _gesture = null;
+        _preview.Dispose();
+        _previewDrop = null;
         foreach (nint hook in _eventHooks) UnhookWinEvent(hook);
         _eventHooks.Clear();
         UpdateMouseTimer();
@@ -307,7 +309,7 @@ internal sealed unsafe partial class WindowManager
         w.Shown = shown;
         if (!shown)
         {
-            if (_gesture?.Window == w) _gesture = null;
+            if (_gesture?.Window == w) CancelGesture();
             w.Motion = null;
             DetachTab(w);
             if (w.Tiled)
@@ -345,7 +347,7 @@ internal sealed unsafe partial class WindowManager
 
     private void Forget(ManagedWindow w)
     {
-        if (_gesture?.Window == w) _gesture = null;
+        if (_gesture?.Window == w) CancelGesture();
         if (_dragged == w.Hwnd) _dragged = 0;
         _input?.SetTarget(w.Hwnd, false);
         Log.Info($"Closed {w}");
@@ -521,11 +523,15 @@ internal sealed unsafe partial class WindowManager
         if (output is null) return;
         var target = output == workspace.Output ? workspace : output.Active;
         var over = _windows.Values.FirstOrDefault(o => o != w && o.Tiled && o.OnScreen && o.Workspace == target && o.Target.Contains(cursor.X, cursor.Y));
-        if (target == workspace)
+        if (target != workspace)
         {
-            if (over is not null) workspace.Layout.Swap(w.Hwnd, over.Hwnd);
+            if (workspace.IsSpecial) return;
+            MoveToWorkspace(w, target, over?.Hwnd ?? 0);
         }
-        else if (!workspace.IsSpecial) MoveToWorkspace(w, target, over?.Hwnd ?? 0);
+        if (over is null) return;
+        if (target.Layout is DwindleLayout tree && DropSide(over, cursor) is { } side)
+            tree.MoveBeside(w.Hwnd, over.Hwnd, side);
+        else if (target == workspace) target.Layout.Swap(w.Hwnd, over.Hwnd);
     }
 
     /// <summary>A floating window was moved to another monitor, so it now belongs to the workspace there.</summary>
@@ -775,7 +781,7 @@ internal sealed unsafe partial class WindowManager
         }
     }
 
-    private void Arrange(Workspace workspace)
+    private IEnumerable<(ManagedWindow Window, Rect Frame)> Frames(Workspace workspace, ILayout layout)
     {
         var output = workspace.Output!;
         var area = output.WorkArea;
@@ -784,7 +790,7 @@ internal sealed unsafe partial class WindowManager
             int inset = Math.Min(Scaled(50, output), Math.Max(0, (Math.Min(area.Width, area.Height) - 1) / 2));
             area = new Rect(area.X + inset, area.Y + inset, area.Width - 2 * inset, area.Height - 2 * inset);
         }
-        var boxes = workspace.Layout.Arrange(area);
+        var boxes = layout.Arrange(area);
         var rule = _config.WorkspaceRules.GetValueOrDefault(workspace.Name);
         var monitorRule = _spaces.RuleFor(output);
         bool gaps = !(_config.SmartGaps && boxes.Count == 1);
@@ -794,6 +800,14 @@ internal sealed unsafe partial class WindowManager
             var w = _windows[hwnd];
             var target = w.Fullscreen ? output.Bounds : Geometry.ApplyGaps(box, area, inner, outer);
             if (!w.Fullscreen && w.PseudoSize is { } size) target = target.FitCentered(size);
+            yield return (w, target);
+        }
+    }
+
+    private void Arrange(Workspace workspace)
+    {
+        foreach (var (w, target) in Frames(workspace, workspace.Layout))
+        {
             if (target != w.Target) w.Corrections = 0;
             w.Target = target;
             if (!MoveToTarget(w))
@@ -862,7 +876,7 @@ internal sealed unsafe partial class WindowManager
     private void UpdateBorder(ManagedWindow w, nint above = 0)
     {
         bool fullscreen = w.Fullscreen || IsFullscreen(w);
-        _input?.SetTarget(w.Hwnd, w.OnScreen && !w.Sticky && !fullscreen);
+        _input?.SetTarget(w.Hwnd, w.OnScreen && !w.Sticky && !fullscreen, w.Tiled);
         if (OutputOf(w.Hwnd) is not { } output) return;
         bool alone = _config.SmartGaps && w.Tiled && w.Workspace.Layout.Windows.Where(h => !w.Workspace.Suspended.Contains(h)).Take(2).Count() == 1;
         double opacity = OpacityOf(w);

@@ -1,4 +1,6 @@
 using HyprWin.Core;
+using HyprWin.Core.Layouts;
+using HyprWin.Rendering;
 using HyprWin.Input;
 using HyprWin.Win32;
 using static HyprWin.Win32.Native;
@@ -17,6 +19,11 @@ internal sealed partial class WindowManager
         {
             EndGesture();
             Finish();
+            return;
+        }
+        if (e.Message == WM_MBUTTONDOWN)
+        {
+            Execute("togglegroup", "", e.Hwnd);
             return;
         }
         if (e.Message is WM_LBUTTONUP or WM_RBUTTONUP)
@@ -85,6 +92,7 @@ internal sealed partial class WindowManager
         }
         else
         {
+            if (w.Tiled && _config.DropPreview) ShowDropPreview(w, cursor);
             var frame = drag.Position(resize, minimum);
             if (!resize && !w.Tiled && _config.SnapDistance > 0 && OutputAt(frame) is { } output)
             {
@@ -97,10 +105,48 @@ internal sealed partial class WindowManager
         }
     }
 
+    private readonly BorderWindow _preview = new();
+    private (ManagedWindow Over, Direction? Side)? _previewDrop;
+
+    private Direction? DropSide(ManagedWindow over, POINT cursor) =>
+        _config.DragSplit && over.Workspace.Layout is DwindleLayout ? Geometry.DropSide(over.Target, cursor.X, cursor.Y) : null;
+
+    private void ShowDropPreview(ManagedWindow w, POINT cursor)
+    {
+        var space = w.Workspace;
+        var over = _windows.Values.FirstOrDefault(o => o != w && o.Tiled && o.OnScreen && o.Workspace == space
+            && o.Target.Contains(cursor.X, cursor.Y));
+        if (over is null)
+        {
+            _preview.Hide();
+            _previewDrop = null;
+            return;
+        }
+        var side = DropSide(over, cursor);
+        if (_previewDrop == (over, side)) return;
+        _previewDrop = (over, side);
+        _preview.Hide();
+
+        // Recompute only when crossing targets or zones. A copy keeps the live split ratios untouched.
+        if (space.Layout.Capture().Restore(_config, space.Layout.Windows) is not { } copy) return;
+        foreach (var suspended in space.Suspended) copy.Suspend(suspended, true);
+        if (copy is DwindleLayout tree && side is { } edge) tree.MoveBeside(w.Hwnd, over.Hwnd, edge);
+        else copy.Swap(w.Hwnd, over.Hwnd);
+        var destination = Frames(space, copy).FirstOrDefault(pair => pair.Window == w).Frame;
+        _preview.Show(0, destination, Scaled(3, space.Output!), CornerRadius, 0.9f, false, _config.ActiveBorder, null, null);
+    }
+
+    private void CancelGesture()
+    {
+        _gesture = null;
+        _previewDrop = null;
+        _preview.Hide();
+    }
+
     private void EndGesture(POINT? drop = null)
     {
         if (_gesture is not { } gesture) return;
-        _gesture = null;
+        CancelGesture();
         var (w, drag, resize, minimum) = gesture;
         if (!drag.Started || !w.OnScreen) return;
         if (w.Tiled)

@@ -46,6 +46,17 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
 
 public static class Geometry
 {
+    /// <summary>Use the outer fifth for a split. At a corner, pick the nearer edge relative to its axis.</summary>
+    public static Direction? DropSide(Rect box, int x, int y)
+    {
+        if (!box.Contains(x, y)) return null;
+        double across = (x - box.X + 0.5) / box.Width, down = (y - box.Y + 0.5) / box.Height;
+        double dx = Math.Abs(across - 0.5), dy = Math.Abs(down - 0.5);
+        if (Math.Max(dx, dy) < 0.3) return null;
+        if (dx >= dy) return across < 0.5 ? Direction.Left : Direction.Right;
+        return down < 0.5 ? Direction.Up : Direction.Down;
+    }
+
     /// <summary>The candidate to go to when moving from <paramref name="from"/> in a direction, or null.</summary>
     public static nint? Neighbor(Rect from, Direction direction, IEnumerable<(nint Id, Rect Rect)> candidates)
     {

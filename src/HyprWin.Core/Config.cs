@@ -54,6 +54,8 @@ public sealed record Config
     public bool DefaultBinds { get; init; } = true;
     public bool MouseBinds { get; init; } = true;
     public bool MouseWheelWorkspaces { get; init; } = true;
+    public bool DragSplit { get; init; } = true;
+    public bool DropPreview { get; init; } = true;
     public int SnapDistance { get; init; } = 10;
     public int DragThreshold { get; init; } = 4;
 

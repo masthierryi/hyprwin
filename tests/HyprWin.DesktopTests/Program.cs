@@ -141,6 +141,12 @@ internal static partial class Program
         File.WriteAllText(Journal, """{"Visible":["bad",null,"special","2"],"Windows":[null,{}]}""");
         var saved = Session.Load(Journal);
         Check("reject malformed recovery entries", () => saved.Windows.Count == 0 && saved.Visible.SequenceEqual(["2"]));
+        int attempts = 0;
+        using (var border = new HyprWin.Rendering.BorderWindow(() => { attempts++; throw new InvalidOperationException("no compositor"); }))
+        {
+            for (int i = 0; i < 2; i++) border.Show(0, new(0, 0, 100, 100), 3, 0, 1, false, config.ActiveBorder, null, null);
+            Check("composition failure disables only this visual", () => border.Hwnd == 0 && attempts == 1);
+        }
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
         Check("tile real windows", () => Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X);
@@ -243,7 +249,10 @@ internal static partial class Program
         wm.Execute("workspace", "1");
         Check("resume restores workspace", () => IsWindowVisible(a) && IsWindowVisible(b));
         Check("resume restores split and slot order", () => (Window.Frame(a), Window.Frame(b)) == pair);
-        if (!wm.Execute("togglegroup", "", a)) throw new Exception("could not group");
+        var box = Window.Frame(b);
+        Drag(a, Center(Window.Frame(a)), new POINT { X = box.X + box.Width / 2, Y = box.Y + 2 }, false);
+        Check("drop at upper edge creates a vertical stack", () => Window.Frame(a).Bottom < Window.Frame(b).Y);
+        wm.OnPointer(new(a, default, WM_MBUTTONDOWN));
         Check("only the selected tab is visible and other tab is recoverable", () => IsWindowVisible(a) && !IsWindowVisible(b)
             && Session.Load(Journal).Windows.Any(w => w.Hwnd == b && w.Hidden));
         TestIpc(wm, a);
