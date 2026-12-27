@@ -71,11 +71,14 @@ try
     Check("floating windows stay above the focused tiled one", () => ZOrder().IndexOf(dialog) < ZOrder().IndexOf(x));
 
     var monitor = MonitorInfo();
-    Press(Win, 'F');
-    Check("SUPER+F covers the whole monitor and the taskbar", () => Window.Frame(x) == Window.ToRect(monitor.Monitor)
-        && GetAncestor(WindowFromPoint(new POINT { X = monitor.Monitor.Right / 2, Y = monitor.Monitor.Bottom - 5 }), GA_ROOT) == x);
-    Press(Win, 'F');
-    Check("SUPER+F again puts it back", () => Tiled(a, b, c, d) && ZOrder().IndexOf(dialog) < ZOrder().IndexOf(x));
+    for (int i = 0; i < 5; i++) // the taskbar gets out of the way by itself, and must do so every time
+    {
+        Press(Win, 'F');
+        Check("SUPER+F covers the whole monitor and the taskbar", () => Window.Frame(x) == Window.ToRect(monitor.Monitor)
+            && GetAncestor(WindowFromPoint(new POINT { X = monitor.Monitor.Right / 2, Y = monitor.Monitor.Bottom - 5 }), GA_ROOT) == x);
+        Press(Win, 'F');
+        Check("SUPER+F again puts it back", () => Tiled(a, b, c, d) && ZOrder().IndexOf(dialog) < ZOrder().IndexOf(x));
+    }
 
     Focus(dialog);
     Press(Win, 'F');

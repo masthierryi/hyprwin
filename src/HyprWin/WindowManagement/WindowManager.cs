@@ -392,6 +392,8 @@ internal sealed unsafe partial class WindowManager
                 Position(w);
             }
         }
+        // The taskbar checks whether the window covers the monitor when it is told, so tell it on arrival.
+        if (w.Fullscreen && w.OnScreen && w.Motion is null && Window.Frame(w.Hwnd) == w.Target) Taskbar.MarkFullscreen(w.Hwnd, true);
         UpdateBorder(w);
     }
 
