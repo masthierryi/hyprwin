@@ -32,6 +32,9 @@ public sealed class LuaConfig : IDisposable
         ["master_ratio"] = (c, v) => c with { MasterRatio = Number(v, 0.1, 0.9) },
         ["master_count"] = (c, v) => c with { MasterCount = Math.Max(1, Size(v)) },
         ["workspaces"] = (c, v) => c with { Workspaces = Math.Clamp(Size(v), 1, 99) },
+        ["mouse_binds"] = (c, v) => c with { MouseBinds = Bool(v) },
+        ["mouse_wheel_workspaces"] = (c, v) => c with { MouseWheelWorkspaces = Bool(v) },
+        ["drag_threshold"] = (c, v) => c with { DragThreshold = Size(v) },
         ["focus_follows_mouse"] = (c, v) => c with { FocusFollowsMouse = Bool(v) },
         ["cursor_warping"] = (c, v) => c with { CursorWarping = Bool(v) },
         ["active_border"] = (c, v) => c with { ActiveBorder = Colors(v) },
@@ -392,7 +395,7 @@ public sealed class LuaConfig : IDisposable
             if (bind is null) binds.Remove((mods, key));
             else binds[(mods, key)] = bind;
         }
-        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules, AnimationRules = _animations, MonitorRules = _monitorRules };
+        return config with { ModKey = mod, Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules, AnimationRules = _animations, MonitorRules = _monitorRules };
     }
 
     private BarConfig ReadBar()

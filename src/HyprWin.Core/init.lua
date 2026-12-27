@@ -11,6 +11,9 @@ config = {
     layout = "dwindle", -- or "master"
     workspaces = 10,
 
+    mouse_binds = true, -- modkey + left drag moves, right drag resizes
+    mouse_wheel_workspaces = true, -- modkey + wheel over a managed window
+    drag_threshold = 4,
     focus_follows_mouse = true,
     cursor_warping = false, -- move the mouse along when the keyboard moves the focus
 

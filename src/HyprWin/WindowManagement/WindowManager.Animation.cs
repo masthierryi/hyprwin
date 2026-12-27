@@ -32,7 +32,17 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Brings a window to its target. False if Windows does not allow us to move it.</summary>
     private bool MoveToTarget(ManagedWindow w)
     {
-        if (w.Leaving || w.Motion?.To == w.Target) return true;
+        if (w.Leaving) return true;
+        if (_gesture is { Drag.Started: true } gesture && w.Workspace == gesture.Window.Workspace)
+        {
+            if (!gesture.Resize && w == gesture.Window) return true;
+            if (gesture.Resize)
+            {
+                w.Motion = null;
+                return Position(w);
+            }
+        }
+        if (w.Motion?.To == w.Target && AnimationFor("windows", w) is not null) return true;
         bool opening = w.Opening;
         w.Opening = false;
         if (opening || w.Hidden || !w.OnScreen || IsZoomed(w.Hwnd) || IsFullscreen(w) || AnimationFor("windows", w) is not { } animation)
@@ -41,7 +51,15 @@ internal sealed unsafe partial class WindowManager
             return Position(w);
         }
         var from = Window.Frame(w.Hwnd);
-        if (from == w.Target) return true;
+        // An older asynchronous request can still be in flight, even when we see the new target already.
+        if (from == w.Target)
+        {
+            if (w.Motion is null) return true;
+            w.Motion = null;
+            w.Requested = w.Target;
+            UpdateMargins(w);
+            return Request(w, w.Target);
+        }
         UpdateMargins(w);
         StartMotion(w, from, w.Target, animation);
         return Request(w, from); // changes nothing, but finds out whether we may move it
@@ -178,12 +196,17 @@ internal sealed unsafe partial class WindowManager
     {
         if (!Running) return;
         double start = Now;
-        bool active = false;
+        if (_gesture is not null)
+        {
+            if (GetCursorPos(out var cursor)) TrackGesture(cursor);
+            else EndGesture();
+        }
+        bool active = _gesture is not null;
         foreach (var w in _windows.Values.ToList())
         {
             if (w.Motion is null && w.Fade is null) continue;
-            if (w.Motion is not null) StepMotion(w, w.Motion);
-            if (w.Fade is not null) StepFade(w, w.Fade);
+            if (w.Motion is not null) StepMotion(w, w.Motion, start);
+            if (w.Fade is not null) StepFade(w, w.Fade, start);
             UpdateBorder(w);
             active |= w.Motion is not null || w.Fade is not null;
         }
@@ -192,9 +215,9 @@ internal sealed unsafe partial class WindowManager
         Finish();
     }
 
-    private static void StepMotion(ManagedWindow w, Motion motion)
+    private static void StepMotion(ManagedWindow w, Motion motion, double now)
     {
-        double now = Now, time = (now - motion.Start) / motion.Animation.Duration;
+        double time = (now - motion.Start) / motion.Animation.Duration;
         if (time >= 1)
         {
             w.Motion = null;
@@ -205,18 +228,20 @@ internal sealed unsafe partial class WindowManager
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
         var next = Rect.Lerp(motion.From, motion.To, motion.Animation.Curve.At(time));
-        (motion.Sent, motion.SentAt) = (Outer(w, next), now);
+        var outer = Outer(w, next);
+        if (outer == motion.Sent) return;
+        (motion.Sent, motion.SentAt) = (outer, now);
         Request(w, next);
     }
 
-    private void StepFade(ManagedWindow w, Fade fade)
+    private void StepFade(ManagedWindow w, Fade fade, double now)
     {
         if (w.Layer == LayerState.Pending)
         {
-            fade.Start = Now;
+            fade.Start = now;
             return;
         }
-        double time = (Now - fade.Start) / fade.Animation.Duration;
+        double time = (now - fade.Start) / fade.Animation.Duration;
         SetAlpha(w, Math.Clamp(double.Lerp(fade.From, fade.To, fade.Animation.Curve.At(time)), 0, 1));
         if (time < 1) return;
         w.Fade = null;

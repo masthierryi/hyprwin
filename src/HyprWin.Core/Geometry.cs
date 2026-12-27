@@ -53,6 +53,16 @@ public static class Geometry
         int top = box.Y == area.Y ? outer : inner;
         int right = box.Right == area.Right ? outer : inner;
         int bottom = box.Bottom == area.Bottom ? outer : inner;
+        // On a tiny split shrink the gaps together instead of pushing the window outside its box.
+        static void Fit(ref int a, ref int b, int length)
+        {
+            int available = Math.Max(0, length - 1);
+            if (a + b <= available) return;
+            a = (int)((long)a * available / (a + b));
+            b = available - a;
+        }
+        Fit(ref left, ref right, box.Width);
+        Fit(ref top, ref bottom, box.Height);
         return new Rect(box.X + left, box.Y + top,
             Math.Max(1, box.Width - left - right), Math.Max(1, box.Height - top - bottom));
     }

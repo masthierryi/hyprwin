@@ -23,11 +23,16 @@ internal static unsafe class Window
         return DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(RECT)) == 0 ? ToRect(r) : OuterRect(hwnd);
     }
 
-    public static WindowInfo Info(nint hwnd)
+    public static string ClassName(nint hwnd)
     {
         var buffer = stackalloc char[256];
+        return new(buffer, 0, GetClassName(hwnd, buffer, 256));
+    }
+
+    public static WindowInfo Info(nint hwnd)
+    {
         string title = Title(hwnd);
-        string cls = new(buffer, 0, GetClassName(hwnd, buffer, 256));
+        string cls = ClassName(hwnd);
         string process = ProcessName(hwnd);
         // UWP apps live inside a frame owned by ApplicationFrameHost; the app itself is a child window.
         if (process.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)

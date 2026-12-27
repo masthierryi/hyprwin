@@ -50,6 +50,11 @@ public sealed record Config
     public double MasterRatio { get; init; } = 0.55;
     public int MasterCount { get; init; } = 1;
 
+    public Modifiers ModKey { get; init; } = Modifiers.Super;
+    public bool MouseBinds { get; init; } = true;
+    public bool MouseWheelWorkspaces { get; init; } = true;
+    public int DragThreshold { get; init; } = 4;
+
     public bool FocusFollowsMouse { get; init; } = true;
 
     /// <summary>Move the mouse along when the focus is moved with the keyboard.</summary>

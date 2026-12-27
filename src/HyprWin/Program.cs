@@ -13,7 +13,7 @@ namespace HyprWin;
 /// <summary>Application lifecycle: one hidden window that receives everything addressed to HyprWin as a whole.</summary>
 internal static class Program
 {
-    private const uint WM_KEYBIND = WM_APP + 1, WM_RELOAD = WM_APP + 2;
+    private const uint WM_RELOAD = WM_APP + 2;
     public const string MutexName = @"Local\HyprWin";
     private const int HotkeyPause = 1, HotkeyQuit = 2;
 
@@ -94,7 +94,11 @@ internal static class Program
 
         LoadConfig();
         using var watcher = WatchConfig();
-        _manager = new WindowManager(_config, _window, WM_KEYBIND);
+        _manager = new WindowManager(_config, _window, bind =>
+        {
+            if (bind.Callback is { } callback) callback();
+            else Dispatch(bind.Command, bind.Arg);
+        });
         using var ipc = new IpcServer(Answer);
         _manager.Happened += e =>
         {
@@ -130,11 +134,6 @@ internal static class Program
         {
             switch (msg)
             {
-                case WM_KEYBIND:
-                    if (_config.Keybinds.ElementAtOrDefault((int)wParam) is not { } bind) return 0;
-                    if (bind.Callback is { } callback) callback();
-                    else Dispatch(bind.Command, bind.Arg);
-                    return 0;
                 case WM_TIMER when wParam == Bar.Timer:
                     _bar?.Tick();
                     return 0;

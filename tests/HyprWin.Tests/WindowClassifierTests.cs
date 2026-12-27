@@ -26,6 +26,16 @@ public class WindowClassifierTests
     public void Classifies(string title, string cls, string process, uint style, uint exStyle, bool owned, WindowKind expected) =>
         Assert.Equal(expected, WindowClassifier.Classify(new WindowInfo(title, cls, process, style, exStyle, owned), new Config()));
 
+    [Theory]
+    [InlineData("SearchUI.exe", 0u)]
+    [InlineData("GameBar.exe", 0u)]
+    [InlineData("app.exe", AppWindow | NoActivate)]
+    public void Shell_and_nonactivating_windows_are_protected_even_with_explicit_rules(string process, uint style)
+    {
+        var config = new Config { WindowRules = [new(WindowKind.Tile)] };
+        Assert.Equal(WindowKind.Ignore, WindowClassifier.Classify(new("Popup", "Window", process, Normal, style, false), config));
+    }
+
     [Fact]
     public void Rules_cannot_make_shell_windows_managed()
     {

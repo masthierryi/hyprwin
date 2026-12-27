@@ -103,11 +103,11 @@ public class LayoutTests
         layout.Add(2, 1);
         layout.Add(3, 2);
         Assert.True(layout.MoveEdge(3, Direction.Left, 100));
-        Assert.False(layout.MoveEdge(3, Direction.Up, 100)); // the stack is always divided evenly
+        Assert.True(layout.MoveEdge(3, Direction.Up, 100));
         var boxes = Boxes(layout);
         Assert.Equal(new Rect(100, 50, 900, 900), boxes[1]);
-        Assert.Equal(new Rect(1000, 50, 700, 450), boxes[2]);
-        Assert.Equal(new Rect(1000, 500, 700, 450), boxes[3]);
+        Assert.Equal(new Rect(1000, 50, 700, 550), boxes[2]);
+        Assert.Equal(new Rect(1000, 600, 700, 350), boxes[3]);
     }
 
     [Fact]

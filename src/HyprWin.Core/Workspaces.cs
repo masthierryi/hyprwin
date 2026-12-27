@@ -78,8 +78,14 @@ public sealed class Workspaces(Config config)
     public Workspace Find(string arg)
     {
         if (arg is not ("next" or "prev")) return this[arg];
+        return FindRelative(arg == "next" ? -1 : 1);
+    }
+
+    /// <summary>Positive wheel deltas go back. A multi-notch event needs just one workspace transition.</summary>
+    public Workspace FindRelative(int wheelSteps)
+    {
         int current = int.Parse(Focused.Active.Name) - 1, count = Math.Max(config.Workspaces, current + 1);
-        return this[((current + (arg == "next" ? 1 : count - 1)) % count + 1).ToString()];
+        return this[((current - wheelSteps % count + count) % count + 1).ToString()];
     }
 
     /// <summary>Makes a workspace visible: on its own monitor if it has windows, else on the focused one.</summary>
@@ -120,7 +126,7 @@ public sealed class Workspaces(Config config)
         var returning = _all.Values.Where(w => !w.Visible && w.Home?.Device == output.Device).OrderByDescending(w => w.Home!.Value.Active).ToList();
         foreach (var workspace in returning) (workspace.Output, workspace.Home) = (output, null);
 
-        var active = preferred is not null && !this[preferred].Visible ? this[preferred] : returning.FirstOrDefault();
+        var active = preferred is not null && Workspace.IsName(preferred) && preferred != Workspace.SpecialName && !this[preferred].Visible ? this[preferred] : returning.FirstOrDefault();
         active ??= config.WorkspaceRules.Keys.Where(name => name != Workspace.SpecialName && Bound(name) == output)
             .OrderBy(int.Parse).Select(name => this[name]).FirstOrDefault(w => !w.Visible);
         for (int n = 1; active is null; n++)
@@ -160,11 +166,15 @@ public sealed class Workspaces(Config config)
     {
         var old = config;
         config = changed;
-        bool options = (old.SplitDirection, old.PreserveSplit, old.MasterRatio, old.MasterCount)
-            != (config.SplitDirection, config.PreserveSplit, config.MasterRatio, config.MasterCount);
         foreach (var workspace in _all.Values)
-            if (options || old.LayoutFor(workspace.Name) != config.LayoutFor(workspace.Name))
-                SetLayout(workspace, config.LayoutFor(workspace.Name));
+        {
+            var desired = config.LayoutFor(workspace.Name);
+            if (old.LayoutFor(workspace.Name) != desired) SetLayout(workspace, desired);
+            else if (workspace.LayoutType == LayoutType.Master
+                ? (old.MasterRatio, old.MasterCount) != (config.MasterRatio, config.MasterCount)
+                : (old.SplitDirection, old.PreserveSplit) != (config.SplitDirection, config.PreserveSplit))
+                SetLayout(workspace, workspace.LayoutType);
+        }
     }
 
     private static void Activate(Workspace workspace, Output output)

@@ -34,7 +34,7 @@ internal sealed unsafe partial class WindowManager
     ];
 
     private readonly nint _messageWindow;
-    private readonly uint _keybindMessage;
+    private readonly Action<Keybind> _executeBind;
     private readonly WinEventProc _onWinEvent; // a field, so the GC cannot collect it while Windows holds it
     private readonly List<nint> _eventHooks = [];
     private readonly Dictionary<nint, ManagedWindow> _windows = [];
@@ -47,14 +47,14 @@ internal sealed unsafe partial class WindowManager
     private readonly FrameClock _clock;
     private bool _settling, _starting, _systemAnimations;
     private Output? _cursorOutput;
-    private KeyboardHook? _keyboard;
+    private InputHook? _input;
     private nint _active, _dragged, _hovered;
     private POINT _cursor;
     private Rect _dragStart;
 
-    public WindowManager(Config config, nint messageWindow, uint keybindMessage)
+    public WindowManager(Config config, nint messageWindow, Action<Keybind> executeBind)
     {
-        (_config, _messageWindow, _keybindMessage) = (config, messageWindow, keybindMessage);
+        (_config, _messageWindow, _executeBind) = (config, messageWindow, executeBind);
         _onWinEvent = OnWinEvent;
         _spaces = new Workspaces(config);
         _clock = new FrameClock(messageWindow, FrameMessage);
@@ -69,7 +69,7 @@ internal sealed unsafe partial class WindowManager
     {
         if (Running) return;
         Running = true;
-        _keyboard = new KeyboardHook(_config.Keybinds, _messageWindow, _keybindMessage);
+        _input = new InputHook(_config, _executeBind, OnPointer);
         foreach (var (min, max) in EventRanges)
         {
             nint hook = SetWinEventHook(min, max, 0, _onWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
@@ -99,8 +99,9 @@ internal sealed unsafe partial class WindowManager
     {
         if (!Running) return;
         Running = false;
-        _keyboard?.Dispose();
-        _keyboard = null;
+        _input?.Dispose();
+        _input = null;
+        _gesture = null;
         foreach (nint hook in _eventHooks) UnhookWinEvent(hook);
         _eventHooks.Clear();
         UpdateMouseTimer();
@@ -116,7 +117,9 @@ internal sealed unsafe partial class WindowManager
         _windows.Clear();
         _outputs.Clear();
         _dirty.Clear();
-        _dragged = 0;
+        _dragged = _active = _hovered = 0;
+        _cursorOutput = null;
+        _events.Clear();
         Log.Info("Stopped, windows restored");
         Changed?.Invoke();
     }
@@ -127,8 +130,8 @@ internal sealed unsafe partial class WindowManager
         var old = _config;
         _config = config;
         if (!Running) return;
-        _keyboard?.Dispose();
-        _keyboard = new KeyboardHook(config.Keybinds, _messageWindow, _keybindMessage);
+        EndGesture();
+        _input?.Configure(config);
         UpdateMouseTimer();
         _spaces.ApplyConfig(config);
 
@@ -211,7 +214,7 @@ internal sealed unsafe partial class WindowManager
                     break;
                 case EVENT_SYSTEM_MOVESIZEEND:
                     _dragged = 0;
-                    if (known is { Tiled: true }) OnDragged(known);
+                    if (known is { Tiled: true } && GetCursorPos(out var dropped)) OnDragged(known, dropped);
                     else if (known is { Floating: true, OnScreen: true }) AdoptOutput(known, Window.Frame(hwnd));
                     break;
                 case EVENT_OBJECT_LOCATIONCHANGE:
@@ -291,6 +294,9 @@ internal sealed unsafe partial class WindowManager
 
     private void Forget(ManagedWindow w)
     {
+        if (_gesture?.Window == w) _gesture = null;
+        if (_dragged == w.Hwnd) _dragged = 0;
+        _input?.SetTarget(w.Hwnd, false);
         Log.Info($"Closed {w}");
         _events.Enqueue(new("window_close", w.Info with { Title = w.Title }));
         Untile(w);
@@ -373,12 +379,12 @@ internal sealed unsafe partial class WindowManager
         _cursor = cursor;
         var output = _outputs.GetValueOrDefault(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST));
         if (output is not null && output != _cursorOutput) _spaces.Focused = _cursorOutput = output;
-        if (_dragged != 0 || GetAsyncKeyState(0x01) < 0 || GetAsyncKeyState(0x02) < 0) return; // a mouse button is down
+        if (_gesture is not null || _dragged != 0 || GetAsyncKeyState(0x01) < 0 || GetAsyncKeyState(0x02) < 0) return; // a mouse button is down
         nint hwnd = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
         if (hwnd == _hovered) return;
         _hovered = hwnd;
         nint foreground = GetForegroundWindow();
-        if (hwnd == foreground || !_windows.TryGetValue(hwnd, out var w) || !IsWindowEnabled(hwnd)) return; // disabled: it has a modal dialog
+        if (hwnd == foreground || !_windows.TryGetValue(hwnd, out var w) || !w.OnScreen || !IsWindowEnabled(hwnd)) return; // disabled: it has a modal dialog
         // Do not close the Start menu or a popup because the mouse passes over a window on its way there.
         if (foreground != 0 && !_windows.ContainsKey(foreground) && Window.Info(foreground).Class is not ("Progman" or "WorkerW")) return;
         Focus(w);
@@ -393,7 +399,7 @@ internal sealed unsafe partial class WindowManager
     private void OnLocationChange(ManagedWindow w)
     {
         Sync(w.Hwnd);
-        if (w.OnScreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged && w.Motion is null)
+        if (w.OnScreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged && _gesture?.Window != w && w.Motion is null)
         {
             if (IsZoomed(w.Hwnd)) w.Corrections = 0;
             else if (w.Corrections < MaxCorrections && Window.Frame(w.Hwnd) != w.Target)
@@ -416,7 +422,7 @@ internal sealed unsafe partial class WindowManager
     }
 
     /// <summary>The user finished dragging a tiled window or one of its edges.</summary>
-    private void OnDragged(ManagedWindow w)
+    private void OnDragged(ManagedWindow w, POINT cursor)
     {
         if (IsZoomed(w.Hwnd)) return; // dropped at the top of the screen: Windows maximized it
         var from = _dragStart;
@@ -437,7 +443,12 @@ internal sealed unsafe partial class WindowManager
             return;
         }
 
-        GetCursorPos(out var cursor);
+        Drop(w, cursor);
+    }
+
+    private void Drop(ManagedWindow w, POINT cursor)
+    {
+        var workspace = w.Workspace;
         var output = _outputs.GetValueOrDefault(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST));
         if (output is null) return;
         var target = output == workspace.Output ? workspace : output.Active;
@@ -462,6 +473,7 @@ internal sealed unsafe partial class WindowManager
     public void OnDisplayChange()
     {
         if (!Running) return;
+        EndGesture();
         UpdateOutputs();
         ShowAndHide();
         UpdateWallpapers();
@@ -561,7 +573,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Brings a floating window along when its workspace moved to another monitor.</summary>
     private void KeepOnOutput(ManagedWindow w)
     {
-        if (OutputOf(w.Hwnd) is not { } from || w.Workspace.Output is not { } to || from == to) return;
+        if (OutputAt(w.Place) is not { } from || w.Workspace.Output is not { } to || from == to) return;
         if (w.Fullscreen)
         {
             w.Target = to.Bounds;
@@ -630,7 +642,7 @@ internal sealed unsafe partial class WindowManager
         var area = output.WorkArea;
         if (workspace.IsSpecial) // leaves the workspace below visible around the edges
         {
-            int inset = Scaled(50, output);
+            int inset = Math.Min(Scaled(50, output), Math.Max(0, (Math.Min(area.Width, area.Height) - 1) / 2));
             area = new Rect(area.X + inset, area.Y + inset, area.Width - 2 * inset, area.Height - 2 * inset);
         }
         var boxes = workspace.Layout.Arrange(area);
@@ -709,11 +721,13 @@ internal sealed unsafe partial class WindowManager
     /// <param name="above">See <see cref="Rendering.BorderWindow.Show"/>.</param>
     private void UpdateBorder(ManagedWindow w, nint above = 0)
     {
+        bool fullscreen = w.Fullscreen || IsFullscreen(w);
+        _input?.SetTarget(w.Hwnd, w.OnScreen && !w.Sticky && !fullscreen);
         if (OutputOf(w.Hwnd) is not { } output) return;
         bool alone = _config.SmartGaps && w.Tiled && w.Workspace.Layout.Windows.Take(2).Count() == 1;
         double opacity = OpacityOf(w);
         bool blur = _config.Blur && opacity < 1;
-        if ((_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || w.Fullscreen || IsZoomed(w.Hwnd) || IsFullscreen(w))
+        if ((_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || fullscreen || IsZoomed(w.Hwnd))
         {
             w.Border.Hide();
             return;

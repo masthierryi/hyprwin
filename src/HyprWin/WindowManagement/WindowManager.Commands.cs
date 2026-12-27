@@ -13,6 +13,7 @@ internal sealed unsafe partial class WindowManager
     public void Execute(string command, string arg)
     {
         if (!Running) return;
+        EndGesture();
         Log.Debug($"Command: {command} {arg}");
         switch (command)
         {
@@ -69,9 +70,7 @@ internal sealed unsafe partial class WindowManager
         if (!w.Tiled)
         {
             var (x, y) = Step(w, direction);
-            Nudge(w, x, y, 0, 0);
-            var frame = Window.Frame(w.Hwnd);
-            AdoptOutput(w, frame with { X = frame.X + x, Y = frame.Y + y });
+            AdoptOutput(w, Nudge(w, x, y, 0, 0));
             return;
         }
         nint? next = Geometry.Neighbor(w.Target, direction,
@@ -149,13 +148,21 @@ internal sealed unsafe partial class WindowManager
         };
     }
 
-    private static void Nudge(ManagedWindow w, int x, int y, int width, int height)
+    private Rect Nudge(ManagedWindow w, int x, int y, int width, int height)
     {
-        if (IsZoomed(w.Hwnd)) return;
-        w.Motion = null;
-        var r = Window.OuterRect(w.Hwnd);
-        SetWindowPos(w.Hwnd, 0, r.X + x, r.Y + y, Math.Max(100, r.Width + width), Math.Max(100, r.Height + height),
-            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        var from = Window.Frame(w.Hwnd);
+        if (IsZoomed(w.Hwnd) || IsFullscreen(w)) return from;
+        // Build on the previous destination, so rapid key repeats never lose a step.
+        var r = w.Motion?.To ?? from;
+        var target = new Rect(r.X + x, r.Y + y, Math.Max(100, r.Width + width), Math.Max(100, r.Height + height));
+        UpdateMargins(w);
+        if (AnimationFor("windows", w) is { } animation) StartMotion(w, from, target, animation);
+        else
+        {
+            w.Motion = null;
+            Request(w, target);
+        }
+        return target;
     }
 
     private void ToggleFullscreen(ManagedWindow w)

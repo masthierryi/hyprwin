@@ -113,6 +113,19 @@ public sealed class LuaConfigTests : IDisposable
     public void Errors_say_what_is_wrong_and_where(string lua, string expected) => Assert.Contains(expected, Error(lua));
 
     [Fact]
+    public void Mouse_controls_follow_modkey_and_can_be_disabled_independently()
+    {
+        var config = Load("config = { modkey = 'ALT SHIFT', mouse_binds = false, drag_threshold = 8 }").Config;
+        Assert.Equal(Modifiers.Alt | Modifiers.Shift, config.ModKey);
+        Assert.False(config.MouseBinds);
+        Assert.True(config.MouseWheelWorkspaces);
+        Assert.Equal(8, config.DragThreshold);
+        Assert.False(Load("config = { mouse_wheel_workspaces = false }").Config.MouseWheelWorkspaces);
+        Assert.Contains("mouse_binds", Error("config = { mouse_binds = 1 }"));
+        Assert.Contains("drag_threshold", Error("config = { drag_threshold = -1 }"));
+    }
+
+    [Fact]
     public void Workspace_rules()
     {
         var config = Load("""
