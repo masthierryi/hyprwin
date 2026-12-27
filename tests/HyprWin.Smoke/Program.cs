@@ -458,9 +458,13 @@ bool Gap(int inner)
 
 void Focus(nint hwnd)
 {
-    SendKeys(0, ((ushort)0xE8, true)); // Windows only lets the process with the last input change the focus
-    SetForegroundWindow(hwnd);
-    Check($"(focus {Window.Info(hwnd).Title})", () => GetForegroundWindow() == hwnd);
+    bool TryFocus()
+    {
+        if (GetForegroundWindow() == hwnd) return true;
+        SendKeys(0, ((ushort)0xE8, true)); // Windows only lets the process with the last input change the focus
+        return SetForegroundWindow(hwnd) && GetForegroundWindow() == hwnd;
+    }
+    Check($"(focus {Window.Info(hwnd).Title})", TryFocus);
 }
 
 static List<nint> ZOrder()
