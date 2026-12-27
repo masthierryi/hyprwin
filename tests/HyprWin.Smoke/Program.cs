@@ -65,8 +65,51 @@ try
     SetWindowPos(x, 0, 700, 30, 300, 200, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     Check("a window that moves itself is put back", () => Tiled(a, b, c, d));
 
+    Focus(x);
+    Check("floating windows stay above the focused tiled one", () => ZOrder().IndexOf(dialog) < ZOrder().IndexOf(x));
+
+    var monitor = MonitorInfo();
+    Press(Win, 'F');
+    Check("SUPER+F covers the whole monitor and the taskbar", () => Window.Frame(x) == Window.ToRect(monitor.Monitor)
+        && GetAncestor(WindowFromPoint(new POINT { X = monitor.Monitor.Right / 2, Y = monitor.Monitor.Bottom - 5 }), GA_ROOT) == x);
+    Press(Win, 'F');
+    Check("SUPER+F again puts it back", () => Tiled(a, b, c, d) && ZOrder().IndexOf(dialog) < ZOrder().IndexOf(x));
+
+    Focus(dialog);
+    Press(Win, 'F');
+    Check("a floating window can be fullscreen", () => Window.Frame(dialog) == Window.ToRect(monitor.Monitor));
+    Press(Win, 'F');
+    Check("and goes back", () => Unmoved(dialog));
+    Press(Win, Shift, Right);
+    Check("SUPER+SHIFT+Right moves a floating window", () => Window.OuterRect(dialog) == before[dialog] with { X = before[dialog].X + 40 });
+    Press(Win, Shift, Left);
+    Check("(and back)", () => Unmoved(dialog));
+
+    var (w1, w2) = LeftAndRightNeighbours(a, b, c, d);
+    int edge = Window.Frame(w2).X;
+    Focus(w1);
+    Press(Win, Alt, Right);
+    Check("SUPER+ALT+Right moves the split", () => Tiled(a, b, c, d) && Math.Abs(Window.Frame(w2).X - edge - 40) <= 1);
+    Press(Win, Alt, Left);
+    Check("SUPER+ALT+Left moves it back", () => Tiled(a, b, c, d) && Math.Abs(Window.Frame(w2).X - edge) <= 1);
+
+    nint Under(int fromRight) => new[] { a, b, c, d }.First(w => Window.Frame(w).Contains(monitor.Work.Right - fromRight, 30));
+    nint hoverTo = Under(20);
+    Focus(new[] { a, b, c, d }.First(w => w != hoverTo));
+    Mouse(monitor.Work.Right - 20, 200, 0);
+    Check("the focus follows the mouse", () => GetForegroundWindow() == hoverTo);
+
+    Press(Win, 'T');
+    Check("SUPER+T switches to the master layout", () => Tiled(a, b, c, d) && new[] { a, b, c, d }.Count(w => Window.Frame(w).Right == monitor.Work.Right - 10) == 3);
+    Press(Win, 'T');
+    Check("SUPER+T switches back to dwindle", () => Tiled(a, b, c, d) && new[] { a, b, c, d }.Count(w => Window.Frame(w).Right == monitor.Work.Right - 10) == 2);
+
     // Drag the title bar of one window onto another, then the edge between two windows.
-    Focus(x); // raises it above the dialog
+    ShowWindowAsync(dialog, SW_SHOWMINNOACTIVE); // it would be in the way of the mouse
+    ShowWindowAsync(tool, SW_SHOWMINNOACTIVE);
+    (x, y) = LeftAndRightNeighbours(a, b, c, d);
+    remaining = [.. new[] { a, b, c, d }.Where(w => w != y)];
+    Focus(x);
     var (fx, fy) = (Window.Frame(x), Window.Frame(y));
     Drag(fx.X + 60, fx.Y + 12, fy.X + fy.Width / 2, fy.Y + fy.Height / 2);
     Check("dropping a window on another swaps them", () => Window.Frame(x) == fy && Window.Frame(y) == fx);
@@ -77,6 +120,8 @@ try
     Check("dragging an edge resizes both sides of the split", () =>
         Tiled(a, b, c, d) && Math.Abs(Window.Frame(l).Right - fl.Right + 60) <= 1 && Math.Abs(Window.Frame(r).X - fr.X + 60) <= 1);
 
+    ShowWindowAsync(dialog, SW_SHOWNOACTIVATE);
+    ShowWindowAsync(tool, SW_SHOWNOACTIVATE);
     Configure("""
         config = { gaps_in = 20 }
         windowrule("float", { title = "D" })
@@ -178,22 +223,37 @@ void Focus(nint hwnd)
     Check($"(focus {Window.Info(hwnd).Title})", () => GetForegroundWindow() == hwnd);
 }
 
-static unsafe void Drag(int x1, int y1, int x2, int y2)
+static List<nint> ZOrder()
 {
-    const uint Move = 1, Down = 2, Up = 4, Absolute = 0x8000;
+    List<nint> order = [];
+    EnumWindows((hwnd, _) => { order.Add(hwnd); return true; }, 0);
+    return order;
+}
+
+static MONITORINFO MonitorInfo()
+{
     var info = new MONITORINFO { Size = 40 };
     GetMonitorInfo(MonitorFromPoint(default, MONITOR_DEFAULTTONEAREST), ref info);
-    void Mouse(int x, int y, uint button)
+    return info;
+}
+
+static unsafe void Mouse(int x, int y, uint button)
+{
+    const uint Move = 1, Absolute = 0x8000;
+    var monitor = MonitorInfo().Monitor;
+    var input = new INPUT();
+    input.U.Mouse = new MOUSEINPUT
     {
-        var input = new INPUT();
-        input.U.Mouse = new MOUSEINPUT
-        {
-            Dx = (int)((x + 0.5) * 65536 / info.Monitor.Right), Dy = (int)((y + 0.5) * 65536 / info.Monitor.Bottom),
-            Flags = Move | Absolute | button,
-        };
-        SendInput(1, &input, sizeof(INPUT));
-        Thread.Sleep(30);
-    }
+        Dx = (int)((x + 0.5) * 65536 / monitor.Right), Dy = (int)((y + 0.5) * 65536 / monitor.Bottom),
+        Flags = Move | Absolute | button,
+    };
+    SendInput(1, &input, sizeof(INPUT));
+    Thread.Sleep(30);
+}
+
+static void Drag(int x1, int y1, int x2, int y2)
+{
+    const uint Down = 2, Up = 4;
     Mouse(x1, y1, 0);
     Mouse(x1, y1, Down);
     for (int i = 1; i <= 10; i++) Mouse(x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10, 0);

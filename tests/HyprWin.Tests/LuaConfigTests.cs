@@ -94,10 +94,22 @@ public sealed class LuaConfigTests : IDisposable
     [InlineData("exec('notepad.exe')", "init.lua:1: commands can only run inside")]
     [InlineData("config = { gaps_in = 'big' }", "config.gaps_in must be a whole number from 0 to 1000, not \"big\"")]
     [InlineData("config = { active_border = 'blue' }", "config.active_border must be a colour")]
+    [InlineData("config = { layout = 'spiral' }", "config.layout must be \"dwindle\" or \"master\", not \"spiral\"")]
+    [InlineData("config = { master_ratio = 2 }", "config.master_ratio must be a number from 0.1 to 0.9")]
     [InlineData("config = 5", "config must be a table")]
     [InlineData("require('missing')", "no file 'missing.lua'")]
     [InlineData("while true do end", "init.lua:1: this took too long")]
     public void Errors_say_what_is_wrong_and_where(string lua, string expected) => Assert.Contains(expected, Error(lua));
+
+    [Fact]
+    public void Default_shortcuts_work_with_any_modkey()
+    {
+        foreach (string mod in new[] { "SUPER", "ALT", "CTRL" })
+            Assert.Equal(new Config().Keybinds.Count, Load($"config = {{ modkey = '{mod}' }}").Config.Keybinds.Count);
+        // Must not take the emergency shortcut for quitting.
+        var all = Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift;
+        Assert.Null(Find(Load("config = { modkey = 'CTRL ALT SHIFT' }"), all, 'Q'));
+    }
 
     [Fact]
     public void Unknown_names_are_skipped_with_a_warning()

@@ -21,7 +21,7 @@ public sealed class LuaConfig : IDisposable
 
     /// <summary>In the plan but not built yet. A config may already contain them.</summary>
     private static readonly HashSet<string> PlannedSettings =
-        ["layout", "animations", "animation_speed", "rounding", "focus_follows_mouse", "workspaces", "cursor_warping"];
+        ["animations", "animation_speed", "rounding", "workspaces"];
 
     private static readonly Dictionary<string, Func<Config, object, Config>> Settings = new()
     {
@@ -30,6 +30,13 @@ public sealed class LuaConfig : IDisposable
         ["gaps_out"] = (c, v) => c with { GapsOut = Size(v) },
         ["border_size"] = (c, v) => c with { BorderSize = Size(v) },
         ["smart_gaps"] = (c, v) => c with { SmartGaps = Bool(v) },
+        ["layout"] = (c, v) => c with { Layout = OneOf<LayoutType>(v) },
+        ["split_direction"] = (c, v) => c with { SplitDirection = OneOf<SplitDirection>(v) },
+        ["preserve_split"] = (c, v) => c with { PreserveSplit = Bool(v) },
+        ["master_ratio"] = (c, v) => c with { MasterRatio = Ratio(v) },
+        ["master_count"] = (c, v) => c with { MasterCount = Math.Max(1, Size(v)) },
+        ["focus_follows_mouse"] = (c, v) => c with { FocusFollowsMouse = Bool(v) },
+        ["cursor_warping"] = (c, v) => c with { CursorWarping = Bool(v) },
         ["active_border"] = (c, v) => c with { ActiveBorder = Color(v) },
         ["inactive_border"] = (c, v) => c with { InactiveBorder = Color(v) },
     };
@@ -132,7 +139,7 @@ public sealed class LuaConfig : IDisposable
     private string? Bind(string where, object? mods, object? key, object? command, object? arg)
     {
         if (ParseChord(mods, key, out var chord) is { } problem) return problem;
-        if (chord == (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift, 'P') || chord == (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift, 'Q'))
+        if (IsReserved(chord))
             return "this shortcut is reserved for pausing and quitting HyprWin";
 
         if (command is LuaFunction function)
@@ -146,6 +153,10 @@ public sealed class LuaConfig : IDisposable
         else _binds.Add((chord.Mods, chord.Key, new Keybind(chord.Mods, chord.Key, name, argument)));
         return null;
     }
+
+    /// <summary>The emergency shortcuts of Program.cs. The keyboard hook would see them first, so no bind may have them.</summary>
+    private static bool IsReserved((Modifiers Mods, int Key) chord) =>
+        chord.Mods == (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift) && chord.Key is ('P' or 'Q');
 
     private string? Unbind(string where, object? mods, object? key, object? _, object? __)
     {
@@ -243,7 +254,9 @@ public sealed class LuaConfig : IDisposable
                 throw new ConfigException("config must be a table: config = { ... }");
         }
 
-        var binds = Config.DefaultKeybinds(mod).ToDictionary(b => (b.Mods, b.Key));
+        var binds = new Dictionary<(Modifiers, int), Keybind>();
+        foreach (var bind in Config.DefaultKeybinds(mod)) // some coincide if modkey is unusual; the first one wins
+            if (!IsReserved((bind.Mods, bind.Key))) binds.TryAdd((bind.Mods, bind.Key), bind);
         foreach (var (mods, key, bind) in _binds)
         {
             if (bind is null) binds.Remove((mods, key));
@@ -263,6 +276,16 @@ public sealed class LuaConfig : IDisposable
         value is long and >= 0 and <= 1000 ? (int)(long)value : throw new FormatException("a whole number from 0 to 1000");
 
     private static bool Bool(object value) => value as bool? ?? throw new FormatException("true or false");
+
+    private static double Ratio(object value) =>
+        value is double and >= 0.1 and <= 0.9 ? (double)value : throw new FormatException("a number from 0.1 to 0.9");
+
+    private static T OneOf<T>(object value) where T : struct, Enum
+    {
+        string[] names = Enum.GetNames<T>();
+        int i = Array.FindIndex(names, n => n.Equals(value as string, StringComparison.OrdinalIgnoreCase));
+        return i >= 0 ? Enum.Parse<T>(names[i]) : throw new FormatException(string.Join(" or ", names.Select(n => $"\"{n.ToLowerInvariant()}\"")));
+    }
 
     private static uint Color(object value) =>
         value is string { Length: 7 } s && s[0] == '#'

@@ -15,8 +15,8 @@ public interface ILayout
 
     void Swap(nint a, nint b);
 
-    /// <summary>Moves one edge of a window by <paramref name="delta"/> pixels (positive = right/down).</summary>
-    void MoveEdge(nint window, Direction edge, int delta);
+    /// <summary>Moves one edge of a window by <paramref name="delta"/> pixels (positive = right/down). False if no split has that edge.</summary>
+    bool MoveEdge(nint window, Direction edge, int delta);
 
     IReadOnlyList<(nint Window, Rect Box)> Arrange(Rect area);
 }

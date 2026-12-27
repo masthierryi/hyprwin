@@ -7,7 +7,7 @@ internal static unsafe partial class Native
 {
     // Window messages
     public const uint WM_CLOSE = 0x10, WM_ERASEBKGND = 0x14, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E,
-        WM_QUIT = 0x12, WM_LBUTTONDOWN = 0x201, WM_HOTKEY = 0x312, WM_APP = 0x8000,
+        WM_QUIT = 0x12, WM_LBUTTONDOWN = 0x201, WM_HOTKEY = 0x312, WM_TIMER = 0x113, WM_APP = 0x8000,
         WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
     public const int SPI_SETWORKAREA = 0x2F;
 
@@ -24,7 +24,7 @@ internal static unsafe partial class Native
     public const uint WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     public const uint GA_ROOT = 2, GW_OWNER = 4;
-    public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
     public const int SW_HIDE = 0, SW_SHOWMAXIMIZED = 3, SW_SHOWNOACTIVATE = 4, SW_SHOWMINNOACTIVE = 7;
     public const uint WPF_RESTORETOMAXIMIZED = 2, WPF_ASYNCWINDOWPLACEMENT = 4;
     public const uint LWA_ALPHA = 2;
@@ -102,6 +102,8 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsWindowVisible(nint hwnd);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsIconic(nint hwnd);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsZoomed(nint hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsWindowEnabled(nint hwnd);
+    [LibraryImport("user32.dll")] public static partial nint WindowFromPoint(POINT pt);
     [LibraryImport("user32.dll")] public static partial nint GetAncestor(nint hwnd, uint flags);
     [LibraryImport("user32.dll")] public static partial nint GetWindow(nint hwnd, uint cmd);
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW")] public static partial int GetWindowLong(nint hwnd, int index);
@@ -166,6 +168,9 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnregisterHotKey(nint hwnd, int id);
     [LibraryImport("user32.dll")] public static partial short GetAsyncKeyState(int vk);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetCursorPos(out POINT pt);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetCursorPos(int x, int y);
+    [LibraryImport("user32.dll")] public static partial nint SetTimer(nint hwnd, nint id, uint milliseconds, nint proc);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool KillTimer(nint hwnd, nint id);
     [LibraryImport("user32.dll", SetLastError = true)] public static partial uint SendInput(uint count, INPUT* inputs, int size);
 
     // Processes

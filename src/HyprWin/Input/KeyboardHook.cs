@@ -17,7 +17,7 @@ internal sealed unsafe class KeyboardHook : IDisposable
     private const ushort VK_UNASSIGNED = 0xE8;
     private const nint OwnInput = 0x48595052; // marks keys we inject ourselves
 
-    private readonly Dictionary<(Modifiers, int), int> _binds = [];
+    private readonly Dictionary<(Modifiers, int), (int Index, bool Repeats)> _binds = [];
     private readonly HashSet<uint> _swallowed = [];
     private readonly HookProc _proc;
     private readonly nint _target;
@@ -28,7 +28,7 @@ internal sealed unsafe class KeyboardHook : IDisposable
     /// <summary>Posts <paramref name="message"/> to <paramref name="target"/> with the index of the pressed bind as wParam.</summary>
     public KeyboardHook(IReadOnlyList<Keybind> binds, nint target, uint message)
     {
-        for (int i = 0; i < binds.Count; i++) _binds[(binds[i].Mods, binds[i].Key)] = i;
+        for (int i = 0; i < binds.Count; i++) _binds[(binds[i].Mods, binds[i].Key)] = (i, binds[i].Command == "resize");
         (_target, _message, _proc) = (target, message, OnKey);
 
         using var ready = new ManualResetEventSlim();
@@ -63,14 +63,14 @@ internal sealed unsafe class KeyboardHook : IDisposable
         if ((uint)wParam is WM_KEYUP or WM_SYSKEYUP)
             return _swallowed.Remove(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
 
-        if (!_binds.TryGetValue((PressedModifiers(), (int)key->VkCode), out int bind))
+        if (!_binds.TryGetValue((PressedModifiers(), (int)key->VkCode), out var bind))
             return CallNextHookEx(0, code, wParam, lParam);
 
-        if (_swallowed.Add(key->VkCode)) // false while the key auto-repeats
+        if (_swallowed.Add(key->VkCode) || bind.Repeats) // Add is false while the key auto-repeats
         {
             // Windows must see some key between Win down and Win up, or it opens the Start menu.
             SendKeys(OwnInput, (VK_UNASSIGNED, false), (VK_UNASSIGNED, true));
-            PostMessage(_target, _message, bind, 0);
+            PostMessage(_target, _message, bind.Index, 0);
         }
         return 1;
     }

@@ -26,9 +26,10 @@ internal sealed class BorderWindow : IDisposable
         SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
     }
 
+    /// <param name="above">The window directly above the border: normally the one being framed.</param>
     /// <param name="rgb">0xRRGGBB</param>
     /// <param name="radius">Corner radius of the window being framed.</param>
-    public void Show(nint window, Rect frame, int size, int radius, uint rgb)
+    public void Show(nint above, Rect frame, int size, int radius, uint rgb)
     {
         int width = frame.Width + 2 * size, height = frame.Height + 2 * size;
         if (_shape != (frame, size))
@@ -46,7 +47,7 @@ internal sealed class BorderWindow : IDisposable
             Colors[_hwnd] = rgb;
             InvalidateRect(_hwnd, 0, true);
         }
-        SetWindowPos(_hwnd, window, frame.X - size, frame.Y - size, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(_hwnd, above, frame.X - size, frame.Y - size, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
         int Diameter(int r) => radius == 0 ? 0 : 2 * r;
     }

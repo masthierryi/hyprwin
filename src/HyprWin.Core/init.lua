@@ -8,6 +8,11 @@ config = {
     gaps_out = 10,
     smart_gaps = false, -- no gaps or border when there is only one window
 
+    layout = "dwindle", -- or "master"
+
+    focus_follows_mouse = true,
+    cursor_warping = false, -- move the mouse along when the keyboard moves the focus
+
     border_size = 2,
     active_border = "#89b4fa",
     inactive_border = "#45475a",

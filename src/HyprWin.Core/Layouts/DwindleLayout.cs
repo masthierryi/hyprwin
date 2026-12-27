@@ -3,9 +3,9 @@ namespace HyprWin.Core.Layouts;
 /// <summary>
 /// Hyprland's dwindle: a binary tree where each new window splits the focused one in two.
 /// A split runs across the longer side of its box, so directions alternate by themselves
-/// and adapt when the box changes shape (Hyprland's preserve_split = false).
+/// and adapt when the box changes shape, unless <paramref name="preserveSplit"/> is set.
 /// </summary>
-public sealed class DwindleLayout : ILayout
+public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto, bool preserveSplit = false) : ILayout
 {
     private const double MinRatio = 0.1, MaxRatio = 0.9;
 
@@ -15,7 +15,7 @@ public sealed class DwindleLayout : ILayout
         public nint Window;
         public double Ratio = 0.5;
         public Rect Box;
-        public bool SideBySide => Box.Width >= Box.Height;
+        public bool SideBySide, Placed;
     }
 
     private readonly Dictionary<nint, Node> _leaves = [];
@@ -57,9 +57,9 @@ public sealed class DwindleLayout : ILayout
         (_leaves[a], _leaves[b]) = (nb, na);
     }
 
-    public void MoveEdge(nint window, Direction edge, int delta)
+    public bool MoveEdge(nint window, Direction edge, int delta)
     {
-        if (!_leaves.TryGetValue(window, out var node)) return;
+        if (!_leaves.TryGetValue(window, out var node)) return false;
         bool horizontal = edge is Direction.Left or Direction.Right;
         bool windowIsFirst = edge is Direction.Right or Direction.Down;
 
@@ -69,8 +69,9 @@ public sealed class DwindleLayout : ILayout
             if (split.SideBySide != horizontal || (split.First == node) != windowIsFirst) continue;
             int extent = Math.Max(1, horizontal ? split.Box.Width : split.Box.Height);
             split.Ratio = Math.Clamp(split.Ratio + (double)delta / extent, MinRatio, MaxRatio);
-            return;
+            return true;
         }
+        return false;
     }
 
     public IReadOnlyList<(nint Window, Rect Box)> Arrange(Rect area)
@@ -80,10 +81,13 @@ public sealed class DwindleLayout : ILayout
         return Leaves(_root).Select(n => (n.Window, n.Box)).ToList();
     }
 
-    private static void Place(Node node, Rect box)
+    private void Place(Node node, Rect box)
     {
         node.Box = box;
         if (node.First is null) return;
+        if (!node.Placed || !preserveSplit)
+            node.SideBySide = direction == SplitDirection.Auto ? box.Width >= box.Height : direction == SplitDirection.Right;
+        node.Placed = true;
         if (node.SideBySide)
         {
             int first = (int)Math.Round(box.Width * node.Ratio);

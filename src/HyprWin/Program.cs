@@ -22,6 +22,7 @@ internal static class Program
     private static WindowManager? _manager;
     private static nint _window;
 
+    [STAThread] // for the taskbar COM object
     private static int Main(string[] args)
     {
         bool list = args.Contains("--list"), debug = args.Contains("--debug");
@@ -103,6 +104,9 @@ internal static class Program
                     if (_config.Keybinds.ElementAtOrDefault((int)wParam) is not { } bind) return 0;
                     if (bind.Callback is { } callback) callback();
                     else Dispatch(bind.Command, bind.Arg);
+                    return 0;
+                case WM_TIMER:
+                    _manager?.OnMouseTimer();
                     return 0;
                 case WM_RELOAD:
                     LoadConfig();

@@ -19,12 +19,18 @@ internal sealed unsafe class WindowManager
     /// <summary>Apps that insist on their own position are corrected this often, then left alone.</summary>
     private const int MaxCorrections = 3;
 
+    /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
+    private const int KeyboardStep = 40;
+    private const nint MouseTimer = 1;
+    private const uint MouseTimerInterval = 50;
+
     private sealed class Monitor
     {
         public Rect Bounds, WorkArea;
         public double Scale = 1;
         public nint LastFocused;
-        public readonly ILayout Layout = new DwindleLayout();
+        public required ILayout Layout;
+        public LayoutType LayoutType;
     }
 
     private static readonly (uint Min, uint Max)[] EventRanges =
@@ -47,7 +53,8 @@ internal sealed unsafe class WindowManager
     private readonly Queue<(string Name, WindowInfo Window)> _events = []; // told to the config once we are done
     private Config _config;
     private KeyboardHook? _keyboard;
-    private nint _active, _dragged;
+    private nint _active, _dragged, _hovered;
+    private POINT _cursor;
     private Rect _dragStart;
 
     public WindowManager(Config config, nint messageWindow, uint keybindMessage)
@@ -72,6 +79,7 @@ internal sealed unsafe class WindowManager
             if (hook == 0) throw new Win32Exception("SetWinEventHook failed");
             _eventHooks.Add(hook);
         }
+        UpdateMouseTimer();
         UpdateMonitors();
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
         OnForeground(GetForegroundWindow());
@@ -89,6 +97,8 @@ internal sealed unsafe class WindowManager
         _keyboard = null;
         foreach (nint hook in _eventHooks) UnhookWinEvent(hook);
         _eventHooks.Clear();
+        UpdateMouseTimer();
+        foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
         RestoreWindows();
         foreach (var w in _windows.Values) w.Border.Dispose();
         _windows.Clear();
@@ -106,6 +116,10 @@ internal sealed unsafe class WindowManager
         if (!Running) return;
         _keyboard?.Dispose();
         _keyboard = new KeyboardHook(config.Keybinds, _messageWindow, _keybindMessage);
+        UpdateMouseTimer();
+        if ((config.Layout, config.SplitDirection, config.PreserveSplit, config.MasterRatio, config.MasterCount)
+            != (old.Layout, old.SplitDirection, old.PreserveSplit, old.MasterRatio, old.MasterCount))
+            foreach (nint monitor in _monitors.Keys) SetLayout(monitor, config.Layout);
 
         foreach (var w in _windows.Values.ToList())
         {
@@ -219,14 +233,51 @@ internal sealed unsafe class WindowManager
         if (_windows.TryGetValue(previous, out var old)) UpdateBorder(old);
         if (!_windows.TryGetValue(hwnd, out var w)) return;
         if (_monitors.TryGetValue(w.Monitor, out var m)) m.LastFocused = hwnd;
-        UpdateBorder(w);
+        if (!KeepBelowFloating(w)) UpdateBorder(w);
         if (hwnd != previous) _events.Enqueue(("focus", Window.Info(hwnd)));
+    }
+
+    /// <summary>Activating a tiled window raises it above the floating ones, so put it back beneath them.</summary>
+    private bool KeepBelowFloating(ManagedWindow w)
+    {
+        if (w.Monitor == 0 || w.Fullscreen || !w.Shown) return false;
+        var order = EnumerateWindows(); // top to bottom
+        int lowest = order.FindLastIndex(h => _windows.TryGetValue(h, out var f) && f is { Floating: true, Shown: true }
+            && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == w.Monitor
+            && (GetWindowLong(h, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0); // topmost windows stay above by themselves
+        if (lowest <= order.IndexOf(w.Hwnd)) return false;
+        // The border goes first: the window moves asynchronously and then ends up directly above it.
+        UpdateBorder(w, above: order[lowest]);
+        SetWindowPos(w.Hwnd, order[lowest], 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+        return true;
+    }
+
+    /// <summary>Focus follows mouse. Polled, because a mouse hook would delay every mouse movement in the system.</summary>
+    public void OnMouseTimer()
+    {
+        if (!Running || !GetCursorPos(out var cursor) || (cursor.X, cursor.Y) == (_cursor.X, _cursor.Y)) return;
+        _cursor = cursor;
+        if (_dragged != 0 || GetAsyncKeyState(0x01) < 0 || GetAsyncKeyState(0x02) < 0) return; // a mouse button is down
+        nint hwnd = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
+        if (hwnd == _hovered) return;
+        _hovered = hwnd;
+        nint foreground = GetForegroundWindow();
+        if (hwnd == foreground || !_windows.TryGetValue(hwnd, out var w) || !IsWindowEnabled(hwnd)) return; // disabled: it has a modal dialog
+        // Do not close the Start menu or a popup because the mouse passes over a window on its way there.
+        if (foreground != 0 && !_windows.ContainsKey(foreground) && Window.Info(foreground).Class is not ("Progman" or "WorkerW")) return;
+        Focus(w);
+    }
+
+    private void UpdateMouseTimer()
+    {
+        if (Running && _config.FocusFollowsMouse) SetTimer(_messageWindow, MouseTimer, MouseTimerInterval, 0);
+        else KillTimer(_messageWindow, MouseTimer);
     }
 
     private void OnLocationChange(ManagedWindow w)
     {
         Sync(w.Hwnd);
-        if (w.Monitor != 0 && w.Hwnd != _dragged)
+        if ((w.Monitor != 0 || w.Fullscreen) && w.Hwnd != _dragged)
         {
             if (IsZoomed(w.Hwnd)) w.Corrections = 0;
             else if (w.Corrections < MaxCorrections && Window.Frame(w.Hwnd) != w.Target)
@@ -286,6 +337,9 @@ internal sealed unsafe class WindowManager
             case "togglefloating": if (Active() is { } f) ToggleFloating(f); break;
             case "movefocus": MoveFocus(Enum.Parse<Direction>(arg, ignoreCase: true)); break;
             case "movewindow": if (Active() is { } m) MoveWindow(m, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
+            case "resize": if (Active() is { } r) ResizeWindow(r, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
+            case "fullscreen": if (Active() is { } s) ToggleFullscreen(s); break;
+            case "layout": ChangeLayout(arg); break;
             case "exec": Exec(arg); break;
             default: Log.Warn($"Unknown command \"{command}\""); break;
         }
@@ -302,15 +356,28 @@ internal sealed unsafe class WindowManager
             ? Geometry.Neighbor(Window.Frame(active.Hwnd), direction, shown.Where(w => w != active).Select(w => (w.Hwnd, Window.Frame(w.Hwnd))))
             : shown.FirstOrDefault()?.Hwnd;
         if (next is not { } hwnd) return;
+        Focus(_windows[hwnd]);
+        if (!_config.CursorWarping) return;
+        var frame = Window.Frame(hwnd);
+        SetCursorPos(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
+    }
 
+    private static void Focus(ManagedWindow w)
+    {
         // Windows only lets the process that received the last input change the foreground window.
         SendKeys(0, ((ushort)0xE8, true));
-        if (!SetForegroundWindow(hwnd)) Log.Warn($"Windows refused to focus {_windows[hwnd]}");
+        if (!SetForegroundWindow(w.Hwnd)) Log.Warn($"Windows refused to focus {w}");
     }
 
     private void MoveWindow(ManagedWindow w, Direction direction)
     {
-        if (w.Monitor == 0) return;
+        if (w.Fullscreen) return;
+        if (w.Monitor == 0)
+        {
+            var (x, y) = Step(w, direction);
+            Nudge(w, x, y, 0, 0);
+            return;
+        }
         nint? next = Geometry.Neighbor(w.Target, direction,
             _windows.Values.Where(o => o != w && o.Monitor != 0).Select(o => (o.Hwnd, o.Target)));
         if (next is { } hwnd && _windows[hwnd].Monitor == w.Monitor)
@@ -331,8 +398,89 @@ internal sealed unsafe class WindowManager
         if (w.Hwnd == _active) _monitors[monitor].LastFocused = w.Hwnd;
     }
 
+    /// <summary>Moves the split next to a tiled window, or the right or bottom edge of a floating one.</summary>
+    private void ResizeWindow(ManagedWindow w, Direction direction)
+    {
+        if (w.Fullscreen) return;
+        var (x, y) = Step(w, direction);
+        if (w.Monitor == 0)
+        {
+            Nudge(w, 0, 0, x, y);
+            return;
+        }
+        var layout = _monitors[w.Monitor].Layout;
+        if (x != 0 ? layout.MoveEdge(w.Hwnd, Direction.Right, x) || layout.MoveEdge(w.Hwnd, Direction.Left, x)
+                   : layout.MoveEdge(w.Hwnd, Direction.Down, y) || layout.MoveEdge(w.Hwnd, Direction.Up, y))
+            _dirty.Add(w.Monitor);
+    }
+
+    private (int X, int Y) Step(ManagedWindow w, Direction direction)
+    {
+        int step = _monitors.TryGetValue(MonitorFromWindow(w.Hwnd, MONITOR_DEFAULTTONEAREST), out var m) ? Scaled(KeyboardStep, m) : KeyboardStep;
+        return direction switch
+        {
+            Direction.Left => (-step, 0),
+            Direction.Right => (step, 0),
+            Direction.Up => (0, -step),
+            _ => (0, step),
+        };
+    }
+
+    private static void Nudge(ManagedWindow w, int x, int y, int width, int height)
+    {
+        if (IsZoomed(w.Hwnd)) return;
+        var r = Window.OuterRect(w.Hwnd);
+        SetWindowPos(w.Hwnd, 0, r.X + x, r.Y + y, Math.Max(100, r.Width + width), Math.Max(100, r.Height + height),
+            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    }
+
+    private void ToggleFullscreen(ManagedWindow w)
+    {
+        nint monitor = MonitorFromWindow(w.Hwnd, MONITOR_DEFAULTTONEAREST);
+        if (!w.Shown || !_monitors.TryGetValue(monitor, out var m)) return;
+        w.Fullscreen = !w.Fullscreen;
+        w.Corrections = 0;
+        Taskbar.MarkFullscreen(w.Hwnd, w.Fullscreen);
+        if (w.Fullscreen)
+        {
+            PrepareToMove(w);
+            SetWindowPos(w.Hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); // above floating windows
+        }
+        if (w.Monitor != 0) _dirty.Add(w.Monitor);
+        else if (w.Fullscreen)
+        {
+            w.Target = m.Bounds;
+            Position(w);
+        }
+        else Restore(w);
+        if (w.Fullscreen || !KeepBelowFloating(w)) UpdateBorder(w);
+    }
+
+    private void ChangeLayout(string arg)
+    {
+        nint id = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTONEAREST);
+        if (!_monitors.TryGetValue(id, out var m)) return;
+        SetLayout(id, Enum.TryParse<LayoutType>(arg, ignoreCase: true, out var kind) ? kind
+            : m.LayoutType == LayoutType.Dwindle ? LayoutType.Master : LayoutType.Dwindle);
+    }
+
+    private void SetLayout(nint monitor, LayoutType kind)
+    {
+        var m = _monitors[monitor];
+        var layout = _config.CreateLayout(kind);
+        nint last = 0;
+        foreach (nint window in m.Layout.Windows.ToList())
+        {
+            layout.Add(window, last);
+            last = window;
+        }
+        (m.Layout, m.LayoutType) = (layout, kind);
+        _dirty.Add(monitor);
+    }
+
     private void ToggleFloating(ManagedWindow w)
     {
+        if (w.Fullscreen) ToggleFullscreen(w);
         w.Floating = !w.Floating;
         if (w.Floating)
         {
@@ -362,16 +510,21 @@ internal sealed unsafe class WindowManager
     private void Tile(ManagedWindow w, nint monitor, nint near = 0)
     {
         if (!_monitors.TryGetValue(monitor, out var m)) return;
+        PrepareToMove(w);
+        w.Monitor = monitor;
+        w.Corrections = 0;
+        m.Layout.Add(w.Hwnd, near != 0 ? near : m.LastFocused);
+        _dirty.Add(monitor);
+    }
+
+    private static void PrepareToMove(ManagedWindow w)
+    {
         if (w.Original is null)
         {
             var placement = new WINDOWPLACEMENT { Length = (uint)sizeof(WINDOWPLACEMENT) };
             if (GetWindowPlacement(w.Hwnd, ref placement)) w.Original = placement;
         }
         if (IsZoomed(w.Hwnd)) ShowWindowAsync(w.Hwnd, SW_SHOWNOACTIVATE); // un-maximize without stealing focus
-        w.Monitor = monitor;
-        w.Corrections = 0;
-        m.Layout.Add(w.Hwnd, near != 0 ? near : m.LastFocused);
-        _dirty.Add(monitor);
     }
 
     private void Untile(ManagedWindow w)
@@ -408,7 +561,7 @@ internal sealed unsafe class WindowManager
         foreach (var (hwnd, box) in boxes)
         {
             var w = _windows[hwnd];
-            var target = Geometry.ApplyGaps(box, m.WorkArea, inner, outer);
+            var target = w.Fullscreen ? m.Bounds : Geometry.ApplyGaps(box, m.WorkArea, inner, outer);
             if (target != w.Target) w.Corrections = 0;
             w.Target = target;
             if (!Position(w))
@@ -429,6 +582,7 @@ internal sealed unsafe class WindowManager
         if (IsZoomed(w.Hwnd) || IsFullscreen(w)) return true;
         Rect frame = Window.Frame(w.Hwnd), outer = Window.OuterRect(w.Hwnd), t = w.Target;
         if (frame == t) return true;
+        w.Requested = t;
         // Async, so that a hung application cannot hang us.
         return SetWindowPos(w.Hwnd, 0,
             t.X - (frame.X - outer.X), t.Y - (frame.Y - outer.Y),
@@ -439,7 +593,7 @@ internal sealed unsafe class WindowManager
     /// <summary>The app made itself fullscreen (F11, video, game).</summary>
     private bool IsFullscreen(ManagedWindow w) =>
         _monitors.TryGetValue(MonitorFromWindow(w.Hwnd, MONITOR_DEFAULTTONEAREST), out var m)
-        && m.Bounds != w.Target && Window.OuterRect(w.Hwnd) == m.Bounds;
+        && m.Bounds != w.Requested && Window.OuterRect(w.Hwnd) == m.Bounds;
 
     private static void Restore(ManagedWindow w)
     {
@@ -456,18 +610,19 @@ internal sealed unsafe class WindowManager
         if (!SetWindowPlacement(w.Hwnd, placement)) Log.Warn($"Cannot restore {w}: {Marshal.GetLastPInvokeErrorMessage()}");
     }
 
-    private void UpdateBorder(ManagedWindow w)
+    /// <param name="above">See <see cref="Rendering.BorderWindow.Show"/>.</param>
+    private void UpdateBorder(ManagedWindow w, nint above = 0)
     {
         if (!_monitors.TryGetValue(MonitorFromWindow(w.Hwnd, MONITOR_DEFAULTTONEAREST), out var m)) return;
         bool alone = _config.SmartGaps && w.Monitor != 0 && m.Layout.Windows.Take(2).Count() == 1;
-        if (_config.BorderSize <= 0 || !w.Shown || alone || IsZoomed(w.Hwnd) || IsFullscreen(w))
+        if (_config.BorderSize <= 0 || !w.Shown || alone || w.Fullscreen || IsZoomed(w.Hwnd) || IsFullscreen(w))
         {
             w.Border.Hide();
             return;
         }
         // Windows 11 rounds the corners of top-level windows by 8px; Windows 10 does not round them.
         int radius = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? Scaled(8, m) : 0;
-        w.Border.Show(w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, m), radius,
+        w.Border.Show(above != 0 ? above : w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, m), radius,
             w.Hwnd == _active ? _config.ActiveBorder : _config.InactiveBorder);
     }
 
@@ -483,7 +638,7 @@ internal sealed unsafe class WindowManager
         {
             var info = new MONITORINFO { Size = (uint)sizeof(MONITORINFO) };
             if (!GetMonitorInfo(id, ref info)) continue;
-            if (!_monitors.TryGetValue(id, out var m)) m = _monitors[id] = new Monitor();
+            if (!_monitors.TryGetValue(id, out var m)) m = _monitors[id] = new Monitor { Layout = _config.CreateLayout(_config.Layout), LayoutType = _config.Layout };
             m.Bounds = Window.ToRect(info.Monitor);
             m.WorkArea = Window.ToRect(info.Work);
             m.Scale = GetDpiForMonitor(id, 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;

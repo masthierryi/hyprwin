@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Shares the Win32 declarations, but talks to hyprwin.exe only from the outside. -->
-    <Compile Include="../../src/HyprWin/Win32/*.cs" Link="Win32/%(Filename)%(Extension)" />
+    <Compile Include="../../src/HyprWin/Win32/Native.cs;../../src/HyprWin/Win32/Window.cs" Link="Win32/%(Filename)%(Extension)" />
     <ProjectReference Include="../../src/HyprWin.Core/HyprWin.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -26,11 +26,15 @@ public class LayoutTests
         Assert.Equal(new Rect(1300, 500, 400, 450), boxes[4]);
     }
 
-    [Fact]
-    public void Any_sequence_of_changes_covers_the_area_exactly_without_overlap()
+    [Theory]
+    [InlineData(LayoutType.Dwindle, SplitDirection.Auto, false)]
+    [InlineData(LayoutType.Dwindle, SplitDirection.Auto, true)]
+    [InlineData(LayoutType.Dwindle, SplitDirection.Down, false)]
+    [InlineData(LayoutType.Master, SplitDirection.Auto, false)]
+    public void Any_sequence_of_changes_covers_the_area_exactly_without_overlap(LayoutType kind, SplitDirection direction, bool preserve)
     {
         var random = new Random(1);
-        var layout = new DwindleLayout();
+        var layout = new Config { SplitDirection = direction, PreserveSplit = preserve, MasterCount = 2 }.CreateLayout(kind);
         List<nint> open = [];
         for (nint step = 1; step <= 500; step++)
         {
@@ -74,6 +78,36 @@ public class LayoutTests
         Assert.Equal(750, boxes[1].Width);
         Assert.Equal(850, boxes[2].Width);
         Assert.Equal(450, boxes[2].Height);
+    }
+
+    [Fact]
+    public void Preserve_split_keeps_the_direction_when_the_box_changes_shape()
+    {
+        foreach (bool preserve in new[] { false, true })
+        {
+            var layout = new DwindleLayout(preserveSplit: preserve);
+            for (nint w = 1; w <= 3; w++) layout.Add(w, w - 1);
+            Boxes(layout); // 2 above 3
+            layout.MoveEdge(1, Direction.Right, -400); // now their box is wide
+            var boxes = Boxes(layout);
+            Assert.Equal(preserve, boxes[2].X == boxes[3].X);
+        }
+    }
+
+    [Fact]
+    public void Master_has_masters_left_and_a_stack_right()
+    {
+        var layout = new MasterLayout(0.5, 1);
+        layout.Add(1, 0);
+        Assert.Equal(Area, Boxes(layout)[1]);
+        layout.Add(2, 1);
+        layout.Add(3, 2);
+        Assert.True(layout.MoveEdge(3, Direction.Left, 100));
+        Assert.False(layout.MoveEdge(3, Direction.Up, 100)); // the stack is always divided evenly
+        var boxes = Boxes(layout);
+        Assert.Equal(new Rect(100, 50, 900, 900), boxes[1]);
+        Assert.Equal(new Rect(1000, 50, 700, 450), boxes[2]);
+        Assert.Equal(new Rect(1000, 500, 700, 450), boxes[3]);
     }
 
     [Fact]

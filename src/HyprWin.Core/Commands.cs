@@ -9,12 +9,15 @@ public static class Commands
         ["togglefloating"] = [""],
         ["movefocus"] = Enum.GetNames<Direction>(),
         ["movewindow"] = Enum.GetNames<Direction>(),
+        ["resize"] = Enum.GetNames<Direction>(),
+        ["fullscreen"] = [""],
+        ["layout"] = [.. Enum.GetNames<LayoutType>(), "toggle"],
         ["exec"] = null,
         ["reload"] = [""],
     };
 
     /// <summary>In the plan but not built yet. A config may already contain them.</summary>
-    private static readonly HashSet<string> Planned = ["fullscreen", "workspace", "movetoworkspace", "togglespecialworkspace"];
+    private static readonly HashSet<string> Planned = ["workspace", "movetoworkspace", "togglespecialworkspace"];
 
     public static bool IsPlanned(string command) => Planned.Contains(command);
 
