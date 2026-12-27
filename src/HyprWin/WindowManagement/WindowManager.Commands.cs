@@ -298,11 +298,24 @@ internal sealed unsafe partial class WindowManager
         if (w.Floating)
         {
             Untile(w);
-            Restore(w);
+            if (w.OnScreen && !w.Hidden && w.Workspace.Output is { } output
+                && w.Original is { ShowCmd: not SW_SHOWMAXIMIZED } original && w.NaturalSize is { Width: > 0, Height: > 0 }
+                && !IsZoomed(w.Hwnd) && !IsFullscreen(w) && AnimationFor("windows", w) is { } animation)
+            {
+                var home = w.NaturalSize;
+                if (OutputAt(home) is { } from && from != output)
+                    home = home.Moved(output.WorkArea.X - from.WorkArea.X, output.WorkArea.Y - from.WorkArea.Y);
+                UpdateMargins(w);
+                StartMotion(w, Window.Frame(w.Hwnd), home.Reachable(output.WorkArea), animation);
+                w.Motion!.ReturningFromTile = original;
+                w.Original = null;
+            }
+            else Restore(w);
         }
         else if (w.Shown)
         {
-            w.NaturalSize = Window.Frame(w.Hwnd);
+            if (w.Motion?.ReturningFromTile is { } original) w.Original = original;
+            else w.NaturalSize = Window.Frame(w.Hwnd);
             Tile(w);
         }
         UpdateBorder(w);

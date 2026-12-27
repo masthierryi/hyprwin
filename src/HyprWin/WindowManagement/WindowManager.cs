@@ -682,9 +682,10 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Brings a floating window along when its workspace moved to another monitor.</summary>
     private void KeepOnOutput(ManagedWindow w)
     {
-        if (OutputAt(w.Place) is not { } from || w.Workspace.Output is not { } to || from == to) return;
+        if (OutputAt(w.Place) is not { } from || w.Workspace.Output is not { } to) return;
         if (w.Fullscreen)
         {
+            if (w.Target == to.Bounds) return;
             w.Target = to.Bounds;
             MoveToTarget(w);
         }
@@ -692,7 +693,7 @@ internal sealed unsafe partial class WindowManager
         {
             var place = w.Place;
             var target = place.Moved(to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y).Reachable(to.WorkArea);
-            Nudge(w, target.X - place.X, target.Y - place.Y, 0, 0);
+            if (target != place) Nudge(w, target.X - place.X, target.Y - place.Y, 0, 0);
         }
     }
 

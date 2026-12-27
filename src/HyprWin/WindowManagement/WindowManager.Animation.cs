@@ -171,7 +171,7 @@ internal sealed unsafe partial class WindowManager
         var outer = Window.OuterRect(w.Hwnd);
         var home = w.Rest ?? w.Motion?.To ?? new Rect(outer.X - w.Margins.X, outer.Y - w.Margins.Y, outer.Width - w.Margins.Width, outer.Height - w.Margins.Height);
         // Its workspace may have moved to another monitor while it was hidden.
-        if (OutputAt(home) is { } from && w.Workspace.Output is { } to && from != to && !w.Sticky)
+        if (OutputAt(home) is { } from && w.Workspace.Output is { } to && !w.Sticky)
             home = home.Moved(to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y).Reachable(to.WorkArea);
         return home;
     }

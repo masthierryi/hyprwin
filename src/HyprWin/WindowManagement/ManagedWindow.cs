@@ -12,6 +12,8 @@ internal sealed class Motion
     public double Start;
     public Rect? Sent; // the outer rectangle last asked for
     public double SentAt;
+    // If a float is immediately tiled again, keep its real saved placement instead of a mid-animation frame.
+    public Native.WINDOWPLACEMENT? ReturningFromTile;
 }
 
 internal sealed class Fade

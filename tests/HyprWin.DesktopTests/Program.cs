@@ -230,6 +230,8 @@ internal static partial class Program
         Check("restore placements and preserve app opacity", () => IsWindowVisible(a) && IsWindowVisible(b) && IsWindowVisible(f)
             && (Window.OuterRect(a), Window.OuterRect(b)) == original && AppAlpha() && (GetWindowLong(a, GWL_EXSTYLE) & WS_EX_LAYERED) == 0);
 
+        SetWindowPos(a, 0, 300, 200, 510, 410, SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE);
+        Check("move window away from saved placement", () => Window.OuterRect(a) != original.Item1);
         // Replay the recovery journal independently of Stop. Only matching identities may be changed.
         ShowWindowAsync(a, SW_HIDE);
         ShowWindowAsync(b, SW_HIDE);
@@ -275,6 +277,18 @@ internal static partial class Program
         Check("moved tab visible on destination", () => !IsWindowVisible(a) && IsWindowVisible(b));
         wm.Execute("movetoworkspace", "1", b);
         Check("rejoin workspace", () => IsWindowVisible(a) && IsWindowVisible(b));
+        wm.ApplyConfig(config with { Animations = true });
+        Check("layers ready for float transition", () => Session.Load(Journal).Windows.Count(e => e.Layered) == 2);
+        var tiledBeforeFloat = Window.OuterRect(a);
+        wm.Execute("togglefloating", "", a);
+        Check("floating animates through an intermediate frame", () => Window.OuterRect(a) != tiledBeforeFloat && Window.OuterRect(a) != original.Item1);
+        wm.Execute("togglefloating", "", a);
+        wm.Execute("togglefloating", "", a);
+        Check("interrupted float returns to original placement", () => Window.OuterRect(a) == original.Item1);
+        wm.ApplyConfig(config);
+        wm.Execute("togglefloating", "", a);
+        Check("retile after animated float", () => Window.Frame(a) != Window.Frame(b) && Window.OuterRect(a) != original.Item1);
+
         // This client really delivers WinEvents. No synthetic Sync or config reload is involved.
         using (var process = PrivateDesktop.OpenClient(desktop))
         {
