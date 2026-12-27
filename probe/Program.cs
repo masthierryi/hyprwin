@@ -17,6 +17,12 @@ unsafe class P {
  static uint Pix(int x,int y){ var dc=GetDC(0); var c=GetPixel(dc,x,y); ReleaseDC(0,dc); return c; }
  static nint Main_(string exe,string args=""){ var before=All(); Process.Start(new ProcessStartInfo(exe,args){UseShellExecute=true}); for(int i=0;i<80;i++){ Thread.Sleep(150); foreach(var h in All()) if(!before.Contains(h)&&Window.IsShown(h)&&WindowClassifier.Classify(Window.Info(h),new Config())==WindowKind.Tile) { Thread.Sleep(1200); return h; } } return 0; }
  static HashSet<nint> All(){ var l=new HashSet<nint>(); EnumWindows((h,_)=>{l.Add(h);return true;},0); return l; }
+ static List<object> keep=[];
+ [DllImport("user32.dll")] static extern nint SendMessageTimeoutW(nint h,uint m,nint w,nint l,uint f,uint t,out nint r);
+ [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(nint h, ref RECT m);
+ [StructLayout(LayoutKind.Sequential)] struct ACC { public int State, Flags, Color, Anim; }
+ [StructLayout(LayoutKind.Sequential)] struct WCA { public int A; public nint D; public int S; }
+ [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(nint h, ref WCA d);
  static WndProc proc=(h,m,w,l)=>DefWindowProc(h,m,w,l);
  static void Rate(string name, nint h, bool resize){
   var sw=Stopwatch.StartNew(); int sent=0, seen=0, flushes=0; double worst=0,last=0; Rect want=default, prev=Window.OuterRect(h);
@@ -30,30 +36,23 @@ unsafe class P {
  [STAThread] static void Main(string[] a){
   Console.WriteLine($"OS {Environment.OSVersion.Version}, cpus {Environment.ProcessorCount}");
   foreach(var h0 in All()) if(Window.IsShown(h0)&&WindowClassifier.Classify(Window.Info(h0),new Config())!=WindowKind.Ignore) ShowWindowAsync(h0,SW_SHOWMINNOACTIVE);
-  nint note=Main_("notepad.exe"), exp=Main_("explorer.exe","C:\\Windows"), edge=(nint)0;
+  nint exp=Main_("explorer.exe","C:\\Windows"); SetWindowPos(exp,0,100,60,800,600,SWP_NOACTIVATE);
+  Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1);
+  fixed(char* im="ImmersiveColorSet") SendMessageTimeoutW(0xffff,0x1A,0,(nint)im,2,2000,out _);
   RegisterClass("Probe",proc);
-  // P5 layered toggle
-  var sw=Stopwatch.StartNew(); int ex=GetWindowLong(note,GWL_EXSTYLE); SetWindowLong(note,GWL_EXSTYLE,ex|(int)WS_EX_LAYERED); double t1=sw.Elapsed.TotalMilliseconds; SetLayeredWindowAttributes(note,0,255,2); Console.WriteLine($"P5 make layered {t1:0.00} ms, alpha {sw.Elapsed.TotalMilliseconds-t1:0.00} ms");
-  // P2 thumbnail
-  SetWindowPos(note,0,20,20,400,300,SWP_NOACTIVATE); Thread.Sleep(300);
-  nint host=CreateWindowEx(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,"Probe","",WS_POPUP,500,20,450,350,0,0,GetModuleHandle(0),0); ShowWindow(host,SW_SHOWNOACTIVATE);
-  Console.WriteLine($"P2 register 0x{DwmRegisterThumbnail(host,note,out var th):X}");
-  void Thumb(string s){ var p=new TP{Flags=0x1|0x4|0x8,Dst=new RECT{Right=400,Bottom=300},Opacity=255,Visible=1}; int hr=DwmUpdateThumbnailProperties(th,ref p); Pump(500); Console.WriteLine($"P2 {s}: hr {hr:X} real {Pix(220,170):X6} thumbnail {Pix(700,170):X6}"); }
-  Thumb("normal"); SetLayeredWindowAttributes(note,0,0,2); Thumb("source alpha 0"); SetLayeredWindowAttributes(note,0,1,2); Thumb("source alpha 1"); SetLayeredWindowAttributes(note,0,255,2);
-  SetWindowPos(note,0,-5000,20,400,300,SWP_NOACTIVATE); Thumb("source off-screen"); SetWindowPos(note,0,20,20,400,300,SWP_NOACTIVATE); ShowWindow(note,SW_HIDE); Thumb("source hidden"); ShowWindow(note,SW_SHOWNOACTIVATE);
-  DwmUnregisterThumbnail(th); DestroyWindow(host);
   // P3 / P4 composition
   Marshal.ThrowExceptionForHR(CreateDispatcherQueueController(new DQ{Size=12,Thread=2,Apt=2},out _));
   var c=new Compositor(); nint unk=((IWinRTObject)c).NativeObject.ThisPtr; var iid=new Guid("29E691FA-4567-4DCA-B319-D0F207EB6807"); Marshal.ThrowExceptionForHR(Marshal.QueryInterface(unk,in iid,out nint interop));
   DesktopWindowTarget Target(nint h){ nint raw; Marshal.ThrowExceptionForHR(((delegate* unmanaged<nint,nint,int,nint*,int>)(*(void***)interop)[3])(interop,h,0,&raw)); return DesktopWindowTarget.FromAbi(raw); }
-  nint Make(int x,int y,int w,int h){ return CreateWindowEx(0x00200000|WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,"Probe","",WS_POPUP,x,y,w,h,0,0,GetModuleHandle(0),0); }
-  SetWindowPos(note,0,300,300,400,300,SWP_NOACTIVATE); ShowWindowAsync(exp,SW_SHOWNOACTIVATE); Thread.Sleep(500); SetWindowPos(exp,0,100,100,700,560,SWP_NOACTIVATE); SendKeys(0,((ushort)0xE8,true)); Console.WriteLine($"focus {SetForegroundWindow(note)}"); Thread.Sleep(500);
-  nint b=Make(280,280,440,340); int one=1; Console.WriteLine($"P4 USE_HOSTBACKDROPBRUSH 0x{DwmSetWindowAttribute(b,17,ref one,4):X}");
-  var root=c.CreateContainerVisual(); var tg=Target(b); tg.Root=root;
-  var back=c.CreateSpriteVisual(); back.Size=new Vector2(400,300); back.Offset=new Vector3(20,20,0); back.Brush=c.CreateHostBackdropBrush(); root.Children.InsertAtTop(back);
-  var shape=c.CreateShapeVisual(); shape.Size=new Vector2(440,340); var g=c.CreateRoundedRectangleGeometry(); g.Offset=new Vector2(10,10); g.Size=new Vector2(420,320); g.CornerRadius=new Vector2(18,18);
-  var sp=c.CreateSpriteShape(g); sp.StrokeThickness=6; var br=c.CreateLinearGradientBrush(); br.ColorStops.Add(c.CreateColorGradientStop(0,Windows.UI.Color.FromArgb(255,0x89,0xb4,0xfa))); br.ColorStops.Add(c.CreateColorGradientStop(1,Windows.UI.Color.FromArgb(255,0xf3,0x8b,0xa8))); br.EndPoint=new Vector2(1,1); sp.StrokeBrush=br; shape.Shapes.Add(sp); root.Children.InsertAtTop(shape);
-  ShowWindow(b,SW_SHOWNOACTIVATE); SetWindowPos(b,note,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE); SetLayeredWindowAttributes(note,0,190,2); Pump(1500);
-  Console.WriteLine($"P3 border pixels: left {Pix(290,450):X6} right {Pix(709,450):X6}"); if(a.Length>0) Pump(60000);
+  nint Make(uint ex,int x,int y,int w,int h){ return CreateWindowEx(ex|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,"Probe","",WS_POPUP,x,y,w,h,0,0,GetModuleHandle(0),0); }
+
+  void Host(nint h){ int one=1; Console.WriteLine($"host attr {DwmSetWindowAttribute(h,17,ref one,4):X}"); var tg=Target(h); keep.Add(tg); var v=c.CreateSpriteVisual(); v.Size=new Vector2(170,200); v.Brush=c.CreateHostBackdropBrush(); tg.Root=v; }
+  nint h1=Make(0x00200000,120,300,170,200); Host(h1);
+  nint h2=Make(0,300,300,170,200); { var mg=new RECT{Left=-1,Top=-1,Right=-1,Bottom=-1}; DwmExtendFrameIntoClientArea(h2,ref mg); int v=3; Console.WriteLine($"sysbackdrop {DwmSetWindowAttribute(h2,38,ref v,4):X}"); DefWindowProc(h2,0x86,1,0); }
+  void Accent(nint h,int st){ var a=new ACC{State=st,Flags=2,Color=unchecked((int)0x40202020)}; var d=new WCA{A=19,D=(nint)(&a),S=sizeof(ACC)}; Console.WriteLine($"accent {st} {SetWindowCompositionAttribute(h,ref d)}"); }
+  nint h3=Make(0,480,300,170,200); Accent(h3,3);
+  nint h4=Make(0,660,300,170,200); Accent(h4,4);
+  foreach(var h in new[]{h1,h2,h3,h4}){ ShowWindow(h,SW_SHOWNOACTIVATE); SetWindowPos(h,-1,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE); }
+  Pump(60000);
  }
 }
