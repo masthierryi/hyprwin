@@ -46,13 +46,14 @@ src/HyprWin.Core/          no Windows dependency, unit tested on any OS
 src/HyprWin/               the Windows program
   Program.cs               lifecycle, hidden message window, emergency hotkeys
   WindowManagement/        WindowManager: events and commands in, window positions out, animation. Session: crash recovery
-  Input/                   keyboard hook
+  Input/                   keyboard and mouse hooks
   Rendering/               border windows, frame clock, error banner
   Win32/                   P/Invoke declarations, window queries, opacity, taskbar
   Ipc/                     named pipe server, and the client behind "hyprwin msg"
   UI/                      bar, launcher (WPF), tray icon
   Logging/
 tests/HyprWin.Tests/       unit tests
+tests/HyprWin.DesktopTests/ real windows on a private Win32 desktop, isolated session file
 tests/HyprWin.Smoke/       end-to-end test: opens windows, presses keys, checks positions
 ```
 
@@ -103,8 +104,18 @@ start does the same. The file also keeps windows on their workspace over a pause
 app has reacted, and in between a window that we just asked to appear looks like one that the user closed to the
 tray. 250 ms after the last change, `Settle` compares everything once more.
 
-**Focus follows mouse polls** the cursor 20 times a second. A mouse hook would sit in the path of every mouse
-movement in the system.
+**Input and motion.** The interaction model follows Hyprland’s [mouse binds](https://wiki.hypr.land/configuring/core/binds/devices/mouse/),
+[nearest-corner resizing](https://wiki.hypr.land/configuring/layouts/dwindle-layout/) and
+[per-animation curves](https://wiki.hypr.land/configuring/core/animations/).
+The [mouse hook](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc) shares the
+keyboard thread. It passes ordinary movement straight through. A concurrent set of eligible windows
+limits gestures to managed targets, with a separate desktop wheel path. The manager samples hover every
+25 ms, samples an active drag at frame cadence and applies the release coordinates even between frames.
+A reload replaces the binding map and invalidates queued callbacks from the old Lua state.
+
+**Recovery.** Layer changes start opaque. Only windows that accepted HyprWin’s style enter the recovery
+record as layered. A failed write prevents fading. If a workspace switch would hide windows without a
+record, the manager requests shutdown and restores placements. Tests force this failure on a private desktop.
 
 **A bad config never replaces a good one.** init.lua runs in a fresh Lua state, and only a complete success is
 applied. Errors carry the user's file and line. A Lua debug hook stops code that runs longer than two seconds.

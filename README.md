@@ -3,8 +3,9 @@
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
 Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, animations, gradient borders, opacity, a
-status bar, an app launcher, control from scripts, and a Lua config that reloads when saved. All planned milestones
-are built; what is untested or missing is in the [roadmap](docs/ROADMAP.md).
+status bar, an app launcher, control from scripts, and a Lua config that reloads when saved.
+See [Windows integration](docs/CONFIG.md#windows-integration) for a setup that preserves native shortcuts
+and the [roadmap](docs/ROADMAP.md) for known limits.
 
 ## Install
 
@@ -35,7 +36,10 @@ the windows of hidden workspaces when the first one is gone. If both were ended,
 
 | Keys | |
 |---|---|
-| `Win+H/J/K/L` or `Win+arrows` | Move focus |
+| `Win+left drag` | Grab anywhere inside a window. Drop on another tile to swap, or move a floating window freely |
+| `Win+right drag` | Resize from the nearest corner or adjust neighboring splits |
+| `Win+wheel` | Previous or next workspace, including from the desktop |
+| `Win+H/J/K` or `Win+arrows` | Move focus. Use `Win+Right` for right |
 | `Win+Shift+H/J/K/L` or arrows | Swap the window with its neighbour, or move it to the next monitor. Moves a floating window |
 | `Win+Alt+H/J/K/L` or arrows | Resize |
 | `Win+1` ... `Win+9`, `Win+0` | Go to workspace 1 to 10 |
@@ -44,6 +48,7 @@ the windows of hidden workspaces when the first one is gone. If both were ended,
 | `Win+V` | Toggle floating |
 | `Win+F` | Toggle fullscreen |
 | `Win+T` | Switch between the dwindle and master layouts |
+| `Win+Shift+T` | Rotate the nearest Dwindle split |
 | `Win+Q` | Close the window |
 | `Win+Enter` | Open Windows Terminal |
 | `Win+R` | App launcher, instead of the Run dialog |
@@ -70,7 +75,14 @@ With the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 dotnet run --project src/HyprWin -- --list     # shows how each window would be treated, changes nothing
 dotnet run --project src/HyprWin -- --debug    # starts it, with a live log
 dotnet test tests/HyprWin.Tests      # layout and classification logic, runs on any OS
-dotnet run --project tests/HyprWin.Smoke -- <path to hyprwin.exe>   # real windows and key presses, Windows only
+dotnet run --project tests/HyprWin.DesktopTests -c Release   # real windows, private Windows desktop
+```
+
+The full interactive suite sends global input. Use a disposable, unlocked desktop with one monitor at 100%
+scaling and no running HyprWin instance. CI runs it with animations enabled and disabled.
+
+```powershell
+dotnet run --project tests/HyprWin.Smoke -c Release -- <path-to-hyprwin.exe> animations --interactive
 ```
 
 The setup program is built with [NSIS](https://nsis.sourceforge.io), on Windows or Linux:

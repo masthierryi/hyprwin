@@ -2,6 +2,12 @@
 
 Every milestone ends with a usable program and a green end-to-end test.
 
+## 0.8
+
+Modifier drags, wheel navigation, vertical resizing in master stacks, manual Dwindle splits,
+customizable opening motion and an option to keep native keyboard shortcuts.
+Private desktop tests exercise real windows on Windows 10, including recovery failures and interrupted motion.
+
 ## Done
 
 **1. Foundation:** lifecycle, window enumeration and events, positioning, logging, crash and exit restore.
@@ -34,13 +40,13 @@ CI has one monitor at 100% scaling and runs as administrator. Please try, with `
   covered by unit tests, but moving the actual windows is not
 - windows running as administrator while HyprWin does not
 - UWP apps (Settings, Calculator), games, fullscreen video
-- Windows 10
+- Windows 10 global shortcuts, Explorer integration and installer on an interactive desktop
 - `blur = true`, which needs a GPU
 
 ### Known limits
 
 - The title bar stays visible in fullscreen (`Win+F`). An app's own fullscreen (usually `F11`) hides it.
-- `resize` in the master layout only moves the line between master and stack.
+- Vertical split positions in master reset when a window joins or leaves the layout.
 - Tool palettes that belong to a window stay on screen when its workspace is hidden.
 - Windows of programs running as administrator stay visible on every workspace.
 - The bar does not show the icons of the Windows tray, because there is no documented way to get them. They stay on

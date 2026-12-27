@@ -18,6 +18,10 @@ config = {
 | Setting | Default | |
 |---|---|---|
 | `modkey` | `"SUPER"` | Key used by the built-in shortcuts below: `SUPER`, `ALT`, `CTRL`, `SHIFT` |
+| `default_binds` | `true` | Set to `false` for only explicit keyboard binds and emergency shortcuts |
+| `mouse_binds` | `true` | Modifier + left/right drag anywhere in a managed window |
+| `mouse_wheel_workspaces` | `true` | Modifier + wheel changes workspace over a managed window or the desktop |
+| `drag_threshold` | `4` | Movement in pixels before a modifier drag starts |
 | `gaps_in`, `gaps_out` | `5`, `10` | Space around each window, and at the screen edge |
 | `smart_gaps` | `false` | No gaps or border when a monitor has only one tiled window |
 | `border_size` | `2` | `0` turns borders off |
@@ -35,11 +39,41 @@ config = {
 | `master_count` | `1` | Master: number of master windows |
 | `focus_follows_mouse` | `true` | |
 | `cursor_warping` | `false` | Move the mouse along when the keyboard moves the focus |
-
 | `wallpaper` | not set | An image file for all monitors. Windows remembers it, also after HyprWin quits |
 | `tray_icon` | `true` | The icon next to the clock, with a menu to pause, reload and quit |
 
 Sizes are in pixels at 100% scaling and grow with the scaling of each monitor.
+
+## Windows integration
+
+Use the configured modifier alone with the mouse. Left drag moves a floating window or swaps tiles on drop.
+Right drag picks a corner at press time. On a tile it moves the adjacent dividers. When there is no divider
+on that side, it tries the opposite side. Scroll up for the previous workspace and down for the next.
+Release the button to finish, even if you released the modifier first. Normal title-bar and edge drags still work.
+
+To keep Windows keyboard shortcuts alongside mouse controls, start with this configuration.
+The emergency shortcuts remain available. Add individual binds for actions you need.
+
+```lua
+config = {
+    default_binds = false,
+    mouse_binds = true,
+    mouse_wheel_workspaces = true,
+    smart_gaps = true,
+}
+bind("SUPER SHIFT", "T", "togglesplit")
+```
+
+To keep most built-ins and free specific Windows shortcuts instead, use `unbind("SUPER", "V")` for clipboard
+history or `unbind("SUPER", "R")` for Run. Mouse controls can be disabled independently. Maximized,
+fullscreen, disabled and ignored windows are excluded from modifier drags. Fixed-size windows keep their size.
+
+HyprWin leaves Explorer, Snap, the taskbar, system tray and native virtual desktops installed and configured
+as they are. Use one tiler at a time. If title-bar drags trigger unwanted snap previews, adjust
+[Snap in System → Multitasking](https://support.microsoft.com/en-gb/windows/experience/snap-your-windows).
+For more vertical space with the optional bar, Windows also supports
+[taskbar auto-hide](https://support.microsoft.com/en-au/windows/experience/personalization/customize-the-taskbar-in-windows).
+These are optional user preferences.
 
 ## Shortcuts
 
@@ -66,10 +100,11 @@ Windows does not let programs replace `SUPER+L` (lock) or `CTRL+ALT+DELETE`. `CT
 | `close` | | `SUPER+Q` |
 | `togglefloating` | | `SUPER+V` |
 | `fullscreen` | | `SUPER+F` |
-| `movefocus` | `left`, `right`, `up`, `down` | `SUPER` + `H/L/K/J` or arrows |
+| `movefocus` | `left`, `right`, `up`, `down` | `SUPER` + arrows or `H/K/J` (left/up/down) |
 | `movewindow` | same | `SUPER+SHIFT` + `H/L/K/J` or arrows |
 | `resize` | same | `SUPER+ALT` + `H/L/K/J` or arrows (hold to repeat) |
 | `layout` | `dwindle`, `master`, `toggle` | `SUPER+T` |
+| `togglesplit` | | `SUPER+SHIFT+T` rotates the focused tile’s Dwindle split and pins its orientation until removed or rebuilt |
 | `workspace` | `1` to `99`, `next`, `prev`, `special` | `SUPER` + `1` ... `9`, `0` |
 | `movetoworkspace` | same | `SUPER+SHIFT` + `1` ... `9`, `0`. Goes there with the window |
 | `movetoworkspacesilent` | same | Moves the window and stays |
@@ -183,12 +218,14 @@ enter. It knows everything in the start menu. Without a match, enter runs what y
 ```lua
 curve("overshoot", { 0.05, 0.9, 0.1, 1.05 })
 animation("windows", { duration = 300, curve = "overshoot" })
+animation("open", { duration = 180, scale = 0.92 })
 animation("workspaces", { style = "fade" })
 animation("borderangle", { enabled = true, duration = 5000 })
 ```
 
 | Animation | Default | |
 |---|---|---|
+| `open` | 160 ms, `easeOutQuint` | New tiles grow from the center. `scale` sets the starting fraction from 0.5 to 1, default 0.94 |
 | `windows` | 250 ms, `easeOutQuint` | Moving and resizing |
 | `fade` | 150 ms, `almostLinear` | A window opens, or its opacity changes with the focus |
 | `workspaces` | 200 ms, `easeOutQuint` | `style` is `"slide"` (a short way, while fading) or `"fade"` |
@@ -197,6 +234,9 @@ animation("borderangle", { enabled = true, duration = 5000 })
 
 Each has `enabled`, `duration` in milliseconds and `curve`. The curves are `linear`, `almostLinear`, `easeOutQuint`,
 `easeInOutCubic`, `quick`, and your own: `curve(name, { x1, y1, x2, y2 })` takes the same numbers as `cubic-bezier` in CSS.
+
+Drag updates track the pointer directly. Window animation resumes on drop. When `animations` is unset,
+changes to the Windows animation setting take effect while HyprWin runs.
 
 If a program flickers, turns black or resizes slowly, give it `windowrule("noanimation", ...)`. Without opacity
 settings, HyprWin then leaves its appearance alone.
