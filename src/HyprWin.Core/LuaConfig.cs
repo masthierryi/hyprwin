@@ -38,6 +38,7 @@ public sealed class LuaConfig : IDisposable
         ["inactive_border"] = (c, v) => c with { InactiveBorder = Colors(v) },
         ["active_opacity"] = (c, v) => c with { ActiveOpacity = Number(v, 0.1, 1) },
         ["inactive_opacity"] = (c, v) => c with { InactiveOpacity = Number(v, 0.1, 1) },
+        ["tray_icon"] = (c, v) => c with { TrayIcon = Bool(v) },
         ["wallpaper"] = (c, v) => c with { Wallpaper = FilePath(v) },
         ["blur"] = (c, v) => c with { Blur = Bool(v) },
         ["rounding"] = (c, v) => c with { Rounding = Size(v) },
@@ -117,16 +118,19 @@ public sealed class LuaConfig : IDisposable
 
     public void Dispose() => _lua.Dispose();
 
-    private void Call(LuaFunction function, params object[] args)
+    /// <returns>The first result, if any.</returns>
+    private object? Call(LuaFunction function, params object[] args)
     {
+        object? result = null;
         try
         {
-            Run(() => function.Call(args));
+            Run(() => result = function.Call(args)?.FirstOrDefault());
         }
         catch (LuaException e)
         {
             _onError(e.Message);
         }
+        return result;
     }
 
     private void Run(Action action)
@@ -255,6 +259,7 @@ public sealed class LuaConfig : IDisposable
                 {
                     case "gaps_in": rule = rule with { GapsIn = Size(value) }; break;
                     case "gaps_out": rule = rule with { GapsOut = Size(value) }; break;
+                    case "bar": rule = rule with { Bar = Bool(value) }; break;
                     case "scale": rule = rule with { Scale = Number(value, 0.25, 4) }; break;
                     case "wallpaper": rule = rule with { Wallpaper = FilePath(value) }; break;
                     default: Skip($"{where}a monitor has no setting \"{Text(key)}\""); break;
@@ -377,6 +382,8 @@ public sealed class LuaConfig : IDisposable
                 throw new ConfigException("config must be a table: config = { ... }");
         }
 
+        config = config with { Bar = ReadBar() };
+
         var binds = new Dictionary<(Modifiers, int), Keybind>();
         foreach (var bind in Config.DefaultKeybinds(mod, config.Workspaces)) // some coincide if modkey is unusual; the first one wins
             if (!IsReserved((bind.Mods, bind.Key))) binds.TryAdd((bind.Mods, bind.Key), bind);
@@ -386,6 +393,72 @@ public sealed class LuaConfig : IDisposable
             else binds[(mods, key)] = bind;
         }
         return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules, AnimationRules = _animations, MonitorRules = _monitorRules };
+    }
+
+    private BarConfig? ReadBar()
+    {
+        if (_lua["bar"] is not { } value || value is false) return null;
+        if (value is not LuaTable table) throw new ConfigException("bar must be a table: bar = { ... }");
+        var bar = new BarConfig();
+        foreach (object key in table.Keys)
+        {
+            object setting = table[key];
+            try
+            {
+                switch (key)
+                {
+                    case "position": bar = bar with { Bottom = setting switch { "top" => false, "bottom" => true, _ => throw new FormatException("\"top\" or \"bottom\"") } }; break;
+                    case "height": bar = bar with { Height = (int)Number(setting, 16, 200) }; break;
+                    case "background": bar = bar with { Background = Color(setting) }; break;
+                    case "foreground": bar = bar with { Foreground = Color(setting) }; break;
+                    case "accent": bar = bar with { Accent = Color(setting) }; break;
+                    case "opacity": bar = bar with { Opacity = Number(setting, 0, 1) }; break;
+                    case "font": bar = bar with { Font = Text(setting) }; break;
+                    case "font_size": bar = bar with { FontSize = (int)Number(setting, 6, 100) }; break;
+                    case "left": bar = bar with { Left = ReadWidgets(setting) }; break;
+                    case "center": bar = bar with { Center = ReadWidgets(setting) }; break;
+                    case "right": bar = bar with { Right = ReadWidgets(setting) }; break;
+                    default: Skip($"there is no setting bar.{Text(key)}"); break;
+                }
+            }
+            catch (FormatException e)
+            {
+                throw new ConfigException($"bar.{Text(key)} must be {e.Message}{(setting is LuaTable ? "" : $", not \"{Text(setting)}\"")}");
+            }
+        }
+        return bar;
+    }
+
+    /// <summary>{ "clock", { "cpu", format = "{}%" }, { text = function() ... end, interval = 5, on_click = function() ... end } }</summary>
+    private List<Widget> ReadWidgets(object value)
+    {
+        if (value is not LuaTable list) throw new FormatException("a list of widgets");
+        List<Widget> widgets = [];
+        for (int i = 1; list[i] is { } item; i++)
+        {
+            var table = item as LuaTable;
+            string kind = Text(table is null ? item : table[1]);
+            var text = table?["text"] as LuaFunction;
+            if (text is null && !BarConfig.Kinds.ContainsKey(kind))
+                throw new FormatException($"a list of {string.Join(", ", BarConfig.Kinds.Keys)}, or tables with a text function; \"{kind}\" is neither");
+            var widget = text is null ? new Widget(kind, BarConfig.Kinds[kind]) : new Widget("custom", Text: () => Text(Call(text)));
+            if (table?["format"] is { } format) widget = widget with { Format = Text(format) };
+            if (table?["interval"] is { } interval) widget = widget with { Interval = (int)Number(interval, 1, 86400) };
+            if (table?["on_click"] is LuaFunction click) widget = widget with { Click = () => Call(click) };
+            if (kind == "clock")
+            {
+                try
+                {
+                    _ = DateTime.Now.ToString(widget.Format);
+                }
+                catch (FormatException)
+                {
+                    throw new FormatException($"a list of widgets with valid settings; \"{widget.Format}\" is not a date format");
+                }
+            }
+            widgets.Add(widget);
+        }
+        return widgets;
     }
 
     /// <summary>Settings and commands we do not know are skipped, so that a config also works with older and newer versions.</summary>

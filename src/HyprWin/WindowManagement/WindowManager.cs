@@ -89,6 +89,7 @@ internal sealed unsafe partial class WindowManager
         _starting = false;
         _events.Clear(); // nothing was opened, it was already there
         Log.Info($"Managing {_windows.Count} windows on {_outputs.Count} monitors");
+        Changed?.Invoke();
     }
 
     /// <summary>Stops managing and puts every window back where it was. Safe to call at any time.</summary>
@@ -115,6 +116,7 @@ internal sealed unsafe partial class WindowManager
         _dirty.Clear();
         _dragged = 0;
         Log.Info("Stopped, windows restored");
+        Changed?.Invoke();
     }
 
     /// <summary>Switches to a new configuration without disturbing what did not change.</summary>
@@ -151,6 +153,7 @@ internal sealed unsafe partial class WindowManager
         ShowAndHide();
         UpdateWallpapers();
         _events.Clear();
+        Changed?.Invoke();
     }
 
     public void RestoreWindows()
@@ -457,6 +460,8 @@ internal sealed unsafe partial class WindowManager
         if (!Running) return;
         UpdateOutputs();
         ShowAndHide();
+        UpdateWallpapers();
+        Changed?.Invoke();
     }
 
     // ---- Workspaces ---------------------------------------------------------------------------
@@ -602,6 +607,7 @@ internal sealed unsafe partial class WindowManager
     {
         ArrangeDirty();
         while (_events.TryDequeue(out var e)) Happened?.Invoke(e);
+        Changed?.Invoke();
     }
 
     private void ArrangeDirty()

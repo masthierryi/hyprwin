@@ -3,6 +3,7 @@ using HyprWin.Core;
 using HyprWin.Ipc;
 using HyprWin.Logging;
 using HyprWin.Rendering;
+using HyprWin.UI;
 using HyprWin.Win32;
 using HyprWin.WindowManagement;
 using static HyprWin.Win32.Native;
@@ -23,6 +24,9 @@ internal static class Program
     private static LuaConfig? _lua;
     private static WindowManager? _manager;
     private static nint _window;
+    private static Bar? _bar;
+    private static TrayIcon? _tray;
+    private static uint _taskbarCreated;
 
     [STAThread] // for the taskbar COM object
     private static int Main(string[] args)
@@ -98,9 +102,15 @@ internal static class Program
             else _lua?.Emit(e.Name, ("name", e.Workspace!));
             ipc.Publish(new { Event = e.Name, e.Workspace, e.Window?.Process, e.Window?.Class, e.Window?.Title });
         };
+        _bar = new Bar(_manager, _window, Dispatch);
+        _manager.Changed += _bar.Update;
+        _tray = new TrayIcon(_window);
+        _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         try
         {
             _manager.Start();
+            _bar.Apply(_config.Bar);
+            _tray.Show(_config.TrayIcon, paused: false);
             ipc.Start();
             _lua?.Emit("start");
             RunMessageLoop();
@@ -108,6 +118,8 @@ internal static class Program
         finally
         {
             _manager.Stop();
+            _tray.Show(false, paused: false);
+            UiThread.Stop();
         }
         return 0;
     }
@@ -122,6 +134,9 @@ internal static class Program
                     if (_config.Keybinds.ElementAtOrDefault((int)wParam) is not { } bind) return 0;
                     if (bind.Callback is { } callback) callback();
                     else Dispatch(bind.Command, bind.Arg);
+                    return 0;
+                case WM_TIMER when wParam == Bar.Timer:
+                    _bar?.Tick();
                     return 0;
                 case WM_TIMER:
                     _manager?.OnTimer(wParam);
@@ -139,8 +154,20 @@ internal static class Program
                     LoadConfig();
                     return 0;
                 case WM_HOTKEY when wParam == HotkeyPause:
-                    if (_manager is { Running: true }) _manager.Stop();
-                    else _manager?.Start();
+                    TogglePause();
+                    return 0;
+                case TrayIcon.Message when (uint)lParam is WM_LBUTTONUP or WM_RBUTTONUP:
+                    switch (_tray!.Menu(_manager is { Running: true } ? "Pause" : "Resume", "Edit config", "Reload config", "Quit"))
+                    {
+                        case 1: TogglePause(); break;
+                        case 2: System.Diagnostics.Process.Start("notepad.exe", [_configPath])?.Dispose(); break;
+                        case 3: LoadConfig(); break;
+                        case 4: PostQuitMessage(0); break;
+                    }
+                    return 0;
+                case var _ when msg == _taskbarCreated && msg != 0: // Explorer was restarted
+                    _tray?.Show(_config.TrayIcon, _manager is not { Running: true }, again: true);
+                    _bar?.Reopen();
                     return 0;
                 case WM_HOTKEY when wParam == HotkeyQuit:
                 case WM_CLOSE:
@@ -157,6 +184,14 @@ internal static class Program
             Log.Error($"Message 0x{msg:X} failed", e);
         }
         return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    private static void TogglePause()
+    {
+        if (_manager is null) return;
+        if (_manager.Running) _manager.Stop();
+        else _manager.Start();
+        _tray?.Show(_config.TrayIcon, paused: !_manager.Running);
     }
 
     /// <summary>Closes the console window Windows opened just for us. One shared with a terminal stays, so Ctrl+C works.</summary>
@@ -180,6 +215,8 @@ internal static class Program
             var loaded = new LuaConfig(_configPath, Dispatch, m => Log.Info($"lua: {m}"), ReportConfigProblem);
             _config = loaded.Config;
             _manager?.ApplyConfig(_config);
+            _bar?.Apply(_config.Bar);
+            _tray?.Show(_config.TrayIcon, _manager is not { Running: true });
             _lua?.Dispose();
             _lua = loaded;
             Log.Info($"Loaded {_configPath}");

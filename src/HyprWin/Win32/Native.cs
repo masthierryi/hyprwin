@@ -7,7 +7,7 @@ internal static unsafe partial class Native
 {
     // Window messages
     public const uint WM_CLOSE = 0x10, WM_ERASEBKGND = 0x14, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E,
-        WM_QUIT = 0x12, WM_LBUTTONDOWN = 0x201, WM_HOTKEY = 0x312, WM_TIMER = 0x113, WM_APP = 0x8000,
+        WM_QUIT = 0x12, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_RBUTTONUP = 0x205, WM_HOTKEY = 0x312, WM_TIMER = 0x113, WM_APP = 0x8000,
         WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
     public const int SPI_SETWORKAREA = 0x2F;
 
@@ -184,6 +184,50 @@ internal static unsafe partial class Native
     [StructLayout(LayoutKind.Sequential)]
     public struct DispatcherQueueOptions { public int Size, ThreadType, ApartmentType; }
     [LibraryImport("CoreMessaging.dll")] public static partial int CreateDispatcherQueueController(DispatcherQueueOptions options, out nint controller);
+
+    // Shell
+    public const uint ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct APPBARDATA { public uint Size; public nint Hwnd; public uint CallbackMessage, Edge; public RECT Rect; public nint LParam; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NOTIFYICONDATAW
+    {
+        public uint Size;
+        public nint Hwnd;
+        public uint Id, Flags, CallbackMessage;
+        public nint Icon;
+        public fixed char Tip[128];
+        public uint State, StateMask;
+        public fixed char Info[256];
+        public uint Version;
+        public fixed char InfoTitle[64];
+        public uint InfoFlags;
+        public Guid Item;
+        public nint BalloonIcon;
+    }
+
+    [LibraryImport("shell32.dll")] public static partial nuint SHAppBarMessage(uint message, ref APPBARDATA data);
+    [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShellNotifyIcon(uint message, in NOTIFYICONDATAW data);
+    [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)] public static partial uint RegisterWindowMessage(string name);
+    [LibraryImport("user32.dll", EntryPoint = "LoadImageW")] public static partial nint LoadImage(nint module, nint name, uint type, int width, int height, uint flags);
+    [LibraryImport("user32.dll")] public static partial int GetSystemMetrics(int index);
+    [LibraryImport("user32.dll")] public static partial nint CreatePopupMenu();
+    [LibraryImport("user32.dll", EntryPoint = "AppendMenuW", StringMarshalling = StringMarshalling.Utf16)] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool AppendMenu(nint menu, uint flags, nint id, string text);
+    [LibraryImport("user32.dll")] public static partial int TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, nint rect);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool DestroyMenu(nint menu);
+
+    // System load
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MEMORYSTATUSEX { public uint Length, MemoryLoad; public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExtendedVirtual; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SYSTEM_POWER_STATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public uint BatteryLifeTime, BatteryFullLifeTime; }
+
+    [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetSystemTimes(out long idle, out long kernel, out long user);
+    [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX status);
+    [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
 
     // Processes
     [LibraryImport("kernel32.dll")] public static partial uint GetCurrentThreadId();

@@ -7,7 +7,12 @@
     <Version>0.1.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>hyprwin.ico</ApplicationIcon>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" /> <!-- WPF projects lose this one -->
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../HyprWin.Core/HyprWin.Core.csproj" />
   </ItemGroup>

@@ -24,3 +24,19 @@ jobs:
         run: src\HyprWin\bin\Release\net10.0-windows10.0.17763.0\hyprwin.exe --list
       - name: End-to-end test
         run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe ${{ matrix.variant }}
+      - name: TEMPORARY screenshot
+        if: always() && matrix.variant == 'animations'
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          Set-Content $env:TEMP/init.lua "config = { active_border = { '#89b4fa', '#cba6f7', angle = 45 }, inactive_opacity = 0.9 }`nbar = { right = { 'cpu', 'memory', { 'clock', format = 'ddd d MMM  HH:mm' } } }`nwindowrule('workspace', 'charmap.exe', 3)"
+          Start-Process notepad; Start-Process mmc; Start-Process charmap; Start-Sleep 3; Start-Process explorer C:\Windows; Start-Sleep 4
+          Start-Process "src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe" -ArgumentList "--config $env:TEMP\init.lua"; Start-Sleep 7
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $m = [IO.MemoryStream]::new(); $bmp.Save($m, [Drawing.Imaging.ImageFormat]::Png)
+          "SHOT:" + [Convert]::ToBase64String($m.ToArray())
+          Get-Content "$env:LOCALAPPDATA/HyprWin/hyprwin.log"
+          taskkill /f /im hyprwin.exe

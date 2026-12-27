@@ -7,10 +7,40 @@ namespace HyprWin.WindowManagement;
 /// <summary>Something that happened, for scripts, the config and the bar.</summary>
 internal sealed record ManagerEvent(string Name, WindowInfo? Window = null, string? Workspace = null);
 
+internal sealed record WorkspaceItem(string Name, bool Active);
+
+/// <summary>What the bar on one monitor shows.</summary>
+internal sealed record OutputState(string Device, (Rect Bounds, double Scale, double ExtraScale) Place, bool Fullscreen, string Title, string Layout, IReadOnlyList<WorkspaceItem> Workspaces)
+{
+    public bool Equals(OutputState? other) =>
+        other is not null && (Device, Place, Fullscreen, Title, Layout) == (other.Device, other.Place, other.Fullscreen, other.Title, other.Layout)
+        && Workspaces.SequenceEqual(other.Workspaces);
+
+    public override int GetHashCode() => HashCode.Combine(Device, Title);
+}
+
 /// <summary>What other parts of the program can see of the window manager.</summary>
 internal sealed partial class WindowManager
 {
     private readonly Dictionary<string, string> _wallpapers = []; // applied, by monitor device; "" is all of them
+
+    /// <summary>Raised after everything that may have changed <see cref="OutputStates"/>.</summary>
+    public event Action? Changed;
+
+    /// <summary>The monitors that have a bar. None while paused.</summary>
+    public List<OutputState> OutputStates()
+    {
+        if (!Running) return [];
+        return _spaces.Ordered.Where(o => _spaces.RuleFor(o).Bar).Select(o =>
+        {
+            var window = _windows.GetValueOrDefault(o.Active.LastFocused);
+            if (window is not { OnScreen: true }) window = null;
+            return new OutputState(o.Device, (o.Bounds, o.Scale, _spaces.RuleFor(o).Scale),
+                window is not null && (window.Fullscreen || IsFullscreen(window)), window?.Title ?? "", o.Active.LayoutType.ToString().ToLowerInvariant(),
+                _spaces.All.Where(w => w.Output == o && !w.IsSpecial && (w.Visible || w.Windows.Count > 0))
+                    .OrderBy(w => int.Parse(w.Name)).Select(w => new WorkspaceItem(w.Name, w.Visible)).ToList());
+        }).ToList();
+    }
 
     /// <summary>Answers "windows", "activewindow", "workspaces" and "monitors". Null for anything else.</summary>
     public object? Query(string what) => what switch

@@ -31,7 +31,7 @@ public sealed record WorkspaceRule(LayoutType? Layout = null, int? GapsIn = null
 
 /// <summary>What one monitor does differently. Settings of a workspace come before those of its monitor.</summary>
 /// <param name="Scale">Multiplies gaps, borders and the bar, on top of the DPI scale.</param>
-public sealed record MonitorRule(int? GapsIn = null, int? GapsOut = null, double Scale = 1, string? Wallpaper = null);
+public sealed record MonitorRule(int? GapsIn = null, int? GapsOut = null, double Scale = 1, string? Wallpaper = null, bool Bar = true);
 
 /// <summary>All settings, with their defaults. <see cref="LuaConfig"/> fills this in from init.lua.</summary>
 public sealed record Config
@@ -97,6 +97,11 @@ public sealed record Config
 
     /// <summary>By number, counted from the left, or by Windows' name for it, such as DISPLAY1.</summary>
     public IReadOnlyDictionary<string, MonitorRule> MonitorRules { get; init; } = new Dictionary<string, MonitorRule>();
+
+    /// <summary>Null for no bar.</summary>
+    public BarConfig? Bar { get; init; }
+
+    public bool TrayIcon { get; init; } = true;
 
     /// <summary>An image file for all monitors. Null leaves the wallpaper alone.</summary>
     public string? Wallpaper { get; init; }

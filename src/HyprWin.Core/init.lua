@@ -29,6 +29,13 @@ config = {
 -- animation("windows", { duration = 250, curve = "easeOutQuint" })
 -- animation("borderangle", { enabled = true }) -- turns the border gradient
 
+-- A status bar. Remove the dashes to turn it on.
+-- bar = {
+--     left = { "workspaces" },
+--     center = { "title" },
+--     right = { "cpu", "memory", "battery", { "clock", format = "ddd d MMM  HH:mm" } },
+-- }
+
 -- The built-in shortcuts are listed in CONFIG.md. bind() adds to them or replaces them, unbind() removes one.
 -- bind("SUPER", "B", "exec", "https://duckduckgo.com")
 -- bind("SUPER", "N", function() exec("notepad.exe") end)

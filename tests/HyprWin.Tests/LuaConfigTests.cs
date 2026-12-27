@@ -99,6 +99,8 @@ public sealed class LuaConfigTests : IDisposable
     [InlineData("animation('windows', { curve = 'nope' })", "init.lua:1: curve must be the name of a curve: linear,")]
     [InlineData("animation('workspaces', { style = 'spin' })", "init.lua:1: style must be \"slide\" or \"fade\", not \"spin\"")]
     [InlineData("config = { active_border = {} }", "config.active_border must be one to ten colours")]
+    [InlineData("bar = { right = { 'clok' } }", "bar.right must be a list of workspaces, title, layout, clock, cpu, memory, battery, or tables")]
+    [InlineData("bar = { height = 5 }", "bar.height must be a number from 16 to 200, not \"5\"")]
     [InlineData("windowrule('float')", "init.lua:1: windowrule() needs")]
     [InlineData("exec('notepad.exe')", "init.lua:1: commands can only run inside")]
     [InlineData("config = { gaps_in = 'big' }", "config.gaps_in must be a whole number from 0 to 1000, not \"big\"")]
@@ -157,6 +159,28 @@ public sealed class LuaConfigTests : IDisposable
         Assert.Equal(0.8, config.WindowRules[^2].Opacity);
         Assert.True(config.WindowRules[^1].NoAnimation);
         Assert.Single(loaded.Warnings);
+    }
+
+    [Fact]
+    public void Bar()
+    {
+        Assert.Null(Load("").Config.Bar);
+        Assert.Equal(30, Load("bar = {}").Config.Bar!.Height);
+        var bar = Load("""
+            local count = 0
+            bar = {
+                position = "bottom", accent = "#ff0000", left = {},
+                right = {
+                    "cpu", { "clock", format = "HH:mm:ss" },
+                    { text = function() count = count + 1 return "n" .. count end, interval = 5, on_click = function() exec("a.exe") end },
+                },
+            }
+            """).Config.Bar!;
+        Assert.Equal((true, 0xff0000u, 0, 3), (bar.Bottom, bar.Accent, bar.Left.Count, bar.Right.Count));
+        Assert.Equal(new Widget("clock", "HH:mm:ss"), bar.Right[1]);
+        Assert.Equal(("n1", "n2", 5), (bar.Right[2].Text!(), bar.Right[2].Text!(), bar.Right[2].Interval));
+        bar.Right[2].Click!();
+        Assert.Equal(["exec a.exe"], _ran);
     }
 
     [Fact]

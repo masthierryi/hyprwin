@@ -175,6 +175,7 @@ try
     listener.BeginOutputReadLine();
     bool Event(string text) { lock (events) return events.Exists(line => line.Contains(text)); }
     Check("a script can subscribe to events", () => Event("subscribed"));
+    Focus(y);
     Focus(x);
     Check("and hears about the focus", () => Event("\"event\":\"focus\"") && Event($"\"title\":\"{Window.Title(x)}\""));
     Check("it can ask for the windows", () => Ask("windows") is var json && json.Contains("\"title\":\"Dialog\"") && json.Contains($"\"hwnd\":{x}"));
@@ -184,6 +185,29 @@ try
     Check("it can switch workspaces", () => Hidden(a, b, c, d) && Event("\"workspace\":\"4\"") && Ask("workspaces").Contains("\"name\":\"4\",\"visible\":true"));
     Ask("dispatch workspace 1");
     Check("(and back)", () => Tiled(a, b, c, d));
+
+    // ---- Bar
+    int top = MonitorInfo().Work.Top;
+    Configure("""
+        bar = { height = 34, right = { { text = function() return "hello" end }, "cpu", "clock" } }
+        """);
+    nint bar = 0;
+    Check("the bar opens and windows make room", () =>
+        (bar = FindWindowEx(0, 0, null, "HyprWin bar")) != 0 && IsWindowVisible(bar) && MonitorInfo().Work.Top == top + 34
+        && Window.OuterRect(bar) == new Rect(0, top, monitor.Monitor.Right, 34) && Tiled(a, b, c, d));
+    Focus(x);
+    Press(Win, 'F');
+    Check("fullscreen covers it", () => !IsWindowVisible(bar) && Window.Frame(x) == Window.ToRect(monitor.Monitor));
+    Press(Win, 'F');
+    Check("(and back)", () => IsWindowVisible(bar) && Tiled(a, b, c, d));
+    Press(Win, '3');
+    Check("(workspace 3)", () => Hidden(a, b, c, d));
+    Mouse(20, top + 17, 0); // the first of the two workspaces it shows now
+    Mouse(20, top + 17, 2);
+    Mouse(20, top + 17, 4);
+    Check("clicking a workspace goes there", () => Tiled(a, b, c, d) && GetForegroundWindow() == x);
+    Configure("bind('SUPER', 'V', 'exec', 'nothing.exe')");
+    Check("without its settings the bar closes", () => !IsWindow(bar) && MonitorInfo().Work.Top == top && Tiled(a, b, c, d));
 
     // ---- Workspaces
     Focus(y);
@@ -251,8 +275,11 @@ try
     Check("pausing shows the windows of every workspace", () => Unmoved(rest));
     Press(Ctrl, Alt, Shift, 'P');
     Check("resuming keeps each window on its workspace", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
+    Configure("bar = {}");
+    Check("(with a bar)", () => MonitorInfo().Work.Top == top + 30);
     hyprwin.Kill();
     Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible) && !rest.Any(IsLayered));
+    Check("and the space of the bar is free again", () => MonitorInfo().Work.Top == top);
     hyprwin = Launch();
     Check("and a restart puts them back on their workspaces", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
     Press(Ctrl, Alt, Shift, 'Q');
