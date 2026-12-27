@@ -10,6 +10,11 @@ Every milestone ends with a usable program and a green end-to-end test.
 Brought forward because the program is unusable without them: a built-in keymap, one layout per monitor,
 and mouse swap and resize.
 
+**3. Lua:** `init.lua`, settings, shortcuts, window rules, events, functions, reload on save, error banner.
+
+**4. Input:** fullscreen, resizing and moving with the keyboard, master layout, layout switching, focus follows
+mouse, split options. Floating windows now stay above tiled ones.
+
 ### Not yet tested on real hardware
 
 CI has one monitor at 100% scaling and runs as administrator. Please try, with `--debug`:
@@ -21,18 +26,13 @@ CI has one monitor at 100% scaling and runs as administrator. Please try, with `
 
 ### Known limits
 
-- A focused tiled window covers floating windows. Hyprland keeps floating windows on top.
+- The title bar stays visible in fullscreen (`Win+F`). An app's own fullscreen (usually `F11`) hides it.
+- `resize` in the master layout only moves the line between master and stack.
 - Pausing forgets which windows were toggled to floating.
 - Switching native virtual desktops makes windows lose their place in the layout.
 - Border corners are not anti-aliased (milestone 6).
 
 ## Next
-
-**3. Lua:** `init.lua`, `config`, `bind()`, `windowrule()`, reload, errors with file and line, and keeping
-the last good config when a reload fails.
-
-**4. Input:** resizing and moving with the keyboard, fullscreen, master layout and layout switching, focus
-follows mouse, `preserve_split` and split direction.
 
 **5. Workspaces:** ten workspaces, special workspace, assignments, per-workspace layout. First the
 crash-safe hiding described in the architecture.

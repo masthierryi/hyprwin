@@ -2,8 +2,8 @@
 
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
-**Status: early MVP (milestones 1 and 2 of 7).** It tiles windows and has a fixed keymap. There is no
-Lua config, workspaces or animations yet; see the [roadmap](docs/ROADMAP.md).
+**Status: milestones 1 to 4 of 7.** Tiling, floating, fullscreen, two layouts, and a Lua config that reloads
+when saved. There are no workspaces or animations yet; see the [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -33,12 +33,21 @@ Ending `hyprwin.exe` in Task Manager is also safe: windows stay where they are, 
 | Keys | |
 |---|---|
 | `Win+H/J/K/L` or `Win+arrows` | Move focus |
-| `Win+Shift+H/J/K/L` or `Win+Shift+arrows` | Swap the window with its neighbour, or move it to the next monitor |
+| `Win+Shift+H/J/K/L` or arrows | Swap the window with its neighbour, or move it to the next monitor. Moves a floating window |
+| `Win+Alt+H/J/K/L` or arrows | Resize |
 | `Win+V` | Toggle floating |
+| `Win+F` | Toggle fullscreen |
+| `Win+T` | Switch between the dwindle and master layouts |
 | `Win+Q` | Close the window |
 | `Win+Enter` | Open Windows Terminal |
+| `Win+Shift+R` | Reload the config |
 
-Drag a tiled window onto another to swap them, or drag an edge to resize the split.
+The focus follows the mouse. Drag a tiled window onto another to swap them, or drag an edge to resize the split.
+
+### Configure
+
+Edit `%USERPROFILE%\.config\hyprwin\init.lua`, which is created on the first start. Everything it can do is in
+[docs/CONFIG.md](docs/CONFIG.md).
 
 **`Win+L` locks the PC.** Windows does not let programs block it, so use `Win+Right`. The other shortcuts
 above replace their Windows versions (such as clipboard history on `Win+V`) while HyprWin runs.

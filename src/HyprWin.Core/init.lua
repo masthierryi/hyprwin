@@ -1,5 +1,5 @@
 -- HyprWin configuration. Saved changes are applied immediately.
--- Every setting and command: https://github.com/wcif/hyprwin/blob/main/docs/CONFIG.md
+-- Every setting and command is described in docs/CONFIG.md of https://github.com/wcif/hyprwin
 
 config = {
     modkey = "SUPER", -- the key used by the built-in shortcuts

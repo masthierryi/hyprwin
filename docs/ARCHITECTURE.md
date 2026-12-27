@@ -35,29 +35,31 @@ Windows 11 24H2) from CI.
 
 ```
 src/HyprWin.Core/          no Windows dependency, unit tested on any OS
-  Layouts/                 ILayout, DwindleLayout
+  Layouts/                 ILayout, DwindleLayout, MasterLayout
   Geometry.cs              gaps, "which window is to the left?"
   WindowClassifier.cs      tile, float or ignore
   Config.cs                every setting and its default
+  LuaConfig.cs             runs init.lua; prelude.lua is its Lua side
+  Commands.cs, Keys.cs     names of commands and keys
 src/HyprWin/               the Windows program
   Program.cs               lifecycle, hidden message window, emergency hotkeys
   WindowManagement/        WindowManager: events and commands in, window positions out
   Input/                   keyboard hook
-  Rendering/               border windows
-  Win32/                   P/Invoke declarations, window queries
+  Rendering/               border windows, error banner
+  Win32/                   P/Invoke declarations, window queries, taskbar
   Logging/
 tests/HyprWin.Tests/       unit tests
 tests/HyprWin.Smoke/       end-to-end test: opens windows, presses keys, checks positions
 ```
 
-Folders for Lua, IPC, workspaces, animations and UI are added by the milestone that needs them.
+Folders for IPC, workspaces, animations and UI are added by the milestone that needs them.
 
 ```
 WinEvents ──────────┐
 display changes ────┤                       ┌─> SetWindowPos (async)
 keyboard hook ──────┼─> WindowManager ──────┤
   (own thread)      │     │      ▲          └─> border windows
-Lua, IPC (later) ───┘     ▼      │
+init.lua ───────────┘     ▼      │
                         ILayout: windows + area -> boxes
 ```
 
@@ -77,8 +79,8 @@ and cloak events all lead to one function, `Sync`, that looks at the window as i
 position just after opening. Fighting without a limit would loop with apps that enforce a minimum size, so
 such a window may overlap its neighbour.
 
-**Commands are strings with an argument** (`movefocus`, `left`). Lua `bind()` and IPC will use the same
-`WindowManager.Execute`.
+**Commands are strings with an argument** (`movefocus`, `left`). Shortcuts and Lua share
+`WindowManager.Execute`, and IPC will too.
 
 **Shell windows are protected in one place.** `WindowClassifier` rejects them before any user rule, and
 commands only act on windows that passed it. `close` sends `WM_CLOSE`, it never ends a process.
@@ -86,12 +88,18 @@ commands only act on windows that passed it. `close` sends `WM_CLOSE`, it never 
 **Restoring.** The original placement of each window is saved before it is first tiled, and restored on
 pause, quit and unhandled exceptions. If the process is killed, windows stay where they were tiled.
 
-## Decided for later milestones
+**Focus follows mouse polls** the cursor 20 times a second. A mouse hook would sit in the path of every mouse
+movement in the system.
+
+**A bad config never replaces a good one.** init.lua runs in a fresh Lua state, and only a complete success is
+applied. Errors carry the user's file and line. A Lua debug hook stops code that runs longer than two seconds.
 
 **Lua: NLua.** It wraps the real Lua 5.4 and is still updated. MoonSharp is pure C#, but implements Lua 5.2
 and its last release is years old. Hyprland itself has [configured in Lua since 0.55](https://wiki.hypr.land/Configuring/Start/)
 with `hl.bind` and `hl.config`. HyprWin keeps the simpler `bind()` / `config = {}` form from the project
 brief. Unknown settings will warn and not fail, so that configs survive version changes.
+
+## Decided for later milestones
 
 **Workspaces: our own, by hiding windows with `SW_HIDE`.** Native virtual desktops are out (see the table).
 komorebi and GlazeWM can also cloak through an undocumented shell interface. It is smoother, but can break
