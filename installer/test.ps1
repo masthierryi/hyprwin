@@ -16,7 +16,7 @@ $environment.SetValue('Path', '%USERPROFILE%\bin;' + (RawPath), 'ExpandString')
 $before = RawPath
 
 Install
-Check 'program and shortcut are there' ((Test-Path $exe) -and (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\HyprWin.lnk"))
+Check 'program, licences and shortcut are there' ((Test-Path $exe) -and (Test-Path "$folder\licenses\NLua.txt") -and (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\HyprWin.lnk"))
 Check 'it starts with Windows' ((Autostart) -eq "`"$exe`"")
 Check 'it is on the PATH, and the rest of the PATH is untouched' ((RawPath) -eq (@($before.TrimEnd(';'), $folder) -join ';'))
 

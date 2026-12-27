@@ -10,9 +10,8 @@ are built; what is untested or missing is in the [roadmap](docs/ROADMAP.md).
 
 Needs 64-bit Windows 10 version 1809 or later. Nothing else: .NET is included.
 
-1. Open the latest green run on the [Actions page](https://github.com/wcif/hyprwin/actions) (sign in to GitHub), and
-   download **HyprWin-Setup** at the bottom.
-2. Unpack it and run `HyprWin-Setup-<version>.exe`. It installs for your user only, without administrator rights.
+Download `HyprWin-Setup-<version>.exe` from the [latest release](https://github.com/wcif/hyprwin/releases/latest) and run
+it. It installs for your user only, without administrator rights.
 
 The program is not signed, so Windows SmartScreen may warn about it: "More info", then "Run anyway".
 
@@ -80,4 +79,6 @@ dotnet publish src/HyprWin -c Release -r win-x64 --self-contained -o artifacts/h
 makensis installer/hyprwin.nsi
 ```
 
-CI runs the tests on a real Windows desktop, and also installs, updates and uninstalls the setup program there. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+CI runs the tests on a real Windows desktop, and also installs, updates and uninstalls the setup program there. To
+publish a release, raise the version in `src/HyprWin/HyprWin.csproj`, update `docs/RELEASE_NOTES.md`, and push a tag
+such as `v1.2.3`; CI attaches the setup program once all tests pass. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

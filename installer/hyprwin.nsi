@@ -65,6 +65,8 @@ Section "HyprWin" Main
   SectionIn RO
   Call QuitRunning
   RMDir /r "$INSTDIR" ; always our own folder, see .onInit
+  SetOutPath "$INSTDIR\licenses"
+  File "licenses\*" ; of the parts we ship: they require it
   SetOutPath "$INSTDIR"
   File /r "${FILES}\*"
   File path.ps1

@@ -44,3 +44,19 @@ jobs:
           name: HyprWin-Setup
           path: artifacts/HyprWin-Setup-*.exe
           compression-level: 0
+  # A tag such as v1.2.3 publishes the setup program that passed the tests above.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: HyprWin-Setup
+      # Fails if the tag does not match the version in HyprWin.csproj.
+      - run: gh release create "$GITHUB_REF_NAME" "HyprWin-Setup-${GITHUB_REF_NAME#v}.exe" --verify-tag --title "HyprWin ${GITHUB_REF_NAME#v}" --notes-file docs/RELEASE_NOTES.md
