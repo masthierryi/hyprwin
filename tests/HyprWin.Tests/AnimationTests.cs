@@ -37,4 +37,20 @@ public class AnimationTests
     [Fact]
     public void Rectangles_move_all_edges_together() =>
         Assert.Equal(new Rect(50, 0, 150, 75), Rect.Lerp(new(0, 0, 100, 50), new(100, 0, 200, 100), 0.5));
+
+    [Fact]
+    public void Growing_windows_get_their_final_size_at_once_and_stay_inside()
+    {
+        Rect small = new(800, 450, 800, 450), large = new(0, 0, 800, 900);
+        Assert.Equal((large.Width, large.Height), (Rect.Glide(small, large, 0).Width, Rect.Glide(small, large, 0).Height));
+        for (int i = -1; i <= 11; i++) // curves may overshoot
+        {
+            var step = Rect.Glide(small, large, i / 10.0);
+            Assert.Equal((0, 900), (step.Y, step.Bottom)); // it grows this way, so it fills the space from the start
+            Assert.Equal((int)Math.Round(800 - 80.0 * i), step.X);
+        }
+        Assert.Equal(large, Rect.Glide(small, large, 1));
+        Assert.Equal(Rect.Lerp(large, small, 0.3), Rect.Glide(large, small, 0.3)); // shrinking is gradual
+        Assert.Equal(new Rect(0, 0, 900, 900), Rect.Glide(new(0, 0, 800, 900), new(0, 0, 900, 900), 0.1)); // only the split moves
+    }
 }
