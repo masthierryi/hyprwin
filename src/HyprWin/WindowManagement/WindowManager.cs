@@ -465,7 +465,9 @@ internal sealed unsafe partial class WindowManager
         var strays = _windows.Values.Where(w => w.Shown && !w.OnScreen && IsWindowVisible(w.Hwnd)).ToList();
         if (strays.Find(w => w.Hwnd == GetForegroundWindow()) is { } activated)
         {
-            SwitchTo(activated.Workspace); // for example a link that opened in a browser on another workspace
+            // For example a link that opened in a browser on another workspace.
+            activated.Workspace.LastFocused = activated.Hwnd;
+            SwitchTo(activated.Workspace);
             return;
         }
         // Those that we already hid either came back by themselves or their app hangs. Once more, but do not wait for it.

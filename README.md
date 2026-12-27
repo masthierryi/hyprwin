@@ -2,8 +2,8 @@
 
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
-**Status: milestones 1 to 4 of 7.** Tiling, floating, fullscreen, two layouts, and a Lua config that reloads
-when saved. There are no workspaces or animations yet; see the [roadmap](docs/ROADMAP.md).
+**Status: milestones 1 to 5 of 7.** Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, and a
+Lua config that reloads when saved. There are no animations or status bar yet; see the [roadmap](docs/ROADMAP.md).
 
 ## Try it
 
@@ -26,7 +26,8 @@ These work even if the normal shortcuts do not:
 | `Ctrl+Alt+Shift+P` | Pause: put all windows back and free all shortcuts. Again to resume. |
 | `Ctrl+Alt+Shift+Q` | Quit and put all windows back. |
 
-Ending `hyprwin.exe` in Task Manager is also safe: windows stay where they are, and none are hidden.
+Ending `hyprwin.exe` in Task Manager is also safe. There are two of them: the second one only waits, and brings back
+the windows of hidden workspaces when the first one is gone. If both were ended, start HyprWin again to get them back.
 
 ### Keys
 
@@ -35,6 +36,9 @@ Ending `hyprwin.exe` in Task Manager is also safe: windows stay where they are, 
 | `Win+H/J/K/L` or `Win+arrows` | Move focus |
 | `Win+Shift+H/J/K/L` or arrows | Swap the window with its neighbour, or move it to the next monitor. Moves a floating window |
 | `Win+Alt+H/J/K/L` or arrows | Resize |
+| `Win+1` ... `Win+9`, `Win+0` | Go to workspace 1 to 10 |
+| `Win+Shift+1` ... `Win+Shift+0` | Move the window to a workspace |
+| `Win+S`, `Win+Alt+S` | Show or hide the scratchpad, move the window there |
 | `Win+V` | Toggle floating |
 | `Win+F` | Toggle fullscreen |
 | `Win+T` | Switch between the dwindle and master layouts |

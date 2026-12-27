@@ -23,6 +23,7 @@ config = {
 | `border_size` | `2` | `0` turns borders off |
 | `active_border`, `inactive_border` | `"#89b4fa"`, `"#45475a"` | |
 | `layout` | `"dwindle"` | Or `"master"` |
+| `workspaces` | `10` | How many have shortcuts and take part in `next` and `prev` |
 | `split_direction` | `"auto"` | Dwindle: where new windows go. `"right"`, `"down"`, or `"auto"` for the longer side |
 | `preserve_split` | `false` | Dwindle: keep the direction of a split when its shape changes |
 | `master_ratio` | `0.55` | Master: share of the width for the master, 0.1 to 0.9 |
@@ -61,10 +62,12 @@ Windows does not let programs replace `SUPER+L` (lock) or `CTRL+ALT+DELETE`. `CT
 | `movewindow` | same | `SUPER+SHIFT` + `H/L/K/J` or arrows |
 | `resize` | same | `SUPER+ALT` + `H/L/K/J` or arrows (hold to repeat) |
 | `layout` | `dwindle`, `master`, `toggle` | `SUPER+T` |
+| `workspace` | `1` to `99`, `next`, `prev`, `special` | `SUPER` + `1` ... `9`, `0` |
+| `movetoworkspace` | same | `SUPER+SHIFT` + `1` ... `9`, `0`. Goes there with the window |
+| `movetoworkspacesilent` | same | Moves the window and stays |
+| `togglespecialworkspace` | | `SUPER+S`. `SUPER+ALT+S` moves a window there |
 | `exec` | program and arguments, file or URL | `SUPER+RETURN` opens `wt.exe` |
 | `reload` | | `SUPER+SHIFT+R` |
-
-`workspace` and `movetoworkspace` are accepted but do nothing until workspaces exist.
 
 ## Window rules
 
@@ -72,11 +75,29 @@ Windows does not let programs replace `SUPER+L` (lock) or `CTRL+ALT+DELETE`. `CT
 windowrule("float", "CalculatorApp.exe")
 windowrule("float", { process = "chrome.exe", title = "Picture in picture" })
 windowrule("ignore", { class = "SomeWindowClass" })
+windowrule("workspace", "Spotify.exe", 9)
 ```
 
-The rule is `float`, `tile`, or `ignore` (leave the window alone completely). Upper and lower case do not
+The rule is `float`, `tile`, `ignore` (leave the window alone completely), or `workspace` (where it opens). Upper and lower case do not
 matter, `title` matches any part of the title when the window opens, and the last matching rule wins.
 `hyprwin --list` shows the process, class and title of every open window.
+
+## Workspaces
+
+```lua
+workspacerule(3, { layout = "master", gaps_in = 0, gaps_out = 0 })
+```
+
+A workspace can have its own `layout`, `gaps_in` and `gaps_out`.
+
+As in Hyprland, all monitors share the workspaces, and each monitor shows one. An empty workspace opens on the
+monitor you are on, and one with windows stays on its monitor. The workspaces of an unplugged monitor move to
+another one, and go back when you plug it in again.
+
+The special workspace is a scratchpad that appears on top of the current workspace.
+
+Windows on other workspaces are hidden, also from the taskbar and `Alt+Tab`. If one of them activates itself, for
+example because you clicked a link, HyprWin goes to its workspace.
 
 ## Events and functions
 

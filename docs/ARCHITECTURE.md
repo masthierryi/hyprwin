@@ -36,6 +36,7 @@ Windows 11 24H2) from CI.
 ```
 src/HyprWin.Core/          no Windows dependency, unit tested on any OS
   Layouts/                 ILayout, DwindleLayout, MasterLayout
+  Workspaces.cs            which workspace is on which monitor
   Geometry.cs              gaps, "which window is to the left?"
   WindowClassifier.cs      tile, float or ignore
   Config.cs                every setting and its default
@@ -43,7 +44,7 @@ src/HyprWin.Core/          no Windows dependency, unit tested on any OS
   Commands.cs, Keys.cs     names of commands and keys
 src/HyprWin/               the Windows program
   Program.cs               lifecycle, hidden message window, emergency hotkeys
-  WindowManagement/        WindowManager: events and commands in, window positions out
+  WindowManagement/        WindowManager: events and commands in, window positions out. Session: crash recovery
   Input/                   keyboard hook
   Rendering/               border windows, error banner
   Win32/                   P/Invoke declarations, window queries, taskbar
@@ -88,6 +89,18 @@ commands only act on windows that passed it. `close` sends `WM_CLOSE`, it never 
 **Restoring.** The original placement of each window is saved before it is first tiled, and restored on
 pause, quit and unhandled exceptions. If the process is killed, windows stay where they were tiled.
 
+**Workspaces are our own, and hide windows with `SW_HIDE`.** Native virtual desktops are out (see the table).
+komorebi and GlazeWM can also cloak through an undocumented shell interface, which can break with any Windows
+update. It could become an option, but not the only way.
+
+**A hidden window can always be found again.** `session.json` lists the windows on hidden workspaces and is written
+*before* they are hidden. A watchdog process shows them when the main process is gone for any reason, and the next
+start does the same. The file also keeps windows on their workspace over a pause or restart.
+
+**After showing or hiding, HyprWin waits a moment before it draws conclusions.** `ShowWindowAsync` returns before the
+app has reacted, and in between a window that we just asked to appear looks like one that the user closed to the
+tray. 250 ms after the last change, `Settle` compares everything once more.
+
 **Focus follows mouse polls** the cursor 20 times a second. A mouse hook would sit in the path of every mouse
 movement in the system.
 
@@ -100,12 +113,6 @@ with `hl.bind` and `hl.config`. HyprWin keeps the simpler `bind()` / `config = {
 brief. Unknown settings will warn and not fail, so that configs survive version changes.
 
 ## Decided for later milestones
-
-**Workspaces: our own, by hiding windows with `SW_HIDE`.** Native virtual desktops are out (see the table).
-komorebi and GlazeWM can also cloak through an undocumented shell interface. It is smoother, but can break
-with any Windows update, so it could become an option but not the only way. Hiding brings a new risk: after
-a crash, windows would stay invisible. Milestone 5 therefore has to write the hidden windows to disk
-*before* hiding them, and show them again at the next start.
 
 **Animations: two candidates to measure in milestone 6.** (1) Move the real window every frame: simple, but
 each app must redraw in time. (2) Animate a live DWM thumbnail in an overlay of ours with DirectComposition,
