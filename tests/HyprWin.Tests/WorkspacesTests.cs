@@ -1,0 +1,115 @@
+using HyprWin.Core;
+
+namespace HyprWin.Tests;
+
+public class WorkspacesTests
+{
+    private readonly Workspaces _spaces = new(new Config());
+    private readonly Output _left = new("left"), _right = new("right");
+
+    private void Window(nint window, string workspace) => _spaces.Assign(window, _spaces[workspace]);
+    private string Shown => string.Join(' ', _spaces.Outputs.Select(o => $"{o.Device}:{o.Active.Name}"));
+
+    private void TwoMonitors()
+    {
+        _spaces.Add(_left);
+        _spaces.Add(_right);
+        Assert.Equal("left:1 right:2", Shown);
+    }
+
+    [Fact]
+    public void An_empty_workspace_opens_on_the_focused_monitor()
+    {
+        TwoMonitors();
+        _spaces.Focused = _right;
+        _spaces.Show(_spaces["5"]);
+        Assert.Equal("left:1 right:5", Shown);
+        Assert.False(_spaces["2"].Visible);
+    }
+
+    [Fact]
+    public void A_workspace_with_windows_stays_on_its_monitor_and_takes_the_focus_there()
+    {
+        TwoMonitors();
+        Window(1, "2");
+        _spaces.Focused = _right;
+        _spaces.Show(_spaces["3"]);
+        _spaces.Focused = _left;
+        _spaces.Show(_spaces["2"]);
+        Assert.Equal("left:1 right:2", Shown);
+        Assert.Same(_right, _spaces.Focused);
+        _spaces.Show(_spaces["1"]); // already visible: only the focus moves
+        Assert.Equal("left:1 right:2", Shown);
+        Assert.Same(_left, _spaces.Focused);
+    }
+
+    [Fact]
+    public void Unplugging_moves_workspaces_and_plugging_in_brings_them_back()
+    {
+        TwoMonitors();
+        Window(1, "2");
+        Window(2, "7");
+        _spaces.Focused = _right;
+        _spaces.Show(_spaces["7"]);
+        _spaces.Show(_spaces["2"]);
+        _spaces.Special.Windows.Add(3);
+        _spaces.Show(_spaces.Special);
+
+        _spaces.Remove(_right);
+        Assert.Equal("left:1", Shown);
+        Assert.Same(_left, _spaces.Focused);
+        Assert.True(_spaces.Special is { Visible: true } s && s.Output == _left);
+        Assert.False(_spaces["2"].Visible);
+        _spaces.Show(_spaces["7"]); // still reachable
+        Assert.Equal("left:7", Shown);
+        _spaces.Show(_spaces["1"]);
+
+        _spaces.Add(new Output("right"));
+        Assert.Equal("left:1 right:2", Shown);
+        Assert.Equal("right", _spaces["7"].Output!.Device);
+    }
+
+    [Fact]
+    public void The_last_monitor_is_never_removed()
+    {
+        _spaces.Add(_left);
+        _spaces.Remove(_left);
+        Assert.Equal("left:1", Shown);
+    }
+
+    [Fact]
+    public void Next_and_prev_wrap_around()
+    {
+        _spaces.Add(_left);
+        Assert.Equal("10", _spaces.Find("prev").Name);
+        Assert.Equal("2", _spaces.Find("next").Name);
+        _spaces.Show(_spaces["10"]);
+        Assert.Equal("1", _spaces.Find("next").Name);
+    }
+
+    [Fact]
+    public void A_new_config_only_rebuilds_layouts_that_changed()
+    {
+        _spaces.Add(_left);
+        _spaces["1"].Layout.Add(1, 0);
+        var one = _spaces["1"].Layout;
+        var changed = new Config { WorkspaceRules = new Dictionary<string, WorkspaceRule> { ["2"] = new(LayoutType.Master) } };
+        Assert.Equal(LayoutType.Dwindle, _spaces["2"].LayoutType);
+        _spaces.ApplyConfig(changed);
+        Assert.Same(one, _spaces["1"].Layout);
+        Assert.Equal(LayoutType.Master, _spaces["2"].LayoutType);
+        _spaces.ApplyConfig(changed with { SplitDirection = SplitDirection.Down });
+        Assert.NotSame(one, _spaces["1"].Layout);
+        Assert.Equal([1], _spaces["1"].Layout.Windows);
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("99", true)]
+    [InlineData("special", true)]
+    [InlineData("0", false)]
+    [InlineData("01", false)]
+    [InlineData("100", false)]
+    [InlineData("", false)]
+    public void Names(string name, bool valid) => Assert.Equal(valid, Workspace.IsName(name));
+}

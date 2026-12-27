@@ -13,14 +13,17 @@ public enum SplitDirection { Auto, Right, Down }
 /// <summary>A key chord and what it does: a command, or a Lua function. <paramref name="Key"/> is a Win32 virtual-key code.</summary>
 public sealed record Keybind(Modifiers Mods, int Key, string Command, string Arg = "", Action? Callback = null);
 
-/// <summary>Overrides how matching windows are treated. Properties that are null match everything.</summary>
-public sealed record WindowRule(WindowKind Kind, string? Process = null, string? Class = null, string? Title = null)
+/// <summary>Says how to treat matching windows, or on which workspace they open. A null process, class or title matches everything.</summary>
+public sealed record WindowRule(WindowKind? Kind, string? Process = null, string? Class = null, string? Title = null, string? Workspace = null)
 {
     public bool Matches(WindowInfo w) =>
         (Process is null || Process.Equals(w.Process, StringComparison.OrdinalIgnoreCase))
         && (Class is null || Class.Equals(w.Class, StringComparison.OrdinalIgnoreCase))
         && (Title is null || w.Title.Contains(Title, StringComparison.OrdinalIgnoreCase));
 }
+
+/// <summary>What one workspace does differently.</summary>
+public sealed record WorkspaceRule(LayoutType? Layout = null, int? GapsIn = null, int? GapsOut = null);
 
 /// <summary>All settings, with their defaults. <see cref="LuaConfig"/> fills this in from init.lua.</summary>
 public sealed record Config
@@ -48,11 +51,17 @@ public sealed record Config
     public uint ActiveBorder { get; init; } = 0x89b4fa;
     public uint InactiveBorder { get; init; } = 0x45475a;
 
+    /// <summary>How many workspaces have shortcuts and take part in "next" and "prev". Others exist once they are used.</summary>
+    public int Workspaces { get; init; } = 10;
+    public IReadOnlyDictionary<string, WorkspaceRule> WorkspaceRules { get; init; } = new Dictionary<string, WorkspaceRule>();
+
     /// <summary>The last matching rule wins.</summary>
     public IReadOnlyList<WindowRule> WindowRules { get; init; } =
         [new(WindowKind.Float, Process: "CalculatorApp.exe"), new(WindowKind.Float, Process: "Taskmgr.exe")];
 
-    public IReadOnlyList<Keybind> Keybinds { get; init; } = DefaultKeybinds(Modifiers.Super);
+    public IReadOnlyList<Keybind> Keybinds { get; init; } = DefaultKeybinds(Modifiers.Super, 10);
+
+    public LayoutType LayoutFor(string workspace) => WorkspaceRules.GetValueOrDefault(workspace)?.Layout ?? Layout;
 
     public ILayout CreateLayout(LayoutType kind) => kind switch
     {
@@ -60,10 +69,10 @@ public sealed record Config
         _ => new DwindleLayout(SplitDirection, PreserveSplit),
     };
 
-    public static List<Keybind> DefaultKeybinds(Modifiers mod)
+    public static List<Keybind> DefaultKeybinds(Modifiers mod, int workspaces)
     {
         const int Return = 0x0D, Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28;
-        var resize = mod | (mod.HasFlag(Modifiers.Alt) ? Modifiers.Ctrl : Modifiers.Alt);
+        var alternate = mod | (mod.HasFlag(Modifiers.Alt) ? Modifiers.Ctrl : Modifiers.Alt);
         List<Keybind> binds =
         [
             new(mod, 'Q', "close"),
@@ -71,8 +80,15 @@ public sealed record Config
             new(mod, 'F', "fullscreen"),
             new(mod, 'T', "layout", "toggle"),
             new(mod, Return, "exec", "wt.exe"),
+            new(mod, 'S', "togglespecialworkspace"),
+            new(alternate, 'S', "movetoworkspace", Workspace.SpecialName), // Win+Shift+S is Windows' screenshot key
             new(mod | Modifiers.Shift, 'R', "reload"),
         ];
+        for (int n = 1; n <= Math.Min(workspaces, 10); n++) // the 0 key is workspace 10
+        {
+            binds.Add(new(mod, '0' + n % 10, "workspace", n.ToString()));
+            binds.Add(new(mod | Modifiers.Shift, '0' + n % 10, "movetoworkspace", n.ToString()));
+        }
         foreach (var (key, arrow, direction) in new[]
                  { ('H', Left, "left"), ('J', Down, "down"), ('K', Up, "up"), ('L', Right, "right") })
         {
@@ -80,7 +96,7 @@ public sealed record Config
             {
                 binds.Add(new(mod, k, "movefocus", direction));
                 binds.Add(new(mod | Modifiers.Shift, k, "movewindow", direction));
-                binds.Add(new(resize, k, "resize", direction));
+                binds.Add(new(alternate, k, "resize", direction));
             }
         }
         return binds;

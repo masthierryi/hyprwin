@@ -12,20 +12,18 @@ public static class Commands
         ["resize"] = Enum.GetNames<Direction>(),
         ["fullscreen"] = [""],
         ["layout"] = [.. Enum.GetNames<LayoutType>(), "toggle"],
+        ["togglespecialworkspace"] = [""],
         ["exec"] = null,
         ["reload"] = [""],
     };
 
-    /// <summary>In the plan but not built yet. A config may already contain them.</summary>
-    private static readonly HashSet<string> Planned = ["workspace", "movetoworkspace", "togglespecialworkspace"];
-
-    public static bool IsPlanned(string command) => Planned.Contains(command);
-
     /// <summary>What is wrong with a command, or null.</summary>
     public static string? Problem(string command, string arg)
     {
-        if (!Known.TryGetValue(command, out var allowed))
-            return IsPlanned(command) ? $"\"{command}\" is not available yet" : $"there is no command \"{command}\"";
+        if (command is "workspace" or "movetoworkspace" or "movetoworkspacesilent")
+            return Workspace.IsName(arg) || arg is "next" or "prev" ? null
+                : $"\"{command}\" needs a number from 1 to 99, \"next\", \"prev\" or \"special\", not \"{arg}\"";
+        if (!Known.TryGetValue(command, out var allowed)) return $"there is no command \"{command}\"";
         if (allowed is null)
             return arg.Trim().Length == 0 ? $"\"{command}\" needs an argument" : null;
         if (allowed.Contains(arg, StringComparer.OrdinalIgnoreCase)) return null;

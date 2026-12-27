@@ -34,7 +34,7 @@ public sealed class LuaConfigTests : IDisposable
         Assert.Empty(config.Warnings);
         Assert.Empty(_log);
         Assert.Equal(new Config().Keybinds, config.Config.Keybinds);
-        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules }, config.Config);
+        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules }, config.Config);
     }
 
     [Fact]
@@ -90,6 +90,8 @@ public sealed class LuaConfigTests : IDisposable
     [InlineData("local a\n\nprint(a.b)", "init.lua:3: attempt to index a nil value (local 'a')")]
     [InlineData("windowrule('flaot', 'a.exe')", "init.lua:1: unknown rule \"flaot\"")]
     [InlineData("windowrule('float', { titel = 'x' })", "init.lua:1: a window is matched by")]
+    [InlineData("windowrule('workspace', 'a.exe')", "init.lua:1: windowrule(\"workspace\", ...) needs a workspace")]
+    [InlineData("\nworkspacerule(1, { gaps_in = -1 })", "init.lua:2: gaps_in must be a whole number")]
     [InlineData("windowrule('float')", "init.lua:1: windowrule() needs")]
     [InlineData("exec('notepad.exe')", "init.lua:1: commands can only run inside")]
     [InlineData("config = { gaps_in = 'big' }", "config.gaps_in must be a whole number from 0 to 1000, not \"big\"")]
@@ -100,6 +102,23 @@ public sealed class LuaConfigTests : IDisposable
     [InlineData("require('missing')", "no file 'missing.lua'")]
     [InlineData("while true do end", "init.lua:1: this took too long")]
     public void Errors_say_what_is_wrong_and_where(string lua, string expected) => Assert.Contains(expected, Error(lua));
+
+    [Fact]
+    public void Workspace_rules()
+    {
+        var config = Load("""
+            config = { workspaces = 3, layout = "master" }
+            workspacerule(2, { layout = "dwindle", gaps_out = 0 })
+            workspacerule(2, { gaps_in = 1 })
+            windowrule("workspace", "Spotify.exe", 9)
+            """).Config;
+        Assert.Equal((LayoutType.Master, LayoutType.Dwindle), (config.LayoutFor("1"), config.LayoutFor("2")));
+        Assert.Equal(new WorkspaceRule(LayoutType.Dwindle, 1, 0), config.WorkspaceRules["2"]);
+        Assert.DoesNotContain(config.Keybinds, b => b.Arg == "4");
+        var spotify = new WindowInfo("Spotify", "", "spotify.exe", 0x14CF0000, 0, false);
+        Assert.Equal(WindowKind.Tile, WindowClassifier.Classify(spotify, config)); // the workspace rule does not decide this
+        Assert.Equal("9", config.WindowRules.Last(r => r.Matches(spotify)).Workspace);
+    }
 
     [Fact]
     public void Default_shortcuts_work_with_any_modkey()

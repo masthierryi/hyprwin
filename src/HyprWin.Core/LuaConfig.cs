@@ -21,7 +21,7 @@ public sealed class LuaConfig : IDisposable
 
     /// <summary>In the plan but not built yet. A config may already contain them.</summary>
     private static readonly HashSet<string> PlannedSettings =
-        ["animations", "animation_speed", "rounding", "workspaces"];
+        ["animations", "animation_speed", "rounding"];
 
     private static readonly Dictionary<string, Func<Config, object, Config>> Settings = new()
     {
@@ -35,6 +35,7 @@ public sealed class LuaConfig : IDisposable
         ["preserve_split"] = (c, v) => c with { PreserveSplit = Bool(v) },
         ["master_ratio"] = (c, v) => c with { MasterRatio = Ratio(v) },
         ["master_count"] = (c, v) => c with { MasterCount = Math.Max(1, Size(v)) },
+        ["workspaces"] = (c, v) => c with { Workspaces = Math.Clamp(Size(v), 1, 99) },
         ["focus_follows_mouse"] = (c, v) => c with { FocusFollowsMouse = Bool(v) },
         ["cursor_warping"] = (c, v) => c with { CursorWarping = Bool(v) },
         ["active_border"] = (c, v) => c with { ActiveBorder = Color(v) },
@@ -47,6 +48,7 @@ public sealed class LuaConfig : IDisposable
     private readonly Action<string> _log, _onError;
     private readonly List<string> _warnings = [];
     private readonly List<WindowRule> _rules = [];
+    private readonly Dictionary<string, WorkspaceRule> _workspaceRules = [];
     private readonly List<(Modifiers Mods, int Key, Keybind? Bind)> _binds = []; // in order; null = unbind
     private readonly Dictionary<string, List<LuaFunction>> _handlers = [];
     private readonly Stopwatch _running = new();
@@ -64,7 +66,7 @@ public sealed class LuaConfig : IDisposable
             _lua.State.Encoding = Encoding.UTF8;
             foreach (var (name, method) in new[]
                      {
-                         ("bind", nameof(Bind)), ("unbind", nameof(Unbind)), ("windowrule", nameof(AddRule)), ("on", nameof(On)),
+                         ("bind", nameof(Bind)), ("unbind", nameof(Unbind)), ("windowrule", nameof(AddRule)), ("workspacerule", nameof(AddWorkspaceRule)), ("on", nameof(On)),
                          ("dispatch", nameof(Dispatch)), ("expired", nameof(Expired)), ("log", nameof(Print)), ("read_module", nameof(ReadModule)),
                      })
                 _lua.RegisterFunction("host_" + name, this, GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!);
@@ -149,7 +151,7 @@ public sealed class LuaConfig : IDisposable
         }
         if (command is not string name) return "bind() needs a command name or a function as its third argument";
         string argument = Text(arg);
-        if (Commands.Problem(name, argument) is { } wrong) Skip(where + wrong + ", shortcut skipped", Commands.IsPlanned(name));
+        if (Commands.Problem(name, argument) is { } wrong) Skip(where + wrong + ", shortcut skipped", false);
         else _binds.Add((chord.Mods, chord.Key, new Keybind(chord.Mods, chord.Key, name, argument)));
         return null;
     }
@@ -173,13 +175,20 @@ public sealed class LuaConfig : IDisposable
         return null;
     }
 
-    private string? AddRule(string where, object? kind, object? match, object? _, object? __)
+    private string? AddRule(string where, object? kind, object? match, object? workspace, object? _)
     {
-        if (!Enum.TryParse<WindowKind>(kind as string, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
-            return $"unknown rule \"{Text(kind)}\", use \"float\", \"tile\" or \"ignore\"";
+        WindowRule rule;
+        if (kind is "workspace")
+        {
+            if (!Workspace.IsName(Text(workspace))) return "windowrule(\"workspace\", ...) needs a workspace as its third argument: 1 to 99 or \"special\"";
+            rule = new WindowRule(null, Workspace: Text(workspace));
+        }
+        else if (Enum.TryParse<WindowKind>(kind as string, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)) rule = new WindowRule(parsed);
+        else return $"unknown rule \"{Text(kind)}\", use \"float\", \"tile\", \"ignore\" or \"workspace\"";
+
         if (match is string process)
         {
-            _rules.Add(new WindowRule(parsed, process));
+            _rules.Add(rule with { Process = process });
             return null;
         }
         if (match is not LuaTable table || table.Keys.Count == 0)
@@ -187,7 +196,35 @@ public sealed class LuaConfig : IDisposable
         foreach (object field in table.Keys)
             if (field is not ("process" or "class" or "title") || table[field] is not string)
                 return $"a window is matched by process, class and title (text), not by \"{field}\"";
-        _rules.Add(new WindowRule(parsed, table["process"] as string, table["class"] as string, table["title"] as string));
+        _rules.Add(rule with { Process = table["process"] as string, Class = table["class"] as string, Title = table["title"] as string });
+        return null;
+    }
+
+    private string? AddWorkspaceRule(string where, object? workspace, object? settings, object? _, object? __)
+    {
+        string name = Text(workspace);
+        if (!Workspace.IsName(name)) return "workspacerule() needs a workspace, 1 to 99 or \"special\", as its first argument";
+        if (settings is not LuaTable table) return "workspacerule() needs a table such as { layout = \"master\" } as its second argument";
+        var rule = _workspaceRules.GetValueOrDefault(name) ?? new WorkspaceRule();
+        foreach (object key in table.Keys)
+        {
+            object value = table[key];
+            try
+            {
+                switch (key)
+                {
+                    case "layout": rule = rule with { Layout = OneOf<LayoutType>(value) }; break;
+                    case "gaps_in": rule = rule with { GapsIn = Size(value) }; break;
+                    case "gaps_out": rule = rule with { GapsOut = Size(value) }; break;
+                    default: Skip($"{where}a workspace has no setting \"{Text(key)}\"", false); break;
+                }
+            }
+            catch (FormatException e)
+            {
+                return $"{Text(key)} must be {e.Message}, not \"{Text(value)}\"";
+            }
+        }
+        _workspaceRules[name] = rule;
         return null;
     }
 
@@ -255,14 +292,14 @@ public sealed class LuaConfig : IDisposable
         }
 
         var binds = new Dictionary<(Modifiers, int), Keybind>();
-        foreach (var bind in Config.DefaultKeybinds(mod)) // some coincide if modkey is unusual; the first one wins
+        foreach (var bind in Config.DefaultKeybinds(mod, config.Workspaces)) // some coincide if modkey is unusual; the first one wins
             if (!IsReserved((bind.Mods, bind.Key))) binds.TryAdd((bind.Mods, bind.Key), bind);
         foreach (var (mods, key, bind) in _binds)
         {
             if (bind is null) binds.Remove((mods, key));
             else binds[(mods, key)] = bind;
         }
-        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules] };
+        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules };
     }
 
     /// <summary>Settings and commands we do not know are skipped, so that a config also works with older and newer versions.</summary>

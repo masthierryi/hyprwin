@@ -32,7 +32,8 @@ void Configure(string lua) => File.WriteAllText(configPath, lua);
 nint Banner() => FindWindowEx(0, 0, "HyprWinBanner", null);
 Configure("");
 
-using var hyprwin = Process.Start(new ProcessStartInfo(args[0], $"--debug --config \"{configPath}\"") { UseShellExecute = false })!;
+Process Launch() => Process.Start(new ProcessStartInfo(args[0], $"--debug --config \"{configPath}\"") { UseShellExecute = false })!;
+var hyprwin = Launch();
 try
 {
     Check("open windows are tiled", () => Tiled(a, b, c));
@@ -136,6 +137,47 @@ try
     Check("a shortcut can run a Lua function", () => Unmoved(y) && Tiled(remaining));
     Press(Win, 'N');
     Check("(tiled again)", () => Tiled(a, b, c, d));
+    // ---- Workspaces
+    Focus(y);
+    Press(Win, '2');
+    Check("SUPER+2 hides the windows of workspace 1", () => Hidden(a, b, c, d, dialog) && !all.Contains(GetForegroundWindow()));
+    nint e = Open("E", WS_OVERLAPPEDWINDOW, 420);
+    before[e] = new Rect(420, 420, 500, 400);
+    Check("a new window opens on workspace 2", () => Tiled(e) && Window.Frame(e).Width == monitor.Work.Right - 20 && Hidden(a, b, c, d));
+    Press(Win, '1');
+    Check("SUPER+1 brings everything back, focus included", () => Hidden(e) && Tiled(a, b, c, d) && Unmoved(dialog) && GetForegroundWindow() == y);
+    Press(Win, Shift, '2');
+    Check("SUPER+SHIFT+2 moves a window and follows it", () => Tiled(e, y) && Hidden(remaining) && GetForegroundWindow() == y);
+    for (int i = 0; i < 15; i++) Press(Win, (ushort)('1' + i % 2)); // ends on 1
+    Check("switching quickly ends in the right place", () => Hidden(e, y) && Tiled(remaining) && Unmoved(dialog));
+    SetWindowPos(e, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    Check("a hidden window that shows itself is hidden again", () => Hidden(e, y) && Tiled(remaining));
+    SetWindowPos(e, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    SetForegroundWindow(e);
+    Check("one that activates itself is followed to its workspace", () => Tiled(e, y) && Hidden(remaining) && GetForegroundWindow() == e);
+    ShowWindowAsync(e, SW_HIDE); // like closing to the tray
+    Check("a window that hides itself leaves the layout", () => Window.Frame(y).Width == monitor.Work.Right - 20);
+    Press(Win, '1');
+    Press(Win, '2');
+    Check("and switching does not bring it back", () => Tiled(y) && Hidden(e));
+    PostMessage(e, WM_CLOSE, 0, 0);
+
+    Focus(y);
+    Press(Win, Alt, 'S');
+    Check("SUPER+ALT+S moves a window to the scratchpad", () => IsWindowVisible(y) && Window.Frame(y).X == 60 && Hidden(remaining));
+    Press(Win, '1');
+    Focus(x);
+    Check("the scratchpad stays above the focused window", () => Tiled(remaining) && ZOrder().IndexOf(y) < ZOrder().IndexOf(x));
+    Press(Win, 'S');
+    Check("SUPER+S hides it", () => Hidden(y) && Tiled(remaining));
+    Press(Win, 'S');
+    Check("SUPER+S shows and focuses it", () => IsWindowVisible(y) && GetForegroundWindow() == y);
+    Press(Win, Shift, '1');
+    Check("SUPER+SHIFT+1 takes it out again", () => Tiled(a, b, c, d) && GetForegroundWindow() == y);
+    Press(Win, 'S');
+    Press(Win, 'S');
+    Check("(empty scratchpad)", () => Tiled(a, b, c, d));
+
     Focus(y);
     Press(Win, 'Q');
     Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(remaining));
@@ -149,6 +191,23 @@ try
     Press(Ctrl, Alt, Shift, 'Q');
     Check("Ctrl+Alt+Shift+Q exits cleanly", () => hyprwin.HasExited && hyprwin.ExitCode == 0);
     Check("and restores every window", () => Unmoved(rest));
+
+    // ---- Recovery
+    hyprwin = Launch();
+    Check("it starts again", () => Tiled(remaining));
+    Focus(remaining[0]);
+    Press(Win, Shift, '3');
+    Check("(one window on workspace 3)", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
+    Press(Ctrl, Alt, Shift, 'P');
+    Check("pausing shows the windows of every workspace", () => Unmoved(rest));
+    Press(Ctrl, Alt, Shift, 'P');
+    Check("resuming keeps each window on its workspace", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
+    hyprwin.Kill();
+    Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible));
+    hyprwin = Launch();
+    Check("and a restart puts them back on their workspaces", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
+    Press(Ctrl, Alt, Shift, 'Q');
+    Check("(quit)", () => hyprwin.HasExited && rest.All(IsWindowVisible));
 }
 finally
 {
@@ -187,7 +246,9 @@ bool Settled() { Thread.Sleep(250); return true; }
 
 IEnumerable<nint> EnumWindowsOfThisProcess() => all.Where(IsWindow);
 
-bool Unmoved(params nint[] windows) => windows.All(w => Window.OuterRect(w) == before[w]);
+static bool Hidden(params nint[] windows) => windows.All(w => IsWindow(w) && !IsWindowVisible(w));
+
+bool Unmoved(params nint[] windows) => windows.All(w => IsWindowVisible(w) && Window.OuterRect(w) == before[w]);
 
 // Inside the work area with the outer gap around them, and not overlapping.
 bool Tiled(params nint[] windows)
@@ -196,7 +257,7 @@ bool Tiled(params nint[] windows)
     var info = new MONITORINFO { Size = 40 };
     GetMonitorInfo(MonitorFromWindow(windows[0], MONITOR_DEFAULTTONEAREST), ref info);
     var area = Window.ToRect(info.Work);
-    return frames.All(f => f.X >= area.X + 10 && f.Y >= area.Y + 10 && f.Right <= area.Right - 10 && f.Bottom <= area.Bottom - 10)
+    return windows.All(IsWindowVisible) && frames.All(f => f.X >= area.X + 10 && f.Y >= area.Y + 10 && f.Right <= area.Right - 10 && f.Bottom <= area.Bottom - 10)
         && frames.Min(f => f.X) == area.X + 10 && frames.Max(f => f.Right) == area.Right - 10
         && !frames.Where((f, i) => frames.Skip(i + 1).Any(g => f.X < g.Right && g.X < f.Right && f.Y < g.Bottom && g.Y < f.Bottom)).Any();
 }

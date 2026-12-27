@@ -15,6 +15,7 @@ internal sealed class BorderWindow : IDisposable
     private static readonly WndProc Proc = OnMessage;
 
     private readonly nint _hwnd;
+    private bool _visible;
     private (Rect Frame, int Size) _shape;
 
     static BorderWindow() => RegisterClass(ClassName, Proc);
@@ -25,6 +26,9 @@ internal sealed class BorderWindow : IDisposable
             ClassName, "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
         SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
     }
+
+    /// <summary>The handle while it is on screen, else 0.</summary>
+    public nint Hwnd => _visible ? _hwnd : 0;
 
     /// <param name="above">The window directly above the border: normally the one being framed.</param>
     /// <param name="rgb">0xRRGGBB</param>
@@ -48,11 +52,16 @@ internal sealed class BorderWindow : IDisposable
             InvalidateRect(_hwnd, 0, true);
         }
         SetWindowPos(_hwnd, above, frame.X - size, frame.Y - size, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        _visible = true;
 
         int Diameter(int r) => radius == 0 ? 0 : 2 * r;
     }
 
-    public void Hide() => ShowWindow(_hwnd, SW_HIDE);
+    public void Hide()
+    {
+        if (_visible) ShowWindow(_hwnd, SW_HIDE);
+        _visible = false;
+    }
 
     public void Dispose()
     {

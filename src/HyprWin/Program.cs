@@ -12,6 +12,7 @@ namespace HyprWin;
 internal static class Program
 {
     private const uint WM_KEYBIND = WM_APP + 1, WM_RELOAD = WM_APP + 2;
+    public const string MutexName = @"Local\HyprWin";
     private const int HotkeyPause = 1, HotkeyQuit = 2;
 
     private static readonly WndProc Proc = OnMessage;
@@ -25,6 +26,8 @@ internal static class Program
     [STAThread] // for the taskbar COM object
     private static int Main(string[] args)
     {
+        if (args is ["--watchdog", var main] && int.TryParse(main, out int mainId)) return Session.RunWatchdog(mainId);
+
         bool list = args.Contains("--list"), debug = args.Contains("--debug");
         int config = Array.IndexOf(args, "--config");
         if (config >= 0 && config + 1 < args.Length)
@@ -42,7 +45,7 @@ internal static class Program
         }
         if (list) return ListWindows();
 
-        using var mutex = new Mutex(true, @"Local\HyprWin", out bool first);
+        using var mutex = new Mutex(true, MutexName, out bool first);
         if (!first)
         {
             Console.Error.WriteLine("HyprWin is already running.");
@@ -59,15 +62,18 @@ internal static class Program
             _manager?.RestoreWindows();
         };
 
+        if (Session.ShowHidden() is var lost and > 0) Log.Warn($"HyprWin did not exit normally last time, brought back {lost} hidden windows");
+        Session.StartWatchdog();
+
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.
         RegisterClass("HyprWin", Proc);
         _window = CreateWindowEx(WS_EX_TOOLWINDOW, "HyprWin", "HyprWin", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
-        var main = Thread.CurrentThread;
+        var mainThread = Thread.CurrentThread;
         void Quit(PosixSignalContext signal)
         {
             signal.Cancel = true;
             PostMessage(_window, WM_CLOSE, 0, 0);
-            main.Join(4000); // closing the console kills the process as soon as this returns
+            mainThread.Join(4000); // closing the console kills the process as soon as this returns
         }
         using var ctrlC = PosixSignalRegistration.Create(PosixSignal.SIGINT, Quit);
         using var consoleClosed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, Quit);
@@ -106,7 +112,7 @@ internal static class Program
                     else Dispatch(bind.Command, bind.Arg);
                     return 0;
                 case WM_TIMER:
-                    _manager?.OnMouseTimer();
+                    _manager?.OnTimer(wParam);
                     return 0;
                 case WM_RELOAD:
                     LoadConfig();

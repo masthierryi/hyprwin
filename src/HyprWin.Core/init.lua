@@ -9,6 +9,7 @@ config = {
     smart_gaps = false, -- no gaps or border when there is only one window
 
     layout = "dwindle", -- or "master"
+    workspaces = 10,
 
     focus_follows_mouse = true,
     cursor_warping = false, -- move the mouse along when the keyboard moves the focus
@@ -26,6 +27,9 @@ config = {
 -- "float", "tile" or "ignore"
 windowrule("float", "CalculatorApp.exe")
 windowrule("float", "Taskmgr.exe")
+-- windowrule("workspace", "Spotify.exe", 9)
 -- windowrule("float", { process = "chrome.exe", title = "Picture in picture" })
+
+-- workspacerule(3, { layout = "master", gaps_in = 0 })
 
 -- on("start", function() exec("wt.exe") end)

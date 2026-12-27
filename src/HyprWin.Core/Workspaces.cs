@@ -1,0 +1,155 @@
+using HyprWin.Core.Layouts;
+
+namespace HyprWin.Core;
+
+/// <summary>A monitor. It always shows one numbered workspace.</summary>
+public sealed class Output(string device)
+{
+    /// <summary>Windows' name for it, which survives unplugging, unlike its handle.</summary>
+    public string Device { get; } = device;
+    public Rect Bounds { get; set; }
+    public Rect WorkArea { get; set; }
+    public double Scale { get; set; } = 1;
+    public Workspace Active { get; internal set; } = null!; // set by Workspaces.Add
+}
+
+public sealed class Workspace(string name, ILayout layout, LayoutType layoutType)
+{
+    public const string SpecialName = "special";
+
+    public string Name { get; } = name;
+
+    /// <summary>The scratchpad: shown on top of the numbered workspace.</summary>
+    public bool IsSpecial => Name == SpecialName;
+
+    /// <summary>The tiled windows. <see cref="Windows"/> also has the floating and minimized ones.</summary>
+    public ILayout Layout { get; internal set; } = layout;
+    public LayoutType LayoutType { get; internal set; } = layoutType;
+    public HashSet<nint> Windows { get; } = [];
+    public nint LastFocused { get; set; }
+
+    /// <summary>Where it is, or was last, shown.</summary>
+    public Output? Output { get; internal set; }
+    public bool Visible { get; internal set; }
+
+    /// <summary>The unplugged monitor it came from, and whether it was showing there.</summary>
+    internal (string Device, bool Active)? Home;
+
+    public static bool IsName(string name) => name == SpecialName || (int.TryParse(name, out int n) && n is >= 1 and <= 99 && name == n.ToString());
+}
+
+/// <summary>Which workspace is on which monitor. Like Hyprland: they are shared, and one is on at most one monitor.</summary>
+public sealed class Workspaces(Config config)
+{
+    private readonly Dictionary<string, Workspace> _all = [];
+    private readonly List<Output> _outputs = [];
+
+    public IReadOnlyList<Output> Outputs => _outputs;
+    public IEnumerable<Workspace> All => _all.Values;
+    public Workspace Special => this[Workspace.SpecialName];
+
+    /// <summary>The monitor that commands without a window act on.</summary>
+    public Output Focused { get; set; } = null!; // set by Add
+
+    public Workspace this[string name]
+    {
+        get
+        {
+            if (_all.TryGetValue(name, out var workspace)) return workspace;
+            var type = config.LayoutFor(name);
+            return _all[name] = new Workspace(name, config.CreateLayout(type), type);
+        }
+    }
+
+    /// <summary>A name, or "next" and "prev" as seen from the focused monitor.</summary>
+    public Workspace Find(string arg)
+    {
+        if (arg is not ("next" or "prev")) return this[arg];
+        int current = int.Parse(Focused.Active.Name) - 1, count = Math.Max(config.Workspaces, current + 1);
+        return this[((current + (arg == "next" ? 1 : count - 1)) % count + 1).ToString()];
+    }
+
+    /// <summary>Makes a workspace visible: on its own monitor if it has windows, else on the focused one.</summary>
+    public void Show(Workspace workspace)
+    {
+        if (workspace.IsSpecial)
+        {
+            workspace.Output = Focused;
+            workspace.Visible = true;
+            return;
+        }
+        if (!workspace.Visible)
+        {
+            if (workspace.Windows.Count == 0) (workspace.Output, workspace.Home) = (null, null);
+            Activate(workspace, workspace.Output ?? Focused);
+        }
+        Focused = workspace.Output!;
+    }
+
+    public void HideSpecial() => Special.Visible = false;
+
+    public void Assign(nint window, Workspace workspace)
+    {
+        foreach (var other in _all.Values) other.Windows.Remove(window);
+        workspace.Windows.Add(window);
+    }
+
+    /// <param name="preferred">The workspace to show if no other monitor has it.</param>
+    public void Add(Output output, string? preferred = null)
+    {
+        _outputs.Add(output);
+        Focused ??= output;
+        var returning = _all.Values.Where(w => !w.Visible && w.Home?.Device == output.Device).OrderByDescending(w => w.Home!.Value.Active).ToList();
+        foreach (var workspace in returning) (workspace.Output, workspace.Home) = (output, null);
+
+        var active = preferred is not null && !this[preferred].Visible ? this[preferred] : returning.FirstOrDefault();
+        for (int n = 1; active is null; n++)
+            if (this[n.ToString()] is { Visible: false, Windows.Count: 0 } free) active = free;
+        Activate(active, output);
+    }
+
+    /// <summary>The workspaces of an unplugged monitor move to another one and return when it does.</summary>
+    public void Remove(Output output)
+    {
+        if (_outputs.Count == 1) return;
+        _outputs.Remove(output);
+        if (Focused == output) Focused = _outputs[0];
+        foreach (var workspace in _all.Values.Where(w => w.Output == output))
+        {
+            workspace.Output = _outputs[0];
+            if (workspace.IsSpecial) continue;
+            if (workspace.Windows.Count > 0) workspace.Home ??= (output.Device, workspace.Visible);
+            workspace.Visible = false;
+        }
+    }
+
+    public void SetLayout(Workspace workspace, LayoutType type)
+    {
+        var layout = config.CreateLayout(type);
+        nint last = 0;
+        foreach (nint window in workspace.Layout.Windows.ToList())
+        {
+            layout.Add(window, last);
+            last = window;
+        }
+        (workspace.Layout, workspace.LayoutType) = (layout, type);
+    }
+
+    /// <summary>Rebuilds only layouts whose settings changed, because that resets their split ratios.</summary>
+    public void ApplyConfig(Config changed)
+    {
+        var old = config;
+        config = changed;
+        bool options = (old.SplitDirection, old.PreserveSplit, old.MasterRatio, old.MasterCount)
+            != (config.SplitDirection, config.PreserveSplit, config.MasterRatio, config.MasterCount);
+        foreach (var workspace in _all.Values)
+            if (options || old.LayoutFor(workspace.Name) != config.LayoutFor(workspace.Name))
+                SetLayout(workspace, config.LayoutFor(workspace.Name));
+    }
+
+    private static void Activate(Workspace workspace, Output output)
+    {
+        if (output.Active is { } previous) previous.Visible = false;
+        (output.Active, workspace.Output, workspace.Visible) = (workspace, output, true);
+    }
+}
