@@ -33,6 +33,7 @@ internal sealed unsafe partial class WindowManager
         (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
     ];
 
+    private readonly string _sessionPath;
     private readonly nint _messageWindow;
     private readonly Action<Keybind> _executeBind;
     private readonly WinEventProc _onWinEvent; // a field, so the GC cannot collect it while Windows holds it
@@ -52,8 +53,9 @@ internal sealed unsafe partial class WindowManager
     private POINT _cursor;
     private Rect _dragStart;
 
-    public WindowManager(Config config, nint messageWindow, Action<Keybind> executeBind)
+    public WindowManager(Config config, nint messageWindow, Action<Keybind> executeBind, string? sessionPath = null)
     {
+        _sessionPath = sessionPath ?? Session.FilePath;
         (_config, _messageWindow, _executeBind) = (config, messageWindow, executeBind);
         _onWinEvent = OnWinEvent;
         _spaces = new Workspaces(config);
@@ -77,9 +79,9 @@ internal sealed unsafe partial class WindowManager
             _eventHooks.Add(hook);
         }
         UpdateMouseTimer();
-        _systemAnimations = !SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, out int animations, 0) || animations != 0;
+        _systemAnimations = SystemAnimationsEnabled();
         _starting = true;
-        _session = Session.Load();
+        _session = Session.Load(_sessionPath);
         // After a reboot all of its windows are gone, and the last workspace means nothing any more.
         if (!_session.Windows.Any(e => IsSameWindow(e, (nint)e.Hwnd))) _session = new([], []);
         _spaces = new Workspaces(_config);
@@ -151,6 +153,18 @@ internal sealed unsafe partial class WindowManager
         _dirty.Add(_spaces.Special);
         foreach (var w in _windows.Values)
         {
+            if (w.Leaving && AnimationFor("workspaces", w) is null)
+            {
+                w.Motion = null;
+                w.Fade = null;
+                HideNow(w);
+            }
+            if (w.OnScreen && w.Motion is { } motion && AnimationFor("windows", w) is null)
+            {
+                w.Motion = null;
+                Request(w, motion.To);
+            }
+            if (!w.Leaving && w.Fade is not null && AnimationFor("fade", w) is null) w.Fade = null;
             UpdateLayer(w);
             UpdateOpacity(w);
             UpdateCorners(w);
@@ -159,6 +173,17 @@ internal sealed unsafe partial class WindowManager
         UpdateWallpapers();
         _events.Clear();
         Changed?.Invoke();
+    }
+
+    private static bool SystemAnimationsEnabled() =>
+        !SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, out int animations, 0) || animations != 0;
+
+    public void OnAnimationSettingChange()
+    {
+        bool enabled = SystemAnimationsEnabled();
+        if (enabled == _systemAnimations) return;
+        _systemAnimations = enabled;
+        if (_config.Animations is null) ApplyConfig(_config);
     }
 
     public void RestoreWindows()
@@ -176,11 +201,7 @@ internal sealed unsafe partial class WindowManager
         w.Fade = null;
         Restore(w);
         UpdateCorners(w, restore: true);
-        if (w.Layer is LayerState.Pending or LayerState.Ready)
-        {
-            w.Layer = LayerState.None;
-            w.LayerTask = w.LayerTask.ContinueWith(_ => Layered.Remove(w.Hwnd));
-        }
+        if (w.Layer is LayerState.Pending or LayerState.Ready) RemoveLayer(w);
     }
 
     public static List<nint> EnumerateWindows()
@@ -242,7 +263,7 @@ internal sealed unsafe partial class WindowManager
         bool shown = Window.IsShown(hwnd);
         if (!_windows.TryGetValue(hwnd, out var w))
         {
-            if (!shown || GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+            if (_spaces.Outputs.Count == 0 || !shown || GetAncestor(hwnd, GA_ROOT) != hwnd) return;
             var info = Window.Info(hwnd);
             var kind = WindowClassifier.Classify(info, _config);
             if (kind == WindowKind.Ignore) return;
@@ -258,7 +279,6 @@ internal sealed unsafe partial class WindowManager
             }
             UpdateLayer(w);
             UpdateCorners(w);
-            if (!_starting && w.Layer == LayerState.Pending) SaveSession(); // so that it is made visible again after a crash
         }
         // Showing and hiding takes the app a moment. Until then, being invisible does not mean that the app hid itself.
         if (w.Hidden || (_settling && !IsWindowVisible(hwnd)))
@@ -270,7 +290,12 @@ internal sealed unsafe partial class WindowManager
 
         Log.Debug($"{w} {(shown ? "shown" : "hidden")}");
         w.Shown = shown;
-        if (!shown) Untile(w);
+        if (!shown)
+        {
+            if (_gesture?.Window == w) _gesture = null;
+            w.Motion = null;
+            Untile(w);
+        }
         else
         {
             if (!w.Floating) Tile(w);
@@ -511,7 +536,14 @@ internal sealed unsafe partial class WindowManager
             UpdateMargins(w);
             w.Hidden = true;
         }
-        SaveSession(); // before hiding, see Session
+        if (!SaveSession() && hide.Count > 0)
+        {
+            // Never leave a window hidden without a durable recovery record.
+            foreach (var w in hide) w.Hidden = false;
+            Log.Error("Cannot record hidden windows. Restoring the desktop and exiting.");
+            PostMessage(_messageWindow, WM_CLOSE, 0, 0);
+            return;
+        }
         foreach (var w in hide) Leave(w);
         foreach (var w in _windows.Values) UpdateBorder(w);
         StartSettling();
@@ -582,13 +614,13 @@ internal sealed unsafe partial class WindowManager
         else Nudge(w, to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y, 0, 0);
     }
 
-    private void SaveSession() => new Session(
+    private bool SaveSession() => new Session(
         _spaces.Outputs.Select(o => o.Active.Name).ToList(),
         _windows.Values.Select(w =>
         {
             GetWindowThreadProcessId(w.Hwnd, out uint pid);
-            return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden, w.Layer is LayerState.Pending or LayerState.Ready);
-        }).ToList()).Save();
+            return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer);
+        }).ToList()).Save(_sessionPath);
 
     // ---- Tiling -------------------------------------------------------------------------------
 
@@ -751,7 +783,7 @@ internal sealed unsafe partial class WindowManager
         EnumDisplayMonitors(0, 0, (handle, _, _, _) => { handles.Add(handle); return true; }, 0);
         if (handles.Count == 0) return; // happens briefly while displays are being switched
 
-        _outputs.Clear();
+        Dictionary<nint, Output> current = [];
         List<Output> added = [];
         foreach (nint handle in handles)
         {
@@ -763,8 +795,11 @@ internal sealed unsafe partial class WindowManager
             output.Bounds = Window.ToRect(info.Monitor);
             output.WorkArea = Window.ToRect(info.Work);
             output.Scale = GetDpiForMonitor(handle, 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
-            _outputs[handle] = output;
+            current[handle] = output;
         }
+        if (current.Count == 0) return;
+        _outputs.Clear();
+        foreach (var pair in current) _outputs.Add(pair.Key, pair.Value);
         if (added.Count > 0) _spaces.Add(added, _starting ? _session.Visible : null);
         foreach (var gone in _spaces.Outputs.Except(_outputs.Values).ToList())
         {

@@ -143,9 +143,6 @@ internal static class Program
                 case WindowManager.FrameMessage:
                     _manager?.OnFrameMessage();
                     return 0;
-                case WindowManager.LayeredMessage:
-                    _manager?.OnLayered(wParam, lParam != 0);
-                    return 0;
                 case MainThread.Message:
                     MainThread.HandleMessage();
                     return 0;
@@ -171,6 +168,9 @@ internal static class Program
                 case WM_HOTKEY when wParam == HotkeyQuit:
                 case WM_CLOSE:
                     PostQuitMessage(0);
+                    return 0;
+                case WM_SETTINGCHANGE when wParam == SPI_SETCLIENTAREAANIMATION:
+                    _manager?.OnAnimationSettingChange();
                     return 0;
                 case WM_DISPLAYCHANGE:
                 case WM_SETTINGCHANGE when wParam == SPI_SETWORKAREA:

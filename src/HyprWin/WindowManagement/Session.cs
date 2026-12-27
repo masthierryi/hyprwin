@@ -14,41 +14,44 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
 {
     public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered);
 
-    private static readonly string FilePath = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, "session.json");
+    internal static readonly string FilePath = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, "session.json");
 
-    public static Session Load()
+    public static Session Load(string path)
     {
         try
         {
-            if (File.Exists(FilePath) && JsonSerializer.Deserialize<Session>(File.ReadAllText(FilePath)) is { Visible: not null, Windows: not null } session)
-                return session with { Visible = session.Visible.Where(n => Workspace.IsName(n) && n != Workspace.SpecialName).ToList() };
+            if (File.Exists(path) && JsonSerializer.Deserialize<Session>(File.ReadAllText(path)) is { Visible: not null, Windows: not null } session)
+                return new(session.Visible.Where(n => Workspace.IsName(n) && n != Workspace.SpecialName).ToList(),
+                    session.Windows.Where(w => w is { Hwnd: not 0, Pid: > 0 }).ToList());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
-            Log.Warn($"Cannot read {FilePath}: {e.Message}");
+            Log.Warn($"Cannot read {path}: {e.Message}");
         }
         return new([], []);
     }
 
-    public void Save()
+    public bool Save(string path)
     {
         try
         {
             // Never leaves a half-written file behind.
-            File.WriteAllText(FilePath + ".new", JsonSerializer.Serialize(this));
-            File.Move(FilePath + ".new", FilePath, overwrite: true);
+            File.WriteAllText(path + ".new", JsonSerializer.Serialize(this));
+            File.Move(path + ".new", path, overwrite: true);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Log.Error($"Cannot write {FilePath}, windows on other workspaces would stay hidden after a crash", e);
+            Log.Error($"Cannot write {path}", e);
+            return false;
         }
     }
 
     /// <summary>Shows the windows that a HyprWin that did not exit normally left hidden or translucent.</summary>
-    public static int Recover()
+    public static int Recover(string? path = null)
     {
         int count = 0;
-        foreach (var w in Load().Windows)
+        foreach (var w in Load(path ?? FilePath).Windows)
         {
             nint hwnd = (nint)w.Hwnd;
             if (GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != w.Pid) continue;

@@ -14,7 +14,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>A window that has not followed the last step gets the next one after this long, in ms.</summary>
     private const int SlowWindow = 100;
 
-    public const uint FrameMessage = WM_APP + 10, LayeredMessage = WM_APP + 11;
+    public const uint FrameMessage = WM_APP + 10;
 
     private (int X, int Y) _slide; // the direction in which new workspaces come in
 
@@ -140,6 +140,8 @@ internal sealed unsafe partial class WindowManager
         w.Border.Hide();
         if (!ShowWindowAsync(w.Hwnd, SW_HIDE))
         {
+            w.Fade = null;
+            SetAlpha(w, 1);
             Log.Warn($"Cannot hide {w}, it stays on every workspace. Is it running as administrator?");
             (w.Hidden, w.Sticky) = (false, true);
         }
@@ -248,6 +250,7 @@ internal sealed unsafe partial class WindowManager
         if (!w.Leaving) return;
         w.Motion = null;
         HideNow(w);
+        UpdateLayer(w);
         StartSettling();
     }
 
@@ -274,23 +277,42 @@ internal sealed unsafe partial class WindowManager
         if (wanted && w.Layer == LayerState.None)
         {
             w.Layer = LayerState.Pending;
-            byte alpha = Byte(w.Alpha);
-            w.LayerTask = w.LayerTask.ContinueWith(_ => PostMessage(_messageWindow, LayeredMessage, w.Hwnd, Layered.Add(w.Hwnd, alpha) ? 1 : 0));
+            // Start opaque. Only the manager can fade after journalling a successful style change.
+            w.LayerTask = w.LayerTask.ContinueWith(_ =>
+            {
+                w.OwnsLayer = Layered.Add(w.Hwnd, 255);
+                MainThread.Post(() => OnLayered(w));
+            });
         }
         else if (!wanted && w.Layer == LayerState.Ready && !w.Leaving)
         {
-            (w.Layer, w.Fade, w.Alpha) = (LayerState.None, null, 1);
-            w.LayerTask = Task.Run(() => Layered.Remove(w.Hwnd));
+            RemoveLayer(w);
         }
     }
 
-    public void OnLayered(nint hwnd, bool success)
+    private static void RemoveLayer(ManagedWindow w)
     {
-        if (!_windows.TryGetValue(hwnd, out var w) || w.Layer != LayerState.Pending) return;
-        w.Layer = success ? LayerState.Ready : LayerState.Refused;
-        if (!success) (w.Fade, w.Alpha) = (null, 1);
-        else if (w.Fade is null) SetAlpha(w, w.Alpha);
-        if (!success) Log.Debug($"{w} cannot be made translucent");
+        (w.Layer, w.Fade, w.Alpha) = (LayerState.None, null, 1);
+        w.LayerTask = w.LayerTask.ContinueWith(_ =>
+        {
+            if (w.OwnsLayer) Layered.Remove(w.Hwnd);
+            w.OwnsLayer = false;
+        });
+    }
+
+    private void OnLayered(ManagedWindow w)
+    {
+        if (_windows.GetValueOrDefault(w.Hwnd) != w || w.Layer != LayerState.Pending) return;
+        if (!w.OwnsLayer || !SaveSession())
+        {
+            if (w.OwnsLayer) RemoveLayer(w);
+            (w.Layer, w.Fade, w.Alpha) = (LayerState.Refused, null, 1);
+            Log.Debug($"{w} cannot be made translucent");
+            return;
+        }
+        w.Layer = LayerState.Ready;
+        UpdateLayer(w); // a reload may have disabled animations while the worker was running
+        if (w.Layer == LayerState.Ready) SetAlpha(w, w.Alpha);
     }
 
     private static void SetAlpha(ManagedWindow w, double alpha)

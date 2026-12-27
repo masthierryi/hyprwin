@@ -14,7 +14,9 @@ internal static class Layered
         int style = GetWindowLong(hwnd, GWL_EXSTYLE);
         if ((style & WS_EX_LAYERED) != 0 || IsHungAppWindow(hwnd)) return false;
         SetWindowLong(hwnd, GWL_EXSTYLE, style | (int)WS_EX_LAYERED);
-        return SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+        if (SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA)) return true;
+        if ((GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0) Remove(hwnd);
+        return false;
     }
 
     public static void Remove(nint hwnd)

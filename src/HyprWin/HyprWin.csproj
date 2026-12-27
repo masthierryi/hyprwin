@@ -14,6 +14,7 @@
     <Using Include="System.IO" /> <!-- WPF projects lose this one -->
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="HyprWin.DesktopTests" />
     <ProjectReference Include="../HyprWin.Core/HyprWin.Core.csproj" />
   </ItemGroup>
 </Project>

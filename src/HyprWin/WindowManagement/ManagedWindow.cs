@@ -77,6 +77,8 @@ internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace worksp
     /// <summary>Where a floating window belongs while it slides away.</summary>
     public Rect? Rest { get; set; }
 
+    // Written by the style worker. A pending request may have been refused by an already-layered app.
+    public volatile bool OwnsLayer;
     public LayerState Layer { get; set; }
     public Task LayerTask { get; set; } = Task.CompletedTask;
     public double Alpha { get; set; } = 1;

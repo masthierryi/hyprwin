@@ -17,7 +17,8 @@ internal sealed class FrameClock
                 _running.Wait();
                 if (DwmFlush() != 0) Thread.Sleep(15); // no desktop composition right now, e.g. on the lock screen
                 // Never more than one in the queue, so a busy main thread skips frames instead of falling behind.
-                if (Interlocked.Exchange(ref _pending, 1) == 0) PostMessage(target, message, 0, 0);
+                if (Interlocked.Exchange(ref _pending, 1) == 0 && !PostMessage(target, message, 0, 0))
+                    FrameHandled();
             }
         })
         { IsBackground = true, Name = "frame clock" }.Start();
