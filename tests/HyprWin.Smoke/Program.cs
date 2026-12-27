@@ -12,14 +12,19 @@ int failures = 0;
 WndProc proc = (hwnd, msg, w, l) => DefWindowProc(hwnd, msg, w, l);
 RegisterClass("HyprWinSmoke", proc);
 
-// Other windows would be tiled among ours, so get them out of the way for the duration of the test.
-List<nint> others = [];
-EnumWindows((hwnd, _) =>
+// This test sends global keyboard and mouse input. Only run on a disposable interactive desktop.
+if (args.Length == 0 || (!args.Contains("--interactive") && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true"))
 {
-    if (Window.IsShown(hwnd) && WindowClassifier.Classify(Window.Info(hwnd), new Config()) != WindowKind.Ignore) others.Add(hwnd);
-    return true;
-}, 0);
-foreach (nint w in others) ShowWindowAsync(w, SW_SHOWMINNOACTIVE);
+    Console.Error.WriteLine("Use HyprWin.DesktopTests locally. For global input pass <exe> [animations] --interactive on a disposable desktop.");
+    return 2;
+}
+if (Mutex.TryOpenExisting(@"Local\HyprWin", out var existing))
+{
+    existing.Dispose();
+    Console.Error.WriteLine("HyprWin is already running.");
+    return 2;
+}
+GetCursorPos(out var initialCursor);
 
 nint a = Open("A", WS_OVERLAPPEDWINDOW, 60), b = Open("B", WS_OVERLAPPEDWINDOW, 120), c = Open("C", WS_OVERLAPPEDWINDOW, 180);
 nint dialog = Open("Dialog", WS_CAPTION | WS_SYSMENU, 240);
@@ -29,7 +34,10 @@ var before = all.ToDictionary(w => w, Window.OuterRect);
 
 string configPath = Path.Combine(Directory.CreateTempSubdirectory("hyprwin-smoke-").FullName, "init.lua");
 bool animations = args.Contains("animations");
-void Configure(string lua) => File.WriteAllText(configPath, $"config = {{ animations = {(animations ? "true" : "false")} }}\n{lua}");
+void Configure(string lua) => File.WriteAllText(configPath, $"config = {{ animations = {(animations ? "true" : "false")} }}\n"
+    + "windowrule('ignore', { title = '' })\n"
+    + "windowrule('tile', { class = 'HyprWinSmoke' })\n"
+    + "windowrule('float', { class = 'HyprWinSmoke', title = 'Dialog' })\n" + lua);
 nint Banner() => FindWindowEx(0, 0, "HyprWinBanner", null);
 Configure("");
 
@@ -139,6 +147,25 @@ try
     Check("dragging an edge resizes both sides of the split", () =>
         Tiled(a, b, c, d) && Math.Abs(Window.Frame(l).Right - fl.Right + 60) <= 1 && Math.Abs(Window.Frame(r).X - fr.X + 60) <= 1);
 
+    // Start inside the client area, not on Windows' native title bar or resize handles.
+    (l, r) = LeftAndRightNeighbours(a, b, c, d);
+    (fl, fr) = (Window.Frame(l), Window.Frame(r));
+    ModDrag(fl.X + fl.Width / 2, fl.Y + fl.Height / 2, fr.X + fr.Width / 2, fr.Y + fr.Height / 2, false);
+    Check("SUPER+left drag swaps tiles from the client area", () => Window.Frame(l) == fr && Window.Frame(r) == fl);
+    ModDrag(fl.Right - 45, fl.Y + fl.Height / 2, fl.Right - 5, fl.Y + fl.Height / 2, true);
+    Check("SUPER+right drag changes the split", () => Tiled(a, b, c, d) && Math.Abs(Window.Frame(r).Right - fl.Right - 40) <= 1);
+
+    Focus(r);
+    Press(Win, 'V');
+    Check("float before dragging", () => Unmoved(r));
+    var floatFrame = Window.Frame(r);
+    ModDrag(floatFrame.X + 50, floatFrame.Y + 55, floatFrame.X + 85, floatFrame.Y + 75, false);
+    Check("modifier release before button up finishes the floating move", () => Window.Frame(r) == floatFrame.Moved(35, 20));
+    ModDrag(floatFrame.X + 85, floatFrame.Y + 75, floatFrame.X + 50, floatFrame.Y + 55, false);
+    Check("return floating window", () => Unmoved(r));
+    Press(Win, 'V');
+    Check("retile after dragging", () => Tiled(a, b, c, d));
+
     ShowWindowAsync(dialog, SW_SHOWNOACTIVATE);
     ShowWindowAsync(tool, SW_SHOWNOACTIVATE);
     Configure("""
@@ -217,10 +244,11 @@ try
     Check("escape closes it and the focus goes back", () => Launcher() == 0 && GetForegroundWindow() == x);
     Press(Win, 'R');
     Check("(open again)", () => Launcher() != 0 && GetForegroundWindow() == Launcher());
+    var existingMaps = Process.GetProcessesByName("charmap").Select(p => p.Id).ToHashSet();
     foreach (char key in "CHARMAP") Press(key);
     Press(0x0D);
-    Check("typing a name and enter starts the app", () => Launcher() == 0 && Process.GetProcessesByName("charmap").Length == 1);
-    foreach (var process in Process.GetProcessesByName("charmap")) process.Kill();
+    Check("typing a name and enter starts the app", () => Launcher() == 0 && Process.GetProcessesByName("charmap").Any(p => !existingMaps.Contains(p.Id)));
+    foreach (var process in Process.GetProcessesByName("charmap").Where(p => !existingMaps.Contains(p.Id))) process.CloseMainWindow();
     Check("(it is gone)", () => Tiled(a, b, c, d));
 
     if (Environment.GetEnvironmentVariable("CI") is not null) // do not change the wallpaper of a developer
@@ -312,7 +340,7 @@ try
 finally
 {
     if (!hyprwin.HasExited) hyprwin.Kill();
-    foreach (nint w in others) ShowWindowAsync(w, SW_SHOWNOACTIVATE);
+    SetCursorPos(initialCursor.X, initialCursor.Y);
 }
 Console.WriteLine(failures == 0 ? "All passed" : $"{failures} FAILED");
 GC.KeepAlive(proc);
@@ -454,6 +482,22 @@ static void Drag(int x1, int y1, int x2, int y2)
     Mouse(x1, y1, Down);
     for (int i = 1; i <= 10; i++) Mouse(x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10, 0);
     Mouse(x2, y2, Up);
+}
+
+static void ModDrag(int x1, int y1, int x2, int y2, bool resize)
+{
+    Mouse(x1, y1, 0);
+    SendKeys(0, (Win, false));
+    try
+    {
+        Mouse(x1, y1, resize ? 8u : 2u);
+        for (int i = 1; i <= 8; i++) Mouse(x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8, 0);
+    }
+    finally
+    {
+        SendKeys(0, (Win, true));
+        Mouse(x2, y2, resize ? 16u : 4u);
+    }
 }
 
 static void Press(params ushort[] keys)

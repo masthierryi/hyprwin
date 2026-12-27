@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using HyprWin.Core;
+using HyprWin.Win32;
+using HyprWin.WindowManagement;
+using static HyprWin.Win32.Native;
+
+namespace HyprWin.DesktopTests;
+
+internal static partial class Program
+{
+    [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
+    private static partial int PeekMessage(out MSG message, nint window, uint min, uint max, uint remove);
+
+    private static readonly WndProc Proc = Message;
+    private static WindowManager? _manager;
+    private static bool _closeRequested;
+    private static readonly string Journal = Path.Combine(Path.GetTempPath(), $"hyprwin-tests-{Guid.NewGuid():N}.json");
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Length == 0) return PrivateDesktop.Run();
+        try
+        {
+            PrivateDesktop.Verify(args[1]);
+            RegisterClass("HyprWinFixture", Proc);
+            nint target = CreateWindowEx(0, "HyprWinFixture", "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
+            MainThread.Start(target);
+            Test(target);
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine(e);
+            return 1;
+        }
+        finally
+        {
+            _manager?.Stop();
+            File.Delete(Journal);
+        }
+    }
+
+    private static nint Message(nint hwnd, uint msg, nint w, nint l)
+    {
+        switch (msg)
+        {
+            case WM_CLOSE: _closeRequested = true; return 0;
+            case MainThread.Message: MainThread.HandleMessage(); return 0;
+            case WindowManager.FrameMessage: _manager?.OnFrameMessage(); return 0;
+            case WM_TIMER: _manager?.OnTimer(w); return 0;
+            default: return DefWindowProc(hwnd, msg, w, l);
+        }
+    }
+
+    private static nint Open(string name, int offset, uint style = 0)
+    {
+        var result = new TaskCompletionSource<nint>();
+        new Thread(() =>
+        {
+            var hwnd = CreateWindowEx(style, "HyprWinFixture", name, 0x10CF0000, offset, offset, 420, 320, 0, 0, GetModuleHandle(0), 0);
+            result.SetResult(hwnd);
+            RunMessageLoop();
+        }) { IsBackground = true }.Start();
+        return result.Task.Result;
+    }
+
+    private static void Check(string label, Func<bool> ok)
+    {
+        var clock = Stopwatch.StartNew();
+        do
+        {
+            while (PeekMessage(out var msg, 0, 0, 0, 1) != 0) DispatchMessage(msg);
+            if (ok())
+            {
+                Console.WriteLine($"ok  {label}");
+                return;
+            }
+            Thread.Sleep(5);
+        } while (clock.ElapsedMilliseconds < 4000);
+        throw new InvalidOperationException($"Failed: {label}");
+    }
+
+    private static POINT Center(Rect r) => new() { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 };
+
+    private static void Test(nint target)
+    {
+        nint a = Open("First", 50), b = Open("Second", 100), f = Open("Floating", 150, WS_EX_LAYERED);
+        SetLayeredWindowAttributes(f, 0, 197, LWA_ALPHA);
+        var original = (Window.OuterRect(a), Window.OuterRect(b));
+        bool AppAlpha() => GetLayeredWindowAttributes(f, out _, out byte alpha, out _) && alpha == 197;
+        var config = new Config
+        {
+            FocusFollowsMouse = false, Animations = false, SplitDirection = SplitDirection.Right,
+            WindowRules = [new(WindowKind.Float, Title: "Floating")],
+        };
+        File.WriteAllText(Journal, """{"Visible":["bad",null,"special","2"],"Windows":[null,{}]}""");
+        var saved = Session.Load(Journal);
+        Check("reject malformed recovery entries", () => saved.Windows.Count == 0 && saved.Visible.SequenceEqual(["2"]));
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        Check("tile real windows", () => Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X);
+        if (Window.Frame(a).X > Window.Frame(b).X)
+        {
+            (a, b) = (b, a);
+            original = (original.Item2, original.Item1);
+        }
+        void Drag(nint window, POINT start, POINT end, bool resize)
+        {
+            wm.OnPointer(new(window, start, resize ? WM_RBUTTONDOWN : WM_LBUTTONDOWN));
+            wm.OnPointer(new(0, end, resize ? WM_RBUTTONUP : WM_LBUTTONUP));
+        }
+        var left = Window.Frame(a);
+        var right = Window.Frame(b);
+        Drag(a, Center(left), Center(right), false);
+        Check("drop swaps both tiles", () => Window.Frame(a) == right && Window.Frame(b) == left);
+        Drag(a, Center(right), Center(right.Moved(-50, 0)), true);
+        Check("drag resizes split", () => Window.Frame(a).X == right.X - 50 && Window.Frame(b).Right == left.Right - 50);
+        var floating = Window.Frame(f);
+        Drag(f, Center(floating), Center(floating.Moved(35, 20)), false);
+        Check("move floating window", () => Window.Frame(f) == floating.Moved(35, 20));
+        var position = Window.Frame(f);
+        Drag(f, Center(position), Center(position.Moved(45, 30)), true);
+        Check("resize floating window", () => Window.Frame(f) == position with { Width = position.Width + 45, Height = position.Height + 30 });
+
+        wm.ApplyConfig(config with { Animations = true });
+        Check("journal only our layers", () => Session.Load(Journal).Windows.Count(w => w.Layered) == 2 && AppAlpha());
+        wm.OnPointer(new(a, Center(Window.Frame(a)), WM_MOUSEWHEEL, -1));
+        Check("wheel switches and hides windows", () => !IsWindowVisible(a) && !IsWindowVisible(b));
+        wm.OnPointer(new(0, default, WM_MOUSEWHEEL, 1));
+        Check("desktop wheel brings them back", () => IsWindowVisible(a) && IsWindowVisible(b));
+        for (int i = 0; i < 10; i++) wm.Execute("workspace", i % 2 == 0 ? "2" : "1");
+        Check("interrupted fades recover", () => GetLayeredWindowAttributes(a, out _, out byte alpha, out _) && alpha == 255 && IsWindowVisible(a));
+        wm.Execute("workspace", "2");
+        wm.ApplyConfig(config);
+        Check("disable animations during exit", () => !IsWindowVisible(a) && !IsWindowVisible(b)
+            && (GetWindowLong(a, GWL_EXSTYLE) & WS_EX_LAYERED) == 0);
+        wm.Execute("workspace", "1");
+        Check("show after reduced motion", () => IsWindowVisible(a) && IsWindowVisible(b) && AppAlpha());
+        wm.ApplyConfig(config with { Animations = true });
+        Check("resume animations", () => Session.Load(Journal).Windows.Count(w => w.Layered) == 2);
+        wm.Execute("workspace", "2");
+        Check("hide before stop", () => !IsWindowVisible(a) && !IsWindowVisible(f));
+        wm.Stop();
+        Check("restore placements and preserve app opacity", () => IsWindowVisible(a) && IsWindowVisible(b) && IsWindowVisible(f)
+            && (Window.OuterRect(a), Window.OuterRect(b)) == original && AppAlpha() && (GetWindowLong(a, GWL_EXSTYLE) & WS_EX_LAYERED) == 0);
+
+        wm.ApplyConfig(config);
+        wm.Start();
+        wm.Execute("workspace", "1");
+        Check("resume restores workspace", () => IsWindowVisible(a) && IsWindowVisible(b));
+        Directory.CreateDirectory(Journal + ".new"); // force an atomic save failure
+        try
+        {
+            wm.Execute("workspace", "2");
+            Check("exit without hiding if recovery file is unwritable", () => _closeRequested && IsWindowVisible(a) && IsWindowVisible(b));
+        }
+        finally { Directory.Delete(Journal + ".new"); }
+        wm.Stop();
+    }
+}
