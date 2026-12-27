@@ -14,7 +14,7 @@ internal static partial class Program
 
     private static readonly WndProc Proc = Message;
     private static WindowManager? _manager;
-    private static bool _closeRequested;
+    private static bool _closeRequested, _client;
     private static readonly string Journal = Path.Combine(Path.GetTempPath(), $"hyprwin-tests-{Guid.NewGuid():N}.json");
 
     [STAThread]
@@ -25,9 +25,18 @@ internal static partial class Program
         {
             PrivateDesktop.Verify(args[1]);
             RegisterClass("HyprWinFixture", Proc);
+            if (args[0] == "--client")
+            {
+                _client = true;
+                nint client = CreateWindowEx(0, "HyprWinFixture", "Client", 0x10CF0000, 50, 50, 420, 320, 0, 0, GetModuleHandle(0), 0);
+                if (client == 0) return 1;
+                SetTimer(client, 1, 30000, 0);
+                RunMessageLoop();
+                return 0;
+            }
             nint target = CreateWindowEx(0, "HyprWinFixture", "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
             MainThread.Start(target);
-            Test(target);
+            Test(target, args[1]);
             return 0;
         }
         catch (Exception e)
@@ -44,6 +53,12 @@ internal static partial class Program
 
     private static nint Message(nint hwnd, uint msg, nint w, nint l)
     {
+        if (_client && msg is WM_CLOSE or WM_TIMER)
+        {
+            DestroyWindow(hwnd);
+            PostQuitMessage(0);
+            return 0;
+        }
         switch (msg)
         {
             case WM_CLOSE: _closeRequested = true; return 0;
@@ -84,7 +99,7 @@ internal static partial class Program
 
     private static POINT Center(Rect r) => new() { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 };
 
-    private static void Test(nint target)
+    private static void Test(nint target, string desktop)
     {
         nint a = Open("First", 50), b = Open("Second", 100), f = Open("Floating", 150, WS_EX_LAYERED);
         SetLayeredWindowAttributes(f, 0, 197, LWA_ALPHA);
@@ -185,6 +200,53 @@ internal static partial class Program
         wm.Execute("workspace", "1");
         Check("resume restores workspace", () => IsWindowVisible(a) && IsWindowVisible(b));
         Check("resume restores split and slot order", () => (Window.Frame(a), Window.Frame(b)) == pair);
+        if (!wm.Execute("togglegroup", "", a)) throw new Exception("could not group");
+        Check("only the selected tab is visible and other tab is recoverable", () => IsWindowVisible(a) && !IsWindowVisible(b)
+            && Session.Load(Journal).Windows.Any(w => w.Hwnd == b && w.Hidden));
+        var grouped = Window.Frame(a);
+        wm.Execute("changegroupactive", "next", a);
+        Check("tab switch reuses slot", () => !IsWindowVisible(a) && IsWindowVisible(b) && Window.Frame(b) == grouped
+            && wm.FocusedOutput()?.Tabs.Count == 2);
+        wm.Stop();
+        Check("stop shows every tab", () => IsWindowVisible(a) && IsWindowVisible(b));
+        wm.Start();
+        Check("restore group and active tab", () => !IsWindowVisible(a) && IsWindowVisible(b) && Window.Frame(b) == grouped);
+        wm.Execute("focuswindow", a.ToString());
+        Check("focuswindow selects hidden tab", () => IsWindowVisible(a) && !IsWindowVisible(b));
+        wm.Execute("ungroup", "", a);
+        Check("ungroup splits the slot", () => IsWindowVisible(a) && IsWindowVisible(b) && Window.Frame(a) != Window.Frame(b));
+        wm.Execute("groupwindow", "next", b);
+        wm.Execute("movetoworkspacesilent", "2", b);
+        Check("moving a tab promotes the next member", () => IsWindowVisible(a) && !IsWindowVisible(b) && Window.Frame(a) == grouped);
+        wm.Execute("workspace", "2");
+        Check("moved tab visible on destination", () => !IsWindowVisible(a) && IsWindowVisible(b));
+        wm.Execute("movetoworkspace", "1", b);
+        Check("rejoin workspace", () => IsWindowVisible(a) && IsWindowVisible(b));
+        // This client really delivers WinEvents. No synthetic Sync or config reload is involved.
+        using (var process = PrivateDesktop.OpenClient(desktop))
+        {
+            try
+            {
+                nint client = 0;
+                Check("manage a new cross-process window", () =>
+                {
+                    client = WindowManager.EnumerateWindows().FirstOrDefault(h =>
+                        GetWindowThreadProcessId(h, out uint pid) != 0 && pid == process.Id && Window.Title(h) == "Client");
+                    return client != 0 && Session.Load(Journal).Windows.Any(e => e.Hwnd == client) && Window.Frame(client).Width != 420;
+                });
+                var beforeMinimize = (Window.Frame(a), Window.Frame(b), Window.Frame(client));
+                ShowWindowAsync(client, SW_SHOWMINNOACTIVE);
+                Check("native minimize event releases space", () => IsIconic(client) && (Window.Frame(a), Window.Frame(b)) != (beforeMinimize.Item1, beforeMinimize.Item2));
+                ShowWindowAsync(client, SW_SHOWNOACTIVATE);
+                Check("native restore event preserves layout", () => Window.IsShown(client) && (Window.Frame(a), Window.Frame(b), Window.Frame(client)) == beforeMinimize);
+                wm.Execute("togglegroup", "", client);
+                Check("client becomes active tab", () => IsWindowVisible(client) && IsWindowVisible(a) != IsWindowVisible(b));
+                PostMessage(client, WM_CLOSE, 0, 0);
+                Check("native destroy event brings back sibling", () => process.HasExited && IsWindowVisible(a) && IsWindowVisible(b)
+                    && !Session.Load(Journal).Windows.Any(w => w.Hwnd == client));
+            }
+            finally { if (!process.HasExited) process.Kill(); }
+        }
         int callbacks = 0, depth = 0, maxDepth = 0;
         void Loop(ManagerEvent e)
         {

@@ -39,10 +39,15 @@ internal sealed unsafe partial class WindowManager
                 if ((selected?.Workspace ?? _spaces.Focused.Active).Layout is DwindleLayout d)
                     d.Preselect = Enum.TryParse<Direction>(arg, true, out var side) ? side : null;
                 break;
+            case "togglegroup" or "groupwindow" or "ungroup" or "changegroupactive":
+                if (selected is null || !GroupCommand(selected, command, arg)) return false;
+                break;
             case "focuswindow":
                 if (_windows.GetValueOrDefault((nint)long.Parse(arg)) is not { Shown: true, Sticky: false } focus) return false;
+                if (!IsWindowEnabled(focus.Hwnd)) return false;
+                SelectTab(focus);
                 focus.Workspace.LastFocused = focus.Hwnd;
-                if (!focus.OnScreen) SwitchTo(focus.Workspace);
+                if (!focus.OnScreen || _tabsChanged) SwitchTo(focus.Workspace);
                 else Focus(focus);
                 break;
             case "cycle": Cycle(selected, arg.ToLowerInvariant()); break;
@@ -182,12 +187,9 @@ internal sealed unsafe partial class WindowManager
         if (target == source || w.Sticky) return;
         w.Pin = null;
         MoveToWorkspace(w, target);
+        target.LastFocused = w.Hwnd;
         if (follow) SwitchTo(target);
-        else
-        {
-            target.LastFocused = w.Hwnd;
-            ShowAndHide(source);
-        }
+        else ShowAndHide(source);
     }
 
     private void ToggleSpecial()

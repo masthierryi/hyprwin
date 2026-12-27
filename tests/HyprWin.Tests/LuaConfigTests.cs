@@ -99,7 +99,7 @@ public sealed class LuaConfigTests : IDisposable
     [InlineData("animation('windows', { curve = 'nope' })", "init.lua:1: curve must be the name of a curve: linear,")]
     [InlineData("animation('workspaces', { style = 'spin' })", "init.lua:1: style must be \"slide\" or \"fade\", not \"spin\"")]
     [InlineData("config = { active_border = {} }", "config.active_border must be one to ten colours")]
-    [InlineData("bar = { right = { 'clok' } }", "bar.right must be a list of workspaces, title, layout, clock, cpu, memory, battery, or tables")]
+    [InlineData("bar = { right = { 'clok' } }", "bar.right must be a list of workspaces, tabs, title, layout, clock, cpu, memory, battery, or tables")]
     [InlineData("bar = { height = 5 }", "bar.height must be a number from 16 to 200, not \"5\"")]
     [InlineData("windowrule('float')", "init.lua:1: windowrule() needs")]
     [InlineData("exec('notepad.exe')", "init.lua:1: commands can only run inside")]

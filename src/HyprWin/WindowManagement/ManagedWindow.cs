@@ -42,13 +42,14 @@ internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace worksp
     /// <summary>The app wants it on screen: not minimized, not closed to the tray. Stays true while its workspace is hidden.</summary>
     public bool Shown { get; set; }
 
-    /// <summary>We hid it, because its workspace is not visible.</summary>
+    /// <summary>We hid it, because its workspace or tab is not visible.</summary>
     public bool Hidden { get; set; }
 
     /// <summary>Windows does not let us control it (it runs as administrator), so it stays on screen on every workspace.</summary>
     public bool Sticky { get; set; }
 
-    public bool OnScreen => Shown && (Sticky || Workspace.Visible);
+    public WindowGroup? Group { get; set; }
+    public bool OnScreen => Shown && (Sticky || (Workspace.Visible && (Group is null || Group.Active == this)));
 
     /// <summary>We made it cover the monitor. Apps that do so themselves (F11) are detected separately.</summary>
     public bool Fullscreen { get; set; }

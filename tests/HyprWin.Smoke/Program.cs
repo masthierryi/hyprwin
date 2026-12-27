@@ -217,6 +217,12 @@ try
     Check("it can ask for the windows", () => Ask("windows") is var json && json.Contains("\"title\":\"Dialog\"") && json.Contains($"\"hwnd\":{x}"));
     Check("and for the monitors", () => Ask("monitors").Contains("\"number\":1") && Ask("activewindow").Contains($"\"hwnd\":{x}"));
     Check("mistakes get an error", () => Ask("dispatch movefocus sideways").StartsWith("{\"error\"") && Ask("nonsense").StartsWith("{\"error\""));
+    Check("targeted close is refused", () => Ask($"dispatchwindow {x} close").StartsWith("{\"error\""));
+    Ask($"dispatchwindow {x} togglegroup");
+    Check("groups report the active member", () => Ask("windows").Contains($"\"groupActive\":{x}")
+        && new[] { a, b, c, d }.Count(IsWindowVisible) == 3);
+    Ask($"dispatchwindow {x} ungroup");
+    Check("ungroup restores all tiles", () => Tiled(a, b, c, d));
     Ask("dispatch workspace 4");
     Check("it can switch workspaces", () => Hidden(a, b, c, d) && Event("\"workspace\":\"4\"") && Ask("workspaces").Contains("\"name\":\"4\",\"visible\":true"));
     Ask("dispatch workspace 1");

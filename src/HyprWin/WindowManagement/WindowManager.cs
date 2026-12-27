@@ -143,6 +143,11 @@ internal sealed unsafe partial class WindowManager
 
         foreach (var w in _windows.Values.ToList())
         {
+            if (!IsWindow(w.Hwnd))
+            {
+                Forget(w);
+                continue;
+            }
             var kind = WindowClassifier.Classify(w.Info, config);
             if (kind == WindowClassifier.Classify(w.Info, old)) continue; // keeps manually toggled windows as they are
             if (kind == WindowKind.Ignore)
@@ -301,6 +306,7 @@ internal sealed unsafe partial class WindowManager
         {
             if (_gesture?.Window == w) _gesture = null;
             w.Motion = null;
+            DetachTab(w);
             if (w.Tiled)
             {
                 w.Workspace.Suspend(hwnd, true);
@@ -416,7 +422,11 @@ internal sealed unsafe partial class WindowManager
             SaveSession();
             return;
         }
-        if (id == MouseTimer) OnMouseTimer();
+        if (id == MouseTimer)
+        {
+            OnMouseTimer(); // foreground changes arrive as separate events
+            return;
+        }
         else if (id == SettleTimer) Settle();
         else if (id == FrameTimer)
         {
@@ -554,6 +564,7 @@ internal sealed unsafe partial class WindowManager
     /// <param name="focus">The workspace to give the focus to, if any.</param>
     private void ShowAndHide(Workspace? focus = null)
     {
+        _tabsChanged = false;
         foreach (var pinned in _windows.Values.Where(w => w.Pin is not null))
         {
             var screen = _spaces.Outputs.Contains(pinned.Pin!) ? pinned.Pin! : _spaces.Focused;
@@ -606,6 +617,7 @@ internal sealed unsafe partial class WindowManager
         if (strays.Find(w => w.Hwnd == GetForegroundWindow()) is { } activated)
         {
             // For example a link that opened in a browser on another workspace.
+            SelectTab(activated);
             activated.Workspace.LastFocused = activated.Hwnd;
             SwitchTo(activated.Workspace);
             return;
@@ -667,6 +679,7 @@ internal sealed unsafe partial class WindowManager
             if (saved.GetValueOrDefault(space.Name) is not { State: not null } entry) continue;
             if (!space.Visible && entry.Device is not null)
                 _spaces.RestoreOutput(space, entry.Device);
+            RestoreGroups(space, entry.Groups ?? []);
             if (space.Windows.Contains((nint)entry.Focus)) space.LastFocused = (nint)entry.Focus;
             if (entry.Default == _config.LayoutFor(space.Name) && space.Layout.Windows.All(hwnd =>
                 _session.Windows.Any(e => e.Hwnd == hwnd && e.Workspace == space.Name && IsSameWindow(e, hwnd))))
@@ -689,7 +702,7 @@ internal sealed unsafe partial class WindowManager
         {
             Displays = _spaces.Outputs.ToDictionary(o => o.Device, o => o.Active.Name),
             Layouts = _spaces.All.Where(s => s.Windows.Count != 0).ToDictionary(s => s.Name, s =>
-                new Session.SavedLayout(_config.LayoutFor(s.Name), s.Layout.Capture(), s.LastFocused, s.Output?.Device)),
+                new Session.SavedLayout(_config.LayoutFor(s.Name), s.Layout.Capture(), s.LastFocused, s.Output?.Device, CaptureGroups(s))),
         };
         return session.Save(_sessionPath);
     }
@@ -721,6 +734,7 @@ internal sealed unsafe partial class WindowManager
 
     private void Untile(ManagedWindow w)
     {
+        DetachTab(w);
         if (!w.Tiled) return;
         w.Tiled = false;
         w.Workspace.Suspend(w.Hwnd, false);
@@ -730,7 +744,8 @@ internal sealed unsafe partial class WindowManager
 
     private void Finish()
     {
-        ArrangeDirty();
+        if (_tabsChanged) ShowAndHide();
+        else ArrangeDirty();
         if (_deliveringEvents) return;
         // A Lua callback may dispatch another command. Drain its events after it returns so that
         // a circular binding cannot recurse through the Lua and native stacks.

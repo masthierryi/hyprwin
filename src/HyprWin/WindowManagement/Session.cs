@@ -13,7 +13,8 @@ namespace HyprWin.WindowManagement;
 /// </summary>
 internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Session.Entry> Windows)
 {
-    public sealed record SavedLayout(LayoutType Default, LayoutState State, long Focus, string? Device);
+    public sealed record SavedGroup(long Active, long[] Members);
+    public sealed record SavedLayout(LayoutType Default, LayoutState State, long Focus, string? Device, SavedGroup[]? Groups = null);
     public Dictionary<string, SavedLayout>? Layouts { get; init; }
     public Dictionary<string, string>? Displays { get; init; }
 

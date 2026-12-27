@@ -38,6 +38,23 @@ internal static unsafe partial class PrivateDesktop
     [LibraryImport("kernel32.dll")]
     private static partial int GetExitCodeProcess(nint process, out int code);
 
+    public static System.Diagnostics.Process OpenClient(string name)
+    {
+        string command = $"\"{Environment.ProcessPath}\" --client {name}";
+        fixed (char* desktopName = name, line = (command + '\0').ToCharArray())
+        {
+            var startup = new Startup { Size = sizeof(Startup), Desktop = desktopName };
+            if (CreateProcess(0, line, 0, 0, 0, 0, 0, 0, startup, out var child) == 0)
+                throw new Win32Exception();
+            try { return System.Diagnostics.Process.GetProcessById((int)child.ProcessId); }
+            finally
+            {
+                CloseHandle(child.Thread);
+                CloseHandle(child.Process);
+            }
+        }
+    }
+
     public static int Run()
     {
         string name = $"HyprWin-{Guid.NewGuid():N}";

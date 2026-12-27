@@ -10,6 +10,10 @@ public static class Commands
         ["pseudo"] = [""],
         ["centerwindow"] = [""],
         ["cycle"] = ["next", "prev", "last"],
+        ["togglegroup"] = [""],
+        ["groupwindow"] = [.. Enum.GetNames<Direction>(), "next"],
+        ["ungroup"] = [""],
+        ["changegroupactive"] = ["prev", "next"],
         ["swapsplit"] = [""],
         ["preselect"] = [.. Enum.GetNames<Direction>(), "cancel"],
         ["focusmonitor"] = null,
@@ -33,6 +37,7 @@ public static class Commands
 
     public static bool CanTarget(string command) => command is "pin" or "pseudo" or "centerwindow" or "togglefloating"
         or "fullscreen" or "movewindow" or "resize" or "movetoworkspace" or "movetoworkspacesilent"
+        or "togglegroup" or "groupwindow" or "ungroup" or "changegroupactive"
         or "movetomonitor" or "togglesplit" or "swapsplit";
 
     /// <summary>What is wrong with a command, or null.</summary>

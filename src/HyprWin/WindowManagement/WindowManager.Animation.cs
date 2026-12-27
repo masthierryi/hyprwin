@@ -126,9 +126,10 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Hides a window whose workspace is no longer visible.</summary>
     private void Leave(ManagedWindow w)
     {
-        if (w.Layer != LayerState.Ready || AnimationFor("workspaces", w) is not { } animation)
+        if (w.Group is not null || w.Layer != LayerState.Ready || AnimationFor("workspaces", w) is not { } animation)
         {
             w.Motion = null;
+            w.Fade = null;
             HideNow(w);
             return;
         }
@@ -153,6 +154,11 @@ internal sealed unsafe partial class WindowManager
             SetAlpha(w, 1);
             Log.Warn($"Cannot hide {w}, it stays on every workspace. Is it running as administrator?");
             (w.Hidden, w.Sticky) = (false, true);
+            if (w.Group is not null)
+            {
+                Untile(w);
+                w.Floating = true;
+            }
         }
         if (w.Rest is { } rest) Request(w, rest);
         w.Rest = null;
