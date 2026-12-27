@@ -13,8 +13,11 @@ public enum SplitDirection { Auto, Right, Down }
 /// <summary>A key chord and what it does: a command, or a Lua function. <paramref name="Key"/> is a Win32 virtual-key code.</summary>
 public sealed record Keybind(Modifiers Mods, int Key, string Command, string Arg = "", Action? Callback = null);
 
-/// <summary>Says how to treat matching windows, or on which workspace they open. A null process, class or title matches everything.</summary>
-public sealed record WindowRule(WindowKind? Kind, string? Process = null, string? Class = null, string? Title = null, string? Workspace = null)
+/// <summary>
+/// One thing to do with matching windows; the other effects are null or false. A null process, class or title matches everything.
+/// </summary>
+public sealed record WindowRule(WindowKind? Kind, string? Process = null, string? Class = null, string? Title = null,
+    string? Workspace = null, double? Opacity = null, bool NoAnimation = false)
 {
     public bool Matches(WindowInfo w) =>
         (Process is null || Process.Equals(w.Process, StringComparison.OrdinalIgnoreCase))
@@ -47,9 +50,41 @@ public sealed record Config
     /// <summary>Move the mouse along when the focus is moved with the keyboard.</summary>
     public bool CursorWarping { get; init; }
 
-    // 0xRRGGBB
-    public uint ActiveBorder { get; init; } = 0x89b4fa;
-    public uint InactiveBorder { get; init; } = 0x45475a;
+    public Gradient ActiveBorder { get; init; } = new(45, 0x89b4fa);
+    public Gradient InactiveBorder { get; init; } = new(45, 0x45475a);
+
+    public double ActiveOpacity { get; init; } = 1;
+    public double InactiveOpacity { get; init; } = 1;
+
+    /// <summary>Blur what is behind translucent windows.</summary>
+    public bool Blur { get; init; }
+
+    /// <summary>Corner radius. Null leaves it to Windows and the app. Windows only has a few sizes, see WindowManager.CornerRadius.</summary>
+    public int? Rounding { get; init; }
+
+    /// <summary>Null follows the "Animation effects" switch in the Windows settings.</summary>
+    public bool? Animations { get; init; }
+    public double AnimationSpeed { get; init; } = 1;
+
+    public static readonly IReadOnlyDictionary<string, Curve> DefaultCurves = new Dictionary<string, Curve>
+    {
+        ["linear"] = new(0, 0, 1, 1),
+        ["easeOutQuint"] = new(0.23, 1, 0.32, 1),
+        ["easeInOutCubic"] = new(0.65, 0.05, 0.36, 1),
+        ["almostLinear"] = new(0.5, 0.5, 0.75, 1),
+        ["quick"] = new(0.15, 0, 0.1, 1),
+    };
+
+    public IReadOnlyDictionary<string, Animation> AnimationRules { get; init; } = DefaultAnimations;
+
+    public static readonly IReadOnlyDictionary<string, Animation> DefaultAnimations = new Dictionary<string, Animation>
+    {
+        ["windows"] = new(true, 250, DefaultCurves["easeOutQuint"]),       // moving and resizing
+        ["fade"] = new(true, 150, DefaultCurves["almostLinear"]),          // opening, and opacity when the focus changes
+        ["workspaces"] = new(true, 200, DefaultCurves["easeOutQuint"]),
+        ["border"] = new(true, 250, DefaultCurves["easeOutQuint"]),        // colour when the focus changes
+        ["borderangle"] = new(false, 5000, DefaultCurves["linear"]),       // turns the gradient forever
+    };
 
     /// <summary>How many workspaces have shortcuts and take part in "next" and "prev". Others exist once they are used.</summary>
     public int Workspaces { get; init; } = 10;

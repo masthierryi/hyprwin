@@ -42,7 +42,7 @@ internal sealed unsafe partial class WindowManager
         bool special = active is { Workspace.IsSpecial: true };
         var shown = _windows.Values.Where(w => w.OnScreen && w != active && w.Workspace.IsSpecial == special).ToList();
         nint? next = active is not null
-            ? Geometry.Neighbor(Window.Frame(active.Hwnd), direction, shown.Select(w => (w.Hwnd, Window.Frame(w.Hwnd))))
+            ? Geometry.Neighbor(active.Place, direction, shown.Select(w => (w.Hwnd, w.Place)))
             : shown.Find(w => w.Workspace == _spaces.Focused.Active)?.Hwnd;
         if (next is not { } hwnd)
         {
@@ -51,7 +51,7 @@ internal sealed unsafe partial class WindowManager
         }
         Focus(_windows[hwnd]);
         if (!_config.CursorWarping) return;
-        var frame = Window.Frame(hwnd);
+        var frame = _windows[hwnd].Place;
         SetCursorPos(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
     }
 
@@ -115,7 +115,9 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         _spaces.HideSpecial();
+        _slide = (0, -1);
         ShowAndHide(_spaces.Focused.Active);
+        _slide = default;
     }
 
     /// <summary>Moves the split next to a tiled window, or the right or bottom edge of a floating one.</summary>
@@ -149,6 +151,7 @@ internal sealed unsafe partial class WindowManager
     private static void Nudge(ManagedWindow w, int x, int y, int width, int height)
     {
         if (IsZoomed(w.Hwnd)) return;
+        w.Motion = null;
         var r = Window.OuterRect(w.Hwnd);
         SetWindowPos(w.Hwnd, 0, r.X + x, r.Y + y, Math.Max(100, r.Width + width), Math.Max(100, r.Height + height),
             SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
@@ -169,9 +172,10 @@ internal sealed unsafe partial class WindowManager
         else if (w.Fullscreen)
         {
             w.Target = output.Bounds;
-            Position(w);
+            MoveToTarget(w);
         }
         else Restore(w);
+        UpdateOpacity(w);
         if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
     }
 

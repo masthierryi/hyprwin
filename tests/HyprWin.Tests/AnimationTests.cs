@@ -1,0 +1,31 @@
+using HyprWin.Core;
+
+namespace HyprWin.Tests;
+
+public class AnimationTests
+{
+    [Fact]
+    public void Curves_start_at_0_end_at_1_and_match_known_values()
+    {
+        foreach (var curve in Config.DefaultCurves.Values) Assert.Equal((0.0, 1.0), (curve.At(0), curve.At(1)));
+        Assert.Equal(0.3, new Curve(0, 0, 1, 1).At(0.3), 3);
+        Assert.Equal(0.8024, new Curve(0.25, 0.1, 0.25, 1).At(0.5), 3); // CSS "ease"
+        Assert.True(new Curve(0.05, 0.9, 0.1, 1.05).At(0.6) > 1);       // overshoots
+    }
+
+    [Theory]
+    [InlineData(0, 0xff0000)]
+    [InlineData(0.25, 0x808000)]
+    [InlineData(0.5, 0x00ff00)]
+    [InlineData(1, 0x0000ff)]
+    public void Gradients_mix_neighbouring_colours(double position, uint expected) =>
+        Assert.Equal(expected, new Gradient(0, 0xff0000, 0x00ff00, 0x0000ff).At(position));
+
+    [Fact]
+    public void A_single_colour_is_the_same_everywhere() =>
+        Assert.All(new[] { 0, 0.4, 1 }, p => Assert.Equal(0x123456u, new Gradient(0, 0x123456).At(p)));
+
+    [Fact]
+    public void Rectangles_move_all_edges_together() =>
+        Assert.Equal(new Rect(50, 0, 150, 75), Rect.Lerp(new(0, 0, 100, 50), new(100, 0, 200, 100), 0.5));
+}

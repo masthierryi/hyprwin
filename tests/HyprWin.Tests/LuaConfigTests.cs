@@ -34,7 +34,8 @@ public sealed class LuaConfigTests : IDisposable
         Assert.Empty(config.Warnings);
         Assert.Empty(_log);
         Assert.Equal(new Config().Keybinds, config.Config.Keybinds);
-        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules }, config.Config);
+        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules, AnimationRules = config.Config.AnimationRules }, config.Config);
+        Assert.Equal(new Config().AnimationRules, config.Config.AnimationRules);
     }
 
     [Fact]
@@ -56,7 +57,8 @@ public sealed class LuaConfigTests : IDisposable
             bind("SUPER", "F", "fullscreen")
             windowrule("float", "CalculatorApp.exe")
             """);
-        Assert.Empty(config.Warnings); // planned features are only noted in the log
+        Assert.Empty(config.Warnings);
+        Assert.Equal((true, 10), (config.Config.Animations, config.Config.Rounding));
         Assert.Equal("explorer.exe", Find(config, Modifiers.Super, 'E')!.Arg);
     }
 
@@ -70,7 +72,7 @@ public sealed class LuaConfigTests : IDisposable
             windowrule("tile", "CalculatorApp.exe")
             windowrule("ignore", { process = "game.exe", title = "launcher" })
             """);
-        Assert.Equal((0, 10, true, 0xFF8000u), (config.Config.GapsIn, config.Config.GapsOut, config.Config.SmartGaps, config.Config.ActiveBorder));
+        Assert.Equal((0, 10, true, 0xFF8000u), (config.Config.GapsIn, config.Config.GapsOut, config.Config.SmartGaps, config.Config.ActiveBorder.Colors[0]));
         Assert.Equal("exec", Find(config, Modifiers.Alt, 'Q')!.Command);
         Assert.Null(Find(config, Modifiers.Alt, 'V'));
         Assert.Equal("movefocus", Find(config, Modifiers.Alt, 'H')!.Command);
@@ -92,6 +94,11 @@ public sealed class LuaConfigTests : IDisposable
     [InlineData("windowrule('float', { titel = 'x' })", "init.lua:1: a window is matched by")]
     [InlineData("windowrule('workspace', 'a.exe')", "init.lua:1: windowrule(\"workspace\", ...) needs a workspace")]
     [InlineData("\nworkspacerule(1, { gaps_in = -1 })", "init.lua:2: gaps_in must be a whole number")]
+    [InlineData("windowrule('opacity', 'a.exe', 2)", "init.lua:1: windowrule(\"opacity\", ...) needs a number from 0.1 to 1")]
+    [InlineData("curve('a', { 2, 0, 0, 0 })", "init.lua:1: a curve has four numbers")]
+    [InlineData("animation('windows', { curve = 'nope' })", "init.lua:1: curve must be the name of a curve: linear,")]
+    [InlineData("animation('workspaces', { style = 'spin' })", "init.lua:1: style must be \"slide\" or \"fade\", not \"spin\"")]
+    [InlineData("config = { active_border = {} }", "config.active_border must be one to ten colours")]
     [InlineData("windowrule('float')", "init.lua:1: windowrule() needs")]
     [InlineData("exec('notepad.exe')", "init.lua:1: commands can only run inside")]
     [InlineData("config = { gaps_in = 'big' }", "config.gaps_in must be a whole number from 0 to 1000, not \"big\"")]
@@ -118,6 +125,30 @@ public sealed class LuaConfigTests : IDisposable
         var spotify = new WindowInfo("Spotify", "", "spotify.exe", 0x14CF0000, 0, false);
         Assert.Equal(WindowKind.Tile, WindowClassifier.Classify(spotify, config)); // the workspace rule does not decide this
         Assert.Equal("9", config.WindowRules.Last(r => r.Matches(spotify)).Workspace);
+    }
+
+    [Fact]
+    public void Visuals()
+    {
+        var loaded = Load("""
+            config = { active_border = { "#ff0000", "#0000ff", angle = 90 }, inactive_opacity = 0.5, animation_speed = 2 }
+            curve("mine", { 0.05, 0.9, 0.1, 1.05 })
+            animation("windows", { duration = 400, curve = "mine" })
+            animation("workspaces", { style = "fade" })
+            animation("fade", { enabled = false })
+            animation("nope", {})
+            windowrule("opacity", "a.exe", 0.8)
+            windowrule("noanimation", "game.exe")
+            """);
+        var config = loaded.Config;
+        Assert.Equal(new Gradient(90, 0xff0000, 0x0000ff), config.ActiveBorder);
+        Assert.Equal((0.5, 2.0), (config.InactiveOpacity, config.AnimationSpeed));
+        Assert.Equal(new Animation(true, 400, new Curve(0.05, 0.9, 0.1, 1.05)), config.AnimationRules["windows"]);
+        Assert.False(config.AnimationRules["workspaces"].Slide);
+        Assert.False(config.AnimationRules["fade"].Enabled);
+        Assert.Equal(0.8, config.WindowRules[^2].Opacity);
+        Assert.True(config.WindowRules[^1].NoAnimation);
+        Assert.Single(loaded.Warnings);
     }
 
     [Fact]
@@ -163,7 +194,7 @@ public sealed class LuaConfigTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_directory, "my"));
         File.WriteAllText(Path.Combine(_directory, "my", "theme.lua"), "return { accent = '#010203' }");
-        Assert.Equal(0x010203u, Load("config = { active_border = require('my.theme').accent }").Config.ActiveBorder);
+        Assert.Equal(0x010203u, Load("config = { active_border = require('my.theme').accent }").Config.ActiveBorder.Colors[0]);
         File.WriteAllText(Path.Combine(_directory, "my", "theme.lua"), "\nreturn nil + 1");
         Assert.Contains("my/theme.lua:2: attempt to perform arithmetic", Error("require('my.theme')"));
     }

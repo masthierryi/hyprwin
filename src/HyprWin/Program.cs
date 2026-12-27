@@ -62,7 +62,7 @@ internal static class Program
             _manager?.RestoreWindows();
         };
 
-        if (Session.ShowHidden() is var lost and > 0) Log.Warn($"HyprWin did not exit normally last time, brought back {lost} hidden windows");
+        if (Session.Recover() is var lost and > 0) Log.Warn($"HyprWin did not exit normally last time, brought back {lost} hidden windows");
         Session.StartWatchdog();
 
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.
@@ -113,6 +113,12 @@ internal static class Program
                     return 0;
                 case WM_TIMER:
                     _manager?.OnTimer(wParam);
+                    return 0;
+                case WindowManager.FrameMessage:
+                    _manager?.OnFrame();
+                    return 0;
+                case WindowManager.LayeredMessage:
+                    _manager?.OnLayered(wParam, lParam != 0);
                     return 0;
                 case WM_RELOAD:
                     LoadConfig();

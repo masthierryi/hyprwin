@@ -1,0 +1,274 @@
+using HyprWin.Core;
+using HyprWin.Logging;
+using HyprWin.Win32;
+using static HyprWin.Win32.Native;
+
+namespace HyprWin.WindowManagement;
+
+/// <summary>
+/// Moves and fades the real windows, one step per frame of the compositor. All decisions are made before: an
+/// animation only delays when a window gets where the rest of the window manager already considers it to be.
+/// </summary>
+internal sealed unsafe partial class WindowManager
+{
+    /// <summary>A window that has not followed the last step gets the next one after this long, in ms.</summary>
+    private const int SlowWindow = 100;
+
+    public const uint FrameMessage = WM_APP + 10, LayeredMessage = WM_APP + 11;
+
+    private (int X, int Y) _slide; // the direction in which new workspaces come in
+
+    // ---- Starting -----------------------------------------------------------------------------
+
+    /// <summary>The settings for an animation of a window, with the global speed applied, or null if it should not happen.</summary>
+    private Animation? AnimationFor(string name, ManagedWindow w)
+    {
+        var animation = _config.AnimationRules[name];
+        if (!animation.Enabled || !(_config.Animations ?? _systemAnimations)) return null;
+        if (_config.WindowRules.Any(r => r.NoAnimation && r.Matches(w.Info))) return null;
+        return animation with { Duration = Math.Max(1, (int)(animation.Duration / _config.AnimationSpeed)) };
+    }
+
+    /// <summary>Brings a window to its target. False if Windows does not allow us to move it.</summary>
+    private bool MoveToTarget(ManagedWindow w)
+    {
+        if (w.Leaving || w.Motion?.To == w.Target) return true;
+        bool opening = w.Opening;
+        w.Opening = false;
+        if (opening || w.Hidden || !w.OnScreen || IsZoomed(w.Hwnd) || IsFullscreen(w) || AnimationFor("windows", w) is not { } animation)
+        {
+            w.Motion = null;
+            return Position(w);
+        }
+        var from = Window.Frame(w.Hwnd);
+        if (from == w.Target) return true;
+        UpdateMargins(w);
+        StartMotion(w, from, w.Target, animation);
+        return Request(w, from); // changes nothing, but finds out whether we may move it
+    }
+
+    private void StartMotion(ManagedWindow w, Rect from, Rect to, Animation animation)
+    {
+        w.Motion = new Motion { From = from, To = to, Animation = animation, Start = Now };
+        w.Requested = to;
+        w.Corrections = 0;
+        _clock.Start();
+    }
+
+    private void StartFade(ManagedWindow w, double to, Animation? animation)
+    {
+        if (animation is null || w.Layer is LayerState.None or LayerState.Refused)
+        {
+            w.Fade = null;
+            SetAlpha(w, to);
+            return;
+        }
+        w.Fade = new Fade { From = w.Alpha, To = to, Animation = animation, Start = Now };
+        _clock.Start();
+    }
+
+    /// <summary>Shows a window whose workspace became visible.</summary>
+    private void Appear(ManagedWindow w)
+    {
+        bool interrupted = w.Leaving; // it was still on its way out
+        var home = Home(w);
+        w.Hidden = w.Leaving = false;
+        w.Rest = null;
+        bool movable = !IsZoomed(w.Hwnd) && !IsFullscreen(w);
+        if (w.Layer != LayerState.Ready || AnimationFor("workspaces", w) is not { } animation)
+        {
+            w.Motion = null;
+            w.Fade = null;
+            SetAlpha(w, OpacityOf(w));
+            if (movable) Request(w, home);
+            ShowWindowAsync(w.Hwnd, SW_SHOWNA);
+            return;
+        }
+        var (x, y) = SlideDistance(w, animation);
+        var from = interrupted ? Window.Frame(w.Hwnd) : home.Moved(x, y);
+        if (!interrupted)
+        {
+            SetAlpha(w, 0);
+            if (movable) Request(w, from);
+            ShowWindowAsync(w.Hwnd, SW_SHOWNA);
+        }
+        if (movable) StartMotion(w, from, home, animation);
+        StartFade(w, OpacityOf(w), animation);
+    }
+
+    /// <summary>Hides a window whose workspace is no longer visible.</summary>
+    private void Leave(ManagedWindow w)
+    {
+        if (w.Layer != LayerState.Ready || AnimationFor("workspaces", w) is not { } animation)
+        {
+            w.Motion = null;
+            HideNow(w);
+            return;
+        }
+        var home = Home(w);
+        w.Leaving = true;
+        if (!IsZoomed(w.Hwnd) && !IsFullscreen(w))
+        {
+            if (!w.Tiled) w.Rest = home;
+            var (x, y) = SlideDistance(w, animation);
+            StartMotion(w, Window.Frame(w.Hwnd), home.Moved(-x, -y), animation);
+        }
+        StartFade(w, 0, animation);
+    }
+
+    private void HideNow(ManagedWindow w)
+    {
+        w.Leaving = false;
+        w.Border.Hide();
+        if (!ShowWindowAsync(w.Hwnd, SW_HIDE))
+        {
+            Log.Warn($"Cannot hide {w}, it stays on every workspace. Is it running as administrator?");
+            (w.Hidden, w.Sticky) = (false, true);
+        }
+        if (w.Rest is { } rest) Request(w, rest);
+        w.Rest = null;
+    }
+
+    /// <summary>Where the window is when nothing is animating it.</summary>
+    private Rect Home(ManagedWindow w)
+    {
+        if (w.Tiled || w.Fullscreen) return w.Target;
+        var outer = Window.OuterRect(w.Hwnd);
+        var home = w.Rest ?? w.Motion?.To ?? new Rect(outer.X - w.Margins.X, outer.Y - w.Margins.Y, outer.Width - w.Margins.Width, outer.Height - w.Margins.Height);
+        // Its workspace may have moved to another monitor while it was hidden.
+        if (OutputAt(home) is { } from && w.Workspace.Output is { } to && from != to && !w.Sticky)
+            home = home.Moved(to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y);
+        return home;
+    }
+
+    private (int X, int Y) SlideDistance(ManagedWindow w, Animation animation)
+    {
+        // A short way only: nothing clips real windows at the edge of a monitor, so they would show up on the next one.
+        int distance = animation.Slide ? (w.Workspace.Output?.Bounds.Width ?? 0) / 10 : 0;
+        return (_slide.X * distance, _slide.Y * distance);
+    }
+
+    // ---- Running ------------------------------------------------------------------------------
+
+    private static double Now => System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+    public void OnFrame()
+    {
+        _clock.FrameHandled();
+        if (!Running) return;
+        double start = Now;
+        bool active = false;
+        foreach (var w in _windows.Values.ToList())
+        {
+            if (w.Motion is null && w.Fade is null) continue;
+            if (w.Motion is not null) StepMotion(w, w.Motion);
+            if (w.Fade is not null) StepFade(w, w.Fade);
+            UpdateBorder(w);
+            active |= w.Motion is not null || w.Fade is not null;
+        }
+        if (!active) _clock.Stop();
+        if (Now - start > 30) Log.Debug($"Slow frame: {Now - start:0} ms");
+        Finish();
+    }
+
+    private static void StepMotion(ManagedWindow w, Motion motion)
+    {
+        double now = Now, time = (now - motion.Start) / motion.Animation.Duration;
+        if (time >= 1)
+        {
+            w.Motion = null;
+            Request(w, motion.To);
+            return;
+        }
+        // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
+        if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
+        var next = Rect.Lerp(motion.From, motion.To, motion.Animation.Curve.At(time));
+        (motion.Sent, motion.SentAt) = (Outer(w, next), now);
+        Request(w, next);
+    }
+
+    private void StepFade(ManagedWindow w, Fade fade)
+    {
+        if (w.Layer == LayerState.Pending)
+        {
+            fade.Start = Now;
+            return;
+        }
+        double time = (Now - fade.Start) / fade.Animation.Duration;
+        SetAlpha(w, Math.Clamp(double.Lerp(fade.From, fade.To, fade.Animation.Curve.At(time)), 0, 1));
+        if (time < 1) return;
+        w.Fade = null;
+        if (!w.Leaving) return;
+        w.Motion = null;
+        HideNow(w);
+        StartSettling();
+    }
+
+    // ---- Opacity ------------------------------------------------------------------------------
+
+    private double OpacityOf(ManagedWindow w) =>
+        w.Fullscreen ? 1
+        : _config.WindowRules.LastOrDefault(r => r.Opacity is not null && r.Matches(w.Info))?.Opacity
+            ?? (w.Hwnd == _active ? _config.ActiveOpacity : _config.InactiveOpacity);
+
+    private void UpdateOpacity(ManagedWindow w)
+    {
+        if (!w.OnScreen) return;
+        double opacity = OpacityOf(w);
+        if ((w.Fade?.To ?? w.Alpha) != opacity) StartFade(w, opacity, AnimationFor("fade", w));
+    }
+
+    /// <summary>Gives the window the layered style if any setting needs it, or takes it away again.</summary>
+    private void UpdateLayer(ManagedWindow w)
+    {
+        bool rule = _config.WindowRules.Any(r => r.Opacity < 1 && r.Matches(w.Info));
+        bool wanted = rule || _config.ActiveOpacity < 1 || _config.InactiveOpacity < 1
+            || AnimationFor("fade", w) is not null || AnimationFor("workspaces", w) is not null;
+        if (wanted && w.Layer == LayerState.None)
+        {
+            w.Layer = LayerState.Pending;
+            byte alpha = Byte(w.Alpha);
+            w.LayerTask = w.LayerTask.ContinueWith(_ => PostMessage(_messageWindow, LayeredMessage, w.Hwnd, Layered.Add(w.Hwnd, alpha) ? 1 : 0));
+        }
+        else if (!wanted && w.Layer == LayerState.Ready && !w.Leaving)
+        {
+            (w.Layer, w.Fade, w.Alpha) = (LayerState.None, null, 1);
+            w.LayerTask = Task.Run(() => Layered.Remove(w.Hwnd));
+        }
+    }
+
+    public void OnLayered(nint hwnd, bool success)
+    {
+        if (!_windows.TryGetValue(hwnd, out var w) || w.Layer != LayerState.Pending) return;
+        w.Layer = success ? LayerState.Ready : LayerState.Refused;
+        if (!success) (w.Fade, w.Alpha) = (null, 1);
+        else if (w.Fade is null) SetAlpha(w, w.Alpha);
+        if (!success) Log.Debug($"{w} cannot be made translucent");
+    }
+
+    private static void SetAlpha(ManagedWindow w, double alpha)
+    {
+        if (w.Layer is LayerState.None or LayerState.Refused) return;
+        if (w.Layer == LayerState.Ready) SetLayeredWindowAttributes(w.Hwnd, 0, Byte(alpha), LWA_ALPHA);
+        w.Alpha = alpha;
+    }
+
+    private static byte Byte(double alpha) => (byte)Math.Round(alpha * 255);
+
+    // ---- Corners ------------------------------------------------------------------------------
+
+    private static readonly bool IsWindows11 = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+
+    /// <summary>Windows 11 rounds windows by 8px, by 4px, or not at all. Windows 10 cannot round them.</summary>
+    private int CornerRadius => !IsWindows11 ? 0 : _config.Rounding switch { null or > 5 => 8, 0 => 0, _ => 4 };
+
+    private void UpdateCorners(ManagedWindow w, bool restore = false)
+    {
+        if (!IsWindows11) return;
+        const int Default = 0, None = 1, Round = 2, Small = 3;
+        int wanted = restore || _config.Rounding is null ? Default : CornerRadius switch { 0 => None, 4 => Small, _ => Round };
+        if (wanted == w.Corners) return;
+        w.Corners = wanted;
+        DwmSetWindowAttribute(w.Hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, wanted, sizeof(int));
+    }
+}

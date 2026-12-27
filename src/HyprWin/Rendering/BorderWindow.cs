@@ -1,60 +1,96 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
 using HyprWin.Core;
+using Windows.UI;
+using Windows.UI.Composition;
+using Windows.UI.Composition.Desktop;
 using static HyprWin.Win32.Native;
 
 namespace HyprWin.Rendering;
 
 /// <summary>
-/// A coloured frame drawn around a window: a click-through window of ours, kept directly beneath it and
-/// cut to the shape of the border. DWMWA_BORDER_COLOR is not used because it needs Windows 11 and has a fixed width.
+/// The coloured frame around a window: a click-through window of ours, kept directly beneath it. It has no bitmap of
+/// its own. Windows' compositor draws the shapes on the GPU, and runs the colour animations without our help.
 /// </summary>
-// shortcut: region edges are not anti-aliased and colours are solid, replace with Direct2D in milestone 6
-internal sealed class BorderWindow : IDisposable
+internal sealed unsafe class BorderWindow : IDisposable
 {
     private const string ClassName = "HyprWinBorder";
-    private static readonly Dictionary<nint, uint> Colors = [];
-    private static readonly WndProc Proc = OnMessage;
+    private const int Stops = 13; // every gradient is resampled to this, so that any two can blend into each other
+    private const int AngleSteps = 36;
+    private static readonly WndProc Proc = (hwnd, msg, wParam, lParam) => DefWindowProc(hwnd, msg, wParam, lParam);
+    private static readonly Compositor Compositor;
+    private static readonly nint DesktopInterop;
 
     private readonly nint _hwnd;
+    private readonly DesktopWindowTarget _target;
+    private readonly ContainerVisual _root = Compositor.CreateContainerVisual();
+    private readonly ShapeVisual _shapes = Compositor.CreateShapeVisual();
+    private readonly CompositionRoundedRectangleGeometry _outline = Compositor.CreateRoundedRectangleGeometry();
+    private readonly CompositionSpriteShape _stroke;
+    private readonly CompositionLinearGradientBrush _brush = Compositor.CreateLinearGradientBrush();
+    private SpriteVisual? _blur;
+    private CompositionRoundedRectangleGeometry? _blurClip;
     private bool _visible;
-    private (Rect Frame, int Size) _shape;
+    private (int Width, int Height, int Size, int Radius) _shape;
+    private Gradient? _colors;
+    private Animation? _turning;
 
-    static BorderWindow() => RegisterClass(ClassName, Proc);
+    static BorderWindow()
+    {
+        RegisterClass(ClassName, Proc);
+        // The compositor needs a dispatcher queue on this thread; our message loop drives it.
+        Marshal.ThrowExceptionForHR(CreateDispatcherQueueController(
+            new DispatcherQueueOptions { Size = sizeof(DispatcherQueueOptions), ThreadType = 2, ApartmentType = 2 }, out _));
+        Compositor = new Compositor();
+        var interop = new Guid("29E691FA-4567-4DCA-B319-D0F207EB6807"); // ICompositorDesktopInterop
+        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(((WinRT.IWinRTObject)Compositor).NativeObject.ThisPtr, in interop, out DesktopInterop));
+    }
 
     public BorderWindow()
     {
-        _hwnd = CreateWindowEx(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        _hwnd = CreateWindowEx(WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             ClassName, "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
-        SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
+        nint target;
+        var create = ((delegate* unmanaged<nint, nint, int, nint*, int>**)DesktopInterop)[0][3]; // CreateDesktopWindowTarget
+        Marshal.ThrowExceptionForHR(create(DesktopInterop, _hwnd, 0, &target));
+        _target = DesktopWindowTarget.FromAbi(target);
+        Marshal.Release(target);
+
+        for (int i = 0; i < Stops; i++) _brush.ColorStops.Add(Compositor.CreateColorGradientStop(i / (Stops - 1f), default));
+        _stroke = Compositor.CreateSpriteShape(_outline);
+        _stroke.StrokeBrush = _brush;
+        _shapes.Shapes.Add(_stroke);
+        _shapes.RelativeSizeAdjustment = _root.RelativeSizeAdjustment = Vector2.One;
+        _root.Children.InsertAtTop(_shapes);
+        _target.Root = _root;
     }
 
     /// <summary>The handle while it is on screen, else 0.</summary>
     public nint Hwnd => _visible ? _hwnd : 0;
 
     /// <param name="above">The window directly above the border: normally the one being framed.</param>
-    /// <param name="rgb">0xRRGGBB</param>
     /// <param name="radius">Corner radius of the window being framed.</param>
-    public void Show(nint above, Rect frame, int size, int radius, uint rgb)
+    /// <param name="change">How to blend into new colours. Null to switch at once.</param>
+    /// <param name="turning">Turns the gradient. Null to keep it still.</param>
+    public void Show(nint above, Rect frame, int size, int radius, float opacity, bool blur, Gradient colors, Animation? change, Animation? turning)
     {
         int width = frame.Width + 2 * size, height = frame.Height + 2 * size;
-        if (_shape != (frame, size))
+        if (_shape != (width, height, size, radius))
         {
-            // The hole is 1px smaller than the window so that no gap shows between the two.
-            nint region = CreateRoundRectRgn(0, 0, width + 1, height + 1, Diameter(radius + size), Diameter(radius + size));
-            nint hole = CreateRoundRectRgn(size + 1, size + 1, width - size, height - size, Diameter(radius), Diameter(radius));
-            CombineRgn(region, region, hole, RGN_DIFF);
-            DeleteObject(hole);
-            SetWindowRgn(_hwnd, region, true); // the system owns the region from here on
-            _shape = (frame, size);
+            _shape = (width, height, size, radius);
+            // One pixel wider, reaching under the window, so that no gap shows at its smoothed corners.
+            float thickness = size + 1;
+            _stroke.StrokeThickness = thickness;
+            _outline.Offset = new Vector2(thickness / 2);
+            _outline.Size = new Vector2(width - thickness, height - thickness);
+            _outline.CornerRadius = new Vector2(radius == 0 ? 0 : radius + size - thickness / 2);
         }
-        if (!Colors.TryGetValue(_hwnd, out uint old) || old != rgb)
-        {
-            Colors[_hwnd] = rgb;
-            InvalidateRect(_hwnd, 0, true);
-        }
+        SetBlur(blur, size, radius, frame);
+        SetColors(colors, change, turning);
+        _shapes.IsVisible = size > 0;
+        _root.Opacity = opacity;
         SetWindowPos(_hwnd, above, frame.X - size, frame.Y - size, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         _visible = true;
-
-        int Diameter(int r) => radius == 0 ? 0 : 2 * r;
     }
 
     public void Hide()
@@ -65,16 +101,77 @@ internal sealed class BorderWindow : IDisposable
 
     public void Dispose()
     {
+        _target.Dispose();
         DestroyWindow(_hwnd);
-        Colors.Remove(_hwnd);
     }
 
-    private static nint OnMessage(nint hwnd, uint msg, nint wParam, nint lParam)
+    private void SetColors(Gradient colors, Animation? change, Animation? turning)
     {
-        if (msg != WM_ERASEBKGND || !Colors.TryGetValue(hwnd, out uint rgb)) return DefWindowProc(hwnd, msg, wParam, lParam);
-        nint brush = CreateSolidBrush((rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16); // COLORREF is 0xBBGGRR
-        FillRect(wParam, new RECT { Right = short.MaxValue, Bottom = short.MaxValue }, brush);
-        DeleteObject(brush);
-        return 1;
+        if (!colors.Equals(_colors))
+        {
+            for (int i = 0; i < Stops; i++)
+            {
+                uint rgb = colors.At(i / (Stops - 1.0));
+                var color = Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+                var stop = _brush.ColorStops[i];
+                if (change is null || _colors is null)
+                {
+                    stop.StopAnimation(nameof(stop.Color));
+                    stop.Color = color;
+                    continue;
+                }
+                var blend = Compositor.CreateColorKeyFrameAnimation();
+                blend.InsertKeyFrame(1, color, Easing(change.Curve));
+                blend.Duration = TimeSpan.FromMilliseconds(change.Duration);
+                stop.StartAnimation(nameof(stop.Color), blend);
+            }
+        }
+        if (turning != _turning || colors.Angle != _colors?.Angle)
+        {
+            Turn(nameof(_brush.StartPoint), colors.Angle + 180, turning);
+            Turn(nameof(_brush.EndPoint), colors.Angle, turning);
+        }
+        (_colors, _turning) = (colors, turning);
+    }
+
+    /// <summary>Puts one end of the gradient at an angle on a circle around the middle, and lets it go round if asked.</summary>
+    private void Turn(string property, double angle, Animation? turning)
+    {
+        static Vector2 Point(double degrees) => new(0.5f + (float)Math.Cos(double.DegreesToRadians(degrees)) / 2, 0.5f + (float)Math.Sin(double.DegreesToRadians(degrees)) / 2);
+        _brush.StopAnimation(property);
+        if (property == nameof(_brush.StartPoint)) _brush.StartPoint = Point(angle);
+        else _brush.EndPoint = Point(angle);
+        if (turning is null) return;
+
+        var circle = Compositor.CreateVector2KeyFrameAnimation();
+        var linear = Compositor.CreateLinearEasingFunction();
+        for (int i = 0; i <= AngleSteps; i++)
+            circle.InsertKeyFrame((float)i / AngleSteps, Point(angle + 360 * turning.Curve.At((double)i / AngleSteps)), linear);
+        circle.Duration = TimeSpan.FromMilliseconds(turning.Duration);
+        circle.IterationBehavior = AnimationIterationBehavior.Forever;
+        _brush.StartAnimation(property, circle);
+    }
+
+    private static CompositionEasingFunction Easing(Curve c) =>
+        Compositor.CreateCubicBezierEasingFunction(new Vector2((float)c.X1, (float)c.Y1), new Vector2((float)c.X2, (float)c.Y2));
+
+    // shortcut: Windows shows a solid colour instead of blur without a GPU, in battery saver, or with transparency effects off
+    private void SetBlur(bool on, int size, int radius, Rect frame)
+    {
+        if (on && _blur is null)
+        {
+            int enable = 1;
+            DwmSetWindowAttribute(_hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, enable, sizeof(int)); // needed since Windows 11, unknown before
+            _blur = Compositor.CreateSpriteVisual();
+            _blur.Brush = Compositor.CreateHostBackdropBrush();
+            _blurClip = Compositor.CreateRoundedRectangleGeometry();
+            _blur.Clip = Compositor.CreateGeometricClip(_blurClip);
+            _root.Children.InsertAtBottom(_blur);
+        }
+        if (_blur is null) return;
+        _blur.IsVisible = on;
+        _blur.Offset = new Vector3(size, size, 0);
+        _blur.Size = _blurClip!.Size = new Vector2(frame.Width, frame.Height);
+        _blurClip.CornerRadius = new Vector2(radius);
     }
 }

@@ -1,5 +1,5 @@
 // End-to-end test: opens real windows, runs the real hyprwin.exe, presses real keys, and checks where
-// the windows end up. Usage: HyprWin.Smoke <path to hyprwin.exe>. Do not touch the keyboard meanwhile.
+// the windows end up. Usage: HyprWin.Smoke <path to hyprwin.exe> [animations]. Do not touch the keyboard meanwhile.
 using System.Diagnostics;
 using HyprWin.Core;
 using HyprWin.Win32;
@@ -28,7 +28,8 @@ nint[] all = [a, b, c, dialog, tool];
 var before = all.ToDictionary(w => w, Window.OuterRect);
 
 string configPath = Path.Combine(Directory.CreateTempSubdirectory("hyprwin-smoke-").FullName, "init.lua");
-void Configure(string lua) => File.WriteAllText(configPath, lua);
+bool animations = args.Contains("animations");
+void Configure(string lua) => File.WriteAllText(configPath, $"config = {{ animations = {(animations ? "true" : "false")} }}\n{lua}");
 nint Banner() => FindWindowEx(0, 0, "HyprWinBanner", null);
 Configure("");
 
@@ -105,6 +106,22 @@ try
     Press(Win, 'T');
     Check("SUPER+T switches back to dwindle", () => Tiled(a, b, c, d) && new[] { a, b, c, d }.Count(w => Window.Frame(w).Right == monitor.Work.Right - 10) == 2);
 
+    if (animations)
+    {
+        // Watch the windows change places, and let the app notice where they have been.
+        var (from, seen) = (Window.Frame(x), new HashSet<Rect>());
+        Press(Win, Shift, LeftAndRightNeighbours(a, b, c, d).Item1 == x ? Right : Left);
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 400; Thread.Sleep(5)) seen.Add(Window.Frame(x));
+        Check($"windows glide to their new place ({seen.Count} steps in 250 ms)", () => seen.Count >= 6 && Tiled(a, b, c, d));
+        Press(Win, '2');
+        Thread.Sleep(100);
+        Check("workspaces fade", () => Hidden(a, b, c, d, dialog));
+        Press(Win, '1');
+        byte alpha = 255;
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 200; Thread.Sleep(5)) alpha = Math.Min(alpha, Alpha(dialog));
+        Check($"in and out (lowest opacity {alpha})", () => alpha < 200 && Tiled(a, b, c, d) && Unmoved(dialog));
+    }
+
     // Drag the title bar of one window onto another, then the edge between two windows.
     ShowWindowAsync(dialog, SW_SHOWMINNOACTIVE); // it would be in the way of the mouse
     ShowWindowAsync(tool, SW_SHOWMINNOACTIVE);
@@ -124,7 +141,7 @@ try
     ShowWindowAsync(dialog, SW_SHOWNOACTIVATE);
     ShowWindowAsync(tool, SW_SHOWNOACTIVATE);
     Configure("""
-        config = { gaps_in = 20 }
+        config.gaps_in = 20
         windowrule("float", { title = "D" })
         """);
     Check("saving init.lua applies new settings and rules", () => Unmoved(d) && Tiled(a, b, c) && Gap(20));
@@ -137,6 +154,19 @@ try
     Check("a shortcut can run a Lua function", () => Unmoved(y) && Tiled(remaining));
     Press(Win, 'N');
     Check("(tiled again)", () => Tiled(a, b, c, d));
+    Configure("""
+        config.inactive_opacity = 0.8
+        config.rounding = 0
+        config.active_border = { "#ff0000", "#00ff00", angle = 0 }
+        windowrule("opacity", { title = "Dialog" }, 0.5)
+        """);
+    Focus(y);
+    Check("opacity for inactive windows and by rule", () => Alpha(y) == 255 && Alpha(x) == 204 && Alpha(dialog) == 128);
+    Focus(x);
+    Check("follows the focus", () => Alpha(x) == 255 && Alpha(y) == 204);
+    Configure("bind('SUPER', 'V', 'exec', 'nothing.exe')");
+    Check("(opaque again)", () => Tiled(a, b, c, d) && Unmoved(dialog));
+
     // ---- Workspaces
     Focus(y);
     Press(Win, '2');
@@ -190,7 +220,7 @@ try
 
     Press(Ctrl, Alt, Shift, 'Q');
     Check("Ctrl+Alt+Shift+Q exits cleanly", () => hyprwin.HasExited && hyprwin.ExitCode == 0);
-    Check("and restores every window", () => Unmoved(rest));
+    Check("and restores every window", () => Unmoved(rest) && !rest.Any(IsLayered));
 
     // ---- Recovery
     hyprwin = Launch();
@@ -203,11 +233,11 @@ try
     Press(Ctrl, Alt, Shift, 'P');
     Check("resuming keeps each window on its workspace", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
     hyprwin.Kill();
-    Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible));
+    Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible) && !rest.Any(IsLayered));
     hyprwin = Launch();
     Check("and a restart puts them back on their workspaces", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
     Press(Ctrl, Alt, Shift, 'Q');
-    Check("(quit)", () => hyprwin.HasExited && rest.All(IsWindowVisible));
+    Check("(quit)", () => hyprwin.HasExited && rest.All(IsWindowVisible) && !rest.Any(IsLayered));
 }
 finally
 {
@@ -246,9 +276,13 @@ bool Settled() { Thread.Sleep(250); return true; }
 
 IEnumerable<nint> EnumWindowsOfThisProcess() => all.Where(IsWindow);
 
+static bool IsLayered(nint hwnd) => (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;
+
+static byte Alpha(nint hwnd) => IsLayered(hwnd) && GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out _) ? alpha : (byte)255;
+
 static bool Hidden(params nint[] windows) => windows.All(w => IsWindow(w) && !IsWindowVisible(w));
 
-bool Unmoved(params nint[] windows) => windows.All(w => IsWindowVisible(w) && Window.OuterRect(w) == before[w]);
+bool Unmoved(params nint[] windows) => windows.All(w => IsWindowVisible(w) && Alpha(w) == 255 && Window.OuterRect(w) == before[w]);
 
 // Inside the work area with the outer gap around them, and not overlapping.
 bool Tiled(params nint[] windows)
@@ -257,7 +291,7 @@ bool Tiled(params nint[] windows)
     var info = new MONITORINFO { Size = 40 };
     GetMonitorInfo(MonitorFromWindow(windows[0], MONITOR_DEFAULTTONEAREST), ref info);
     var area = Window.ToRect(info.Work);
-    return windows.All(IsWindowVisible) && frames.All(f => f.X >= area.X + 10 && f.Y >= area.Y + 10 && f.Right <= area.Right - 10 && f.Bottom <= area.Bottom - 10)
+    return windows.All(w => IsWindowVisible(w) && Alpha(w) == 255) && frames.All(f => f.X >= area.X + 10 && f.Y >= area.Y + 10 && f.Right <= area.Right - 10 && f.Bottom <= area.Bottom - 10)
         && frames.Min(f => f.X) == area.X + 10 && frames.Max(f => f.Right) == area.Right - 10
         && !frames.Where((f, i) => frames.Skip(i + 1).Any(g => f.X < g.Right && g.X < f.Right && f.Y < g.Bottom && g.Y < f.Bottom)).Any();
 }

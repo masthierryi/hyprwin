@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using HyprWin.Core;
 using HyprWin.Input;
 using HyprWin.Logging;
+using HyprWin.Rendering;
 using HyprWin.Win32;
 using static HyprWin.Win32.Native;
 
@@ -43,7 +44,8 @@ internal sealed unsafe partial class WindowManager
     private Config _config;
     private Workspaces _spaces;
     private Session _session = new([], []); // from the previous run or before the pause
-    private bool _settling;
+    private readonly FrameClock _clock;
+    private bool _settling, _starting, _systemAnimations;
     private Output? _cursorOutput;
     private KeyboardHook? _keyboard;
     private nint _active, _dragged, _hovered;
@@ -55,6 +57,7 @@ internal sealed unsafe partial class WindowManager
         (_config, _messageWindow, _keybindMessage) = (config, messageWindow, keybindMessage);
         _onWinEvent = OnWinEvent;
         _spaces = new Workspaces(config);
+        _clock = new FrameClock(messageWindow, FrameMessage);
     }
 
     public bool Running { get; private set; }
@@ -74,12 +77,15 @@ internal sealed unsafe partial class WindowManager
             _eventHooks.Add(hook);
         }
         UpdateMouseTimer();
+        _systemAnimations = !SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, out int animations, 0) || animations != 0;
+        _starting = true;
         _session = Session.Load();
         _spaces = new Workspaces(_config);
         UpdateOutputs();
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
         OnForeground(GetForegroundWindow());
         ShowAndHide();
+        _starting = false;
         _events.Clear(); // nothing was opened, it was already there
         Log.Info($"Managing {_windows.Count} windows on {_outputs.Count} monitors");
     }
@@ -97,7 +103,10 @@ internal sealed unsafe partial class WindowManager
         KillTimer(_messageWindow, SettleTimer);
         _settling = false;
         foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
+        _clock.Stop();
         RestoreWindows();
+        // Opacity is taken off in the background, because it has to wait for the apps. Do not wait forever for one that hangs.
+        Task.WaitAll([.. _windows.Values.Select(w => w.LayerTask)], 2000);
         SaveSession();
         foreach (var w in _windows.Values) w.Border.Dispose();
         _windows.Clear();
@@ -132,6 +141,12 @@ internal sealed unsafe partial class WindowManager
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd); // windows that were ignored until now
         foreach (var output in _spaces.Outputs) _dirty.Add(output.Active);
         _dirty.Add(_spaces.Special);
+        foreach (var w in _windows.Values)
+        {
+            UpdateLayer(w);
+            UpdateOpacity(w);
+            UpdateCorners(w);
+        }
         ShowAndHide();
         _events.Clear();
     }
@@ -142,11 +157,20 @@ internal sealed unsafe partial class WindowManager
     }
 
     /// <summary>Puts a window back as if we had never touched it.</summary>
-    private static void Release(ManagedWindow w)
+    private void Release(ManagedWindow w)
     {
         if (w.Hidden) ShowWindowAsync(w.Hwnd, SW_SHOWNA);
-        w.Hidden = false;
+        w.Hidden = w.Leaving = false;
+        if (!w.Tiled && !w.Fullscreen && (w.Rest ?? w.Motion?.To) is { } rest) Request(w, rest);
+        w.Motion = null;
+        w.Fade = null;
         Restore(w);
+        UpdateCorners(w, restore: true);
+        if (w.Layer is LayerState.Pending or LayerState.Ready)
+        {
+            w.Layer = LayerState.None;
+            w.LayerTask = w.LayerTask.ContinueWith(_ => Layered.Remove(w.Hwnd));
+        }
     }
 
     public static List<nint> EnumerateWindows()
@@ -176,6 +200,7 @@ internal sealed unsafe partial class WindowManager
                     break;
                 case EVENT_SYSTEM_MOVESIZESTART:
                     (_dragged, _dragStart) = (hwnd, Window.Frame(hwnd));
+                    if (known is not null) known.Motion = null;
                     break;
                 case EVENT_SYSTEM_MOVESIZEEND:
                     _dragged = 0;
@@ -215,6 +240,14 @@ internal sealed unsafe partial class WindowManager
             _spaces.Assign(hwnd, w.Workspace);
             Log.Info($"New window {w}: {(w.Floating ? "float" : "tile")} on workspace {w.Workspace.Name}");
             _events.Enqueue(("window_open", info));
+            if (!_starting)
+            {
+                w.Opening = true;
+                if (AnimationFor("fade", w) is not null) w.Alpha = 0;
+            }
+            UpdateLayer(w);
+            UpdateCorners(w);
+            if (!_starting && w.Layer == LayerState.Pending) SaveSession(); // so that it is made visible again after a crash
         }
         // Showing and hiding takes the app a moment. Until then, being invisible does not mean that the app hid itself.
         if (w.Hidden || (_settling && !IsWindowVisible(hwnd)))
@@ -230,6 +263,7 @@ internal sealed unsafe partial class WindowManager
         else
         {
             if (!w.Floating) Tile(w);
+            UpdateOpacity(w);
             if (!w.OnScreen) StartSettling(); // it opened on a hidden workspace: hide it, or go there if it has the focus
         }
         UpdateBorder(w);
@@ -259,7 +293,11 @@ internal sealed unsafe partial class WindowManager
     {
         nint previous = _active;
         _active = hwnd;
-        if (_windows.TryGetValue(previous, out var old)) UpdateBorder(old);
+        if (_windows.TryGetValue(previous, out var old))
+        {
+            UpdateBorder(old);
+            UpdateOpacity(old);
+        }
         if (!_windows.TryGetValue(hwnd, out var w)) return;
         if (!w.OnScreen)
         {
@@ -272,6 +310,7 @@ internal sealed unsafe partial class WindowManager
             _spaces.Focused = w.Workspace.Output!;
         }
         if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
+        UpdateOpacity(w);
         if (hwnd != previous) _events.Enqueue(("focus", Window.Info(hwnd)));
     }
 
@@ -343,7 +382,7 @@ internal sealed unsafe partial class WindowManager
     private void OnLocationChange(ManagedWindow w)
     {
         Sync(w.Hwnd);
-        if (w.OnScreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged)
+        if (w.OnScreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged && w.Motion is null)
         {
             if (IsZoomed(w.Hwnd)) w.Corrections = 0;
             else if (w.Corrections < MaxCorrections && Window.Frame(w.Hwnd) != w.Target)
@@ -392,9 +431,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>A floating window was moved to another monitor, so it now belongs to the workspace there.</summary>
     private void AdoptOutput(ManagedWindow w, Rect position)
     {
-        var center = new POINT { X = position.X + position.Width / 2, Y = position.Y + position.Height / 2 };
-        var output = _outputs.GetValueOrDefault(MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST));
-        if (output is null || output == w.Workspace.Output || w.Workspace.IsSpecial || w.Sticky) return;
+        if (OutputAt(position) is not { } output || output == w.Workspace.Output || w.Workspace.IsSpecial || w.Sticky) return;
         w.Workspace = output.Active;
         _spaces.Assign(w.Hwnd, w.Workspace);
         if (w.Hwnd == _active) (w.Workspace.LastFocused, _spaces.Focused) = (w.Hwnd, output);
@@ -412,9 +449,13 @@ internal sealed unsafe partial class WindowManager
 
     private void SwitchTo(Workspace workspace)
     {
+        var before = _spaces.Outputs.ToDictionary(o => o, o => o.Active);
         _spaces.Show(workspace);
+        if (workspace.IsSpecial) _slide = (0, 1);
+        else if (before[workspace.Output!] is var old && old != workspace) _slide = (Math.Sign(int.Parse(workspace.Name) - int.Parse(old.Name)), 0);
         _dirty.Add(workspace);
         ShowAndHide(workspace);
+        _slide = default;
     }
 
     /// <summary>Makes the windows on screen match the visible workspaces.</summary>
@@ -422,12 +463,8 @@ internal sealed unsafe partial class WindowManager
     private void ShowAndHide(Workspace? focus = null)
     {
         ArrangeDirty(); // positions windows before they appear
-        foreach (var w in _windows.Values.Where(w => w.Hidden && w.OnScreen))
-        {
-            w.Hidden = false;
-            ShowWindowAsync(w.Hwnd, SW_SHOWNA);
-        }
-        foreach (var w in _windows.Values.Where(w => w.Floating && w.OnScreen && !w.Sticky)) KeepOnOutput(w);
+        foreach (var w in _windows.Values.Where(w => !w.Hidden && w.Floating && w.OnScreen && !w.Sticky)) KeepOnOutput(w);
+        foreach (var w in _windows.Values.Where(w => w.Hidden && w.OnScreen)) Appear(w);
 
         // Move the focus before hiding, or Windows picks some window to focus by itself.
         if (focus is not null) FocusWorkspace(focus);
@@ -439,12 +476,7 @@ internal sealed unsafe partial class WindowManager
             w.Hidden = true;
         }
         SaveSession(); // before hiding, see Session
-        foreach (var w in hide)
-        {
-            if (ShowWindowAsync(w.Hwnd, SW_HIDE)) continue;
-            Log.Warn($"Cannot hide {w}, it stays on every workspace. Is it running as administrator?");
-            (w.Hidden, w.Sticky) = (false, true);
-        }
+        foreach (var w in hide) Leave(w);
         foreach (var w in _windows.Values) UpdateBorder(w);
         StartSettling();
     }
@@ -461,8 +493,9 @@ internal sealed unsafe partial class WindowManager
         KillTimer(_messageWindow, SettleTimer);
         _settling = false;
         foreach (nint hwnd in _windows.Keys.ToList()) Sync(hwnd);
+        foreach (var w in _windows.Values.Where(w => w.OnScreen && w.Fade is null)) SetAlpha(w, OpacityOf(w)); // never leave one faded
 
-        var strays = _windows.Values.Where(w => w.Shown && !w.OnScreen && IsWindowVisible(w.Hwnd)).ToList();
+        var strays = _windows.Values.Where(w => w.Shown && !w.OnScreen && !w.Leaving && IsWindowVisible(w.Hwnd)).ToList();
         if (strays.Find(w => w.Hwnd == GetForegroundWindow()) is { } activated)
         {
             // For example a link that opened in a browser on another workspace.
@@ -508,7 +541,7 @@ internal sealed unsafe partial class WindowManager
         if (w.Fullscreen)
         {
             w.Target = to.Bounds;
-            Position(w);
+            MoveToTarget(w);
         }
         else Nudge(w, to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y, 0, 0);
     }
@@ -518,7 +551,7 @@ internal sealed unsafe partial class WindowManager
         _windows.Values.Select(w =>
         {
             GetWindowThreadProcessId(w.Hwnd, out uint pid);
-            return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden);
+            return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden, w.Layer is LayerState.Pending or LayerState.Ready);
         }).ToList()).Save();
 
     // ---- Tiling -------------------------------------------------------------------------------
@@ -585,12 +618,13 @@ internal sealed unsafe partial class WindowManager
             var target = w.Fullscreen ? output.Bounds : Geometry.ApplyGaps(box, area, inner, outer);
             if (target != w.Target) w.Corrections = 0;
             w.Target = target;
-            if (!Position(w))
+            if (!MoveToTarget(w))
             {
                 // Typically an elevated window: Windows forbids a normal process to move it.
                 Log.Warn($"Cannot move {w} ({Marshal.GetLastPInvokeErrorMessage()}), leaving it floating. Is it running as administrator?");
                 w.Floating = w.Sticky = true;
                 w.Original = null;
+                w.Motion = null;
                 Untile(w); // marks this workspace dirty, so the others are arranged again without it
             }
             UpdateBorder(w);
@@ -602,9 +636,18 @@ internal sealed unsafe partial class WindowManager
     {
         if (IsZoomed(w.Hwnd) || IsFullscreen(w)) return true;
         UpdateMargins(w);
-        Rect t = w.Target, m = w.Margins, wanted = new(t.X + m.X, t.Y + m.Y, t.Width + m.Width, t.Height + m.Height);
-        if (Window.OuterRect(w.Hwnd) == wanted) return true;
-        w.Requested = t;
+        if (Window.OuterRect(w.Hwnd) == Outer(w, w.Target)) return true;
+        w.Requested = w.Target;
+        return Request(w, w.Target);
+    }
+
+    /// <summary>The window rectangle, including the invisible resize border, that gives this frame.</summary>
+    private static Rect Outer(ManagedWindow w, Rect frame) =>
+        new(frame.X + w.Margins.X, frame.Y + w.Margins.Y, frame.Width + w.Margins.Width, frame.Height + w.Margins.Height);
+
+    private static bool Request(ManagedWindow w, Rect frame)
+    {
+        var wanted = Outer(w, frame);
         // Async, so that a hung application cannot hang us.
         return SetWindowPos(w.Hwnd, 0, wanted.X, wanted.Y, wanted.Width, wanted.Height,
             SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
@@ -623,6 +666,7 @@ internal sealed unsafe partial class WindowManager
 
     private static void Restore(ManagedWindow w)
     {
+        w.Motion = null;
         if (w.Original is not { } placement) return;
         w.Original = null;
         if (!IsWindow(w.Hwnd)) return;
@@ -641,20 +685,25 @@ internal sealed unsafe partial class WindowManager
     {
         if (OutputOf(w.Hwnd) is not { } output) return;
         bool alone = _config.SmartGaps && w.Tiled && w.Workspace.Layout.Windows.Take(2).Count() == 1;
-        if (_config.BorderSize <= 0 || !w.OnScreen || alone || w.Fullscreen || IsZoomed(w.Hwnd) || IsFullscreen(w))
+        double opacity = OpacityOf(w);
+        bool blur = _config.Blur && opacity < 1;
+        if ((_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || w.Fullscreen || IsZoomed(w.Hwnd) || IsFullscreen(w))
         {
             w.Border.Hide();
             return;
         }
-        // Windows 11 rounds the corners of top-level windows by 8px; Windows 10 does not round them.
-        int radius = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? Scaled(8, output) : 0;
-        w.Border.Show(above != 0 ? above : w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), radius,
-            w.Hwnd == _active ? _config.ActiveBorder : _config.InactiveBorder);
+        bool active = w.Hwnd == _active;
+        w.Border.Show(above != 0 ? above : w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), Scaled(CornerRadius, output),
+            (float)Math.Min(1, w.Alpha / opacity), blur, active ? _config.ActiveBorder : _config.InactiveBorder,
+            AnimationFor("border", w), active ? AnimationFor("borderangle", w) : null);
     }
 
     // ---- Monitors -----------------------------------------------------------------------------
 
     private Output? OutputOf(nint hwnd) => _outputs.GetValueOrDefault(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+
+    private Output? OutputAt(Rect r) =>
+        _outputs.GetValueOrDefault(MonitorFromPoint(new POINT { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 }, MONITOR_DEFAULTTONEAREST));
 
     private void UpdateOutputs()
     {

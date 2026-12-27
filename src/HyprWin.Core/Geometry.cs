@@ -8,6 +8,14 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
     public int Right => X + Width;
     public int Bottom => Y + Height;
 
+    public Rect Moved(int x, int y) => this with { X = X + x, Y = Y + y };
+
+    public static Rect Lerp(Rect a, Rect b, double t)
+    {
+        int Mix(int from, int to) => (int)Math.Round(double.Lerp(from, to, t));
+        return new Rect(Mix(a.X, b.X), Mix(a.Y, b.Y), Math.Max(1, Mix(a.Width, b.Width)), Math.Max(1, Mix(a.Height, b.Height)));
+    }
+
     public bool Contains(int x, int y) => x >= X && x < Right && y >= Y && y < Bottom;
 }
 

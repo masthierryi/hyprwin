@@ -19,10 +19,6 @@ public sealed class LuaConfig : IDisposable
     private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(2);
     private static readonly string[] Events = ["start", "window_open", "window_close", "focus"];
 
-    /// <summary>In the plan but not built yet. A config may already contain them.</summary>
-    private static readonly HashSet<string> PlannedSettings =
-        ["animations", "animation_speed", "rounding"];
-
     private static readonly Dictionary<string, Func<Config, object, Config>> Settings = new()
     {
         ["modkey"] = (c, _) => c, // read separately, see ReadSettings
@@ -33,13 +29,19 @@ public sealed class LuaConfig : IDisposable
         ["layout"] = (c, v) => c with { Layout = OneOf<LayoutType>(v) },
         ["split_direction"] = (c, v) => c with { SplitDirection = OneOf<SplitDirection>(v) },
         ["preserve_split"] = (c, v) => c with { PreserveSplit = Bool(v) },
-        ["master_ratio"] = (c, v) => c with { MasterRatio = Ratio(v) },
+        ["master_ratio"] = (c, v) => c with { MasterRatio = Number(v, 0.1, 0.9) },
         ["master_count"] = (c, v) => c with { MasterCount = Math.Max(1, Size(v)) },
         ["workspaces"] = (c, v) => c with { Workspaces = Math.Clamp(Size(v), 1, 99) },
         ["focus_follows_mouse"] = (c, v) => c with { FocusFollowsMouse = Bool(v) },
         ["cursor_warping"] = (c, v) => c with { CursorWarping = Bool(v) },
-        ["active_border"] = (c, v) => c with { ActiveBorder = Color(v) },
-        ["inactive_border"] = (c, v) => c with { InactiveBorder = Color(v) },
+        ["active_border"] = (c, v) => c with { ActiveBorder = Colors(v) },
+        ["inactive_border"] = (c, v) => c with { InactiveBorder = Colors(v) },
+        ["active_opacity"] = (c, v) => c with { ActiveOpacity = Number(v, 0.1, 1) },
+        ["inactive_opacity"] = (c, v) => c with { InactiveOpacity = Number(v, 0.1, 1) },
+        ["blur"] = (c, v) => c with { Blur = Bool(v) },
+        ["rounding"] = (c, v) => c with { Rounding = Size(v) },
+        ["animations"] = (c, v) => c with { Animations = Bool(v) },
+        ["animation_speed"] = (c, v) => c with { AnimationSpeed = Number(v, 0.1, 10) },
     };
 
     private readonly Lua _lua = new();
@@ -49,6 +51,8 @@ public sealed class LuaConfig : IDisposable
     private readonly List<string> _warnings = [];
     private readonly List<WindowRule> _rules = [];
     private readonly Dictionary<string, WorkspaceRule> _workspaceRules = [];
+    private readonly Dictionary<string, Curve> _curves = new(Config.DefaultCurves);
+    private readonly Dictionary<string, Animation> _animations = new(Config.DefaultAnimations);
     private readonly List<(Modifiers Mods, int Key, Keybind? Bind)> _binds = []; // in order; null = unbind
     private readonly Dictionary<string, List<LuaFunction>> _handlers = [];
     private readonly Stopwatch _running = new();
@@ -66,7 +70,8 @@ public sealed class LuaConfig : IDisposable
             _lua.State.Encoding = Encoding.UTF8;
             foreach (var (name, method) in new[]
                      {
-                         ("bind", nameof(Bind)), ("unbind", nameof(Unbind)), ("windowrule", nameof(AddRule)), ("workspacerule", nameof(AddWorkspaceRule)), ("on", nameof(On)),
+                         ("bind", nameof(Bind)), ("unbind", nameof(Unbind)), ("windowrule", nameof(AddRule)), ("workspacerule", nameof(AddWorkspaceRule)),
+                         ("curve", nameof(AddCurve)), ("animation", nameof(AddAnimation)), ("on", nameof(On)),
                          ("dispatch", nameof(Dispatch)), ("expired", nameof(Expired)), ("log", nameof(Print)), ("read_module", nameof(ReadModule)),
                      })
                 _lua.RegisterFunction("host_" + name, this, GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!);
@@ -151,7 +156,7 @@ public sealed class LuaConfig : IDisposable
         }
         if (command is not string name) return "bind() needs a command name or a function as its third argument";
         string argument = Text(arg);
-        if (Commands.Problem(name, argument) is { } wrong) Skip(where + wrong + ", shortcut skipped", false);
+        if (Commands.Problem(name, argument) is { } wrong) Skip(where + wrong + ", shortcut skipped");
         else _binds.Add((chord.Mods, chord.Key, new Keybind(chord.Mods, chord.Key, name, argument)));
         return null;
     }
@@ -175,16 +180,28 @@ public sealed class LuaConfig : IDisposable
         return null;
     }
 
-    private string? AddRule(string where, object? kind, object? match, object? workspace, object? _)
+    private string? AddRule(string where, object? kind, object? match, object? value, object? _)
     {
         WindowRule rule;
         if (kind is "workspace")
         {
-            if (!Workspace.IsName(Text(workspace))) return "windowrule(\"workspace\", ...) needs a workspace as its third argument: 1 to 99 or \"special\"";
-            rule = new WindowRule(null, Workspace: Text(workspace));
+            if (!Workspace.IsName(Text(value))) return "windowrule(\"workspace\", ...) needs a workspace as its third argument: 1 to 99 or \"special\"";
+            rule = new WindowRule(null, Workspace: Text(value));
         }
+        else if (kind is "opacity")
+        {
+            try
+            {
+                rule = new WindowRule(null, Opacity: Number(value, 0.1, 1));
+            }
+            catch (FormatException e)
+            {
+                return $"windowrule(\"opacity\", ...) needs {e.Message} as its third argument";
+            }
+        }
+        else if (kind is "noanimation") rule = new WindowRule(null, NoAnimation: true);
         else if (Enum.TryParse<WindowKind>(kind as string, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)) rule = new WindowRule(parsed);
-        else return $"unknown rule \"{Text(kind)}\", use \"float\", \"tile\", \"ignore\" or \"workspace\"";
+        else return $"unknown rule \"{Text(kind)}\", use \"float\", \"tile\", \"ignore\", \"workspace\", \"opacity\" or \"noanimation\"";
 
         if (match is string process)
         {
@@ -216,7 +233,7 @@ public sealed class LuaConfig : IDisposable
                     case "layout": rule = rule with { Layout = OneOf<LayoutType>(value) }; break;
                     case "gaps_in": rule = rule with { GapsIn = Size(value) }; break;
                     case "gaps_out": rule = rule with { GapsOut = Size(value) }; break;
-                    default: Skip($"{where}a workspace has no setting \"{Text(key)}\"", false); break;
+                    default: Skip($"{where}a workspace has no setting \"{Text(key)}\""); break;
                 }
             }
             catch (FormatException e)
@@ -228,10 +245,56 @@ public sealed class LuaConfig : IDisposable
         return null;
     }
 
+    private string? AddCurve(string where, object? name, object? points, object? _, object? __)
+    {
+        if (name is not string text || points is not LuaTable table) return "curve() needs a name and four numbers: curve(\"mine\", { 0.05, 0.9, 0.1, 1.05 })";
+        try
+        {
+            _curves[text] = new Curve(Number(table[1], 0, 1), Number(table[2], -10, 10), Number(table[3], 0, 1), Number(table[4], -10, 10));
+        }
+        catch (FormatException)
+        {
+            return "a curve has four numbers x1, y1, x2, y2, where x1 and x2 are from 0 to 1";
+        }
+        return null;
+    }
+
+    private string? AddAnimation(string where, object? name, object? settings, object? _, object? __)
+    {
+        if (name is not string text || !_animations.TryGetValue(text, out var animation))
+        {
+            Skip($"{where}there is no animation \"{Text(name)}\", use {string.Join(", ", _animations.Keys)}");
+            return null;
+        }
+        if (settings is not LuaTable table) return "animation() needs a table such as { duration = 300 } as its second argument";
+        foreach (object key in table.Keys)
+        {
+            object value = table[key];
+            try
+            {
+                switch (key)
+                {
+                    case "enabled": animation = animation with { Enabled = Bool(value) }; break;
+                    case "duration": animation = animation with { Duration = (int)Number(value, 1, 60000) }; break;
+                    case "curve": animation = animation with { Curve = _curves.GetValueOrDefault(Text(value)) ?? throw new FormatException("the name of a curve: " + string.Join(", ", _curves.Keys)) }; break;
+                    case "style" when text == "workspaces" && value is ("slide" or "fade"): animation = animation with { Slide = value is "slide" }; break;
+                    case "style" when text == "workspaces": throw new FormatException("\"slide\" or \"fade\"");
+                    default: Skip($"{where}the animation \"{text}\" has no setting \"{Text(key)}\""); break;
+                }
+            }
+            catch (FormatException e)
+            {
+                return $"{Text(key)} must be {e.Message}, not \"{Text(value)}\"";
+            }
+        }
+        _animations[text] = animation;
+        return null;
+    }
+
     private string? On(string where, object? name, object? function, object? _, object? __)
     {
         if (function is not LuaFunction handler) return "on() needs a function as its second argument";
-        if (!Events.Contains(name as string)) Skip($"{where}there is no event \"{Text(name)}\"", false);
+        if (!Events.Contains(name as string)) Skip($"{where}there is no event \"{Text(name)}\"");
         else if (_handlers.TryGetValue((string)name!, out var handlers)) handlers.Add(handler);
         else _handlers[(string)name!] = [handler];
         return null;
@@ -271,8 +334,7 @@ public sealed class LuaConfig : IDisposable
                     string name = Text(key);
                     if (!Settings.TryGetValue(name, out var apply))
                     {
-                        bool planned = PlannedSettings.Contains(name);
-                        Skip(planned ? $"config.{name} is not available yet" : $"there is no setting config.{name}", planned);
+                        Skip($"there is no setting config.{name}");
                         continue;
                     }
                     try
@@ -299,29 +361,38 @@ public sealed class LuaConfig : IDisposable
             if (bind is null) binds.Remove((mods, key));
             else binds[(mods, key)] = bind;
         }
-        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules };
+        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules, AnimationRules = _animations };
     }
 
     /// <summary>Settings and commands we do not know are skipped, so that a config also works with older and newer versions.</summary>
-    private void Skip(string message, bool planned)
-    {
-        if (planned) _log(message);
-        else _warnings.Add(message);
-    }
+    private void Skip(string message) => _warnings.Add(message);
 
     private static int Size(object value) =>
         value is long and >= 0 and <= 1000 ? (int)(long)value : throw new FormatException("a whole number from 0 to 1000");
 
     private static bool Bool(object value) => value as bool? ?? throw new FormatException("true or false");
 
-    private static double Ratio(object value) =>
-        value is double and >= 0.1 and <= 0.9 ? (double)value : throw new FormatException("a number from 0.1 to 0.9");
+    private static double Number(object? value, double min, double max)
+    {
+        double? number = value is long whole ? whole : value as double?;
+        return number >= min && number <= max ? number.Value : throw new FormatException(FormattableString.Invariant($"a number from {min} to {max}"));
+    }
 
     private static T OneOf<T>(object value) where T : struct, Enum
     {
         string[] names = Enum.GetNames<T>();
         int i = Array.FindIndex(names, n => n.Equals(value as string, StringComparison.OrdinalIgnoreCase));
         return i >= 0 ? Enum.Parse<T>(names[i]) : throw new FormatException(string.Join(" or ", names.Select(n => $"\"{n.ToLowerInvariant()}\"")));
+    }
+
+    /// <summary>"#rrggbb", or a gradient: { "#rrggbb", "#rrggbb", angle = 45 }.</summary>
+    private static Gradient Colors(object value)
+    {
+        if (value is not LuaTable table) return new Gradient(45, Color(value));
+        var colors = new List<uint>();
+        while (table[colors.Count + 1] is { } next) colors.Add(Color(next));
+        if (colors.Count is 0 or > 10) throw new FormatException("one to ten colours");
+        return new Gradient(table["angle"] is { } angle ? Number(angle, -360, 360) : 45, [.. colors]);
     }
 
     private static uint Color(object value) =>

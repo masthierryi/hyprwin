@@ -4,6 +4,26 @@ using HyprWin.Win32;
 
 namespace HyprWin.WindowManagement;
 
+/// <summary>A window on its way from one place to another. Rectangles are frames, as the user sees them.</summary>
+internal sealed class Motion
+{
+    public required Rect From, To;
+    public required Animation Animation;
+    public double Start;
+    public Rect? Sent; // the outer rectangle last asked for
+    public double SentAt;
+}
+
+internal sealed class Fade
+{
+    public required double From, To;
+    public required Animation Animation;
+    public double Start;
+}
+
+/// <summary>Whether we can control the window's opacity, see <see cref="Layered"/>. Refused is final.</summary>
+internal enum LayerState { None, Pending, Ready, Refused }
+
 internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace workspace)
 {
     public nint Hwnd { get; } = hwnd;
@@ -42,6 +62,27 @@ internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace worksp
 
     /// <summary>The invisible resize border around the frame, as offsets of the outer rectangle. Cannot be asked for hidden windows.</summary>
     public Rect Margins { get; set; }
+
+    // ---- Animation, see WindowManager.Animation.cs
+
+    /// <summary>It was just opened, so it goes straight to its place and fades in there.</summary>
+    public bool Opening { get; set; }
+    public Motion? Motion { get; set; }
+    public Fade? Fade { get; set; }
+
+    /// <summary>Hidden as far as we are concerned, but still fading out.</summary>
+    public bool Leaving { get; set; }
+
+    /// <summary>Where a floating window belongs while it slides away.</summary>
+    public Rect? Rest { get; set; }
+
+    public LayerState Layer { get; set; }
+    public Task LayerTask { get; set; } = Task.CompletedTask;
+    public double Alpha { get; set; } = 1;
+    public int Corners { get; set; }
+
+    /// <summary>Where it is, or will be when the animation is done.</summary>
+    public Rect Place => Motion?.To ?? (Tiled ? Target : Window.Frame(Hwnd));
 
     public BorderWindow Border { get; } = new();
 

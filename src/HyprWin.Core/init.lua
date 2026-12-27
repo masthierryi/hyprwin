@@ -17,7 +17,17 @@ config = {
     border_size = 2,
     active_border = "#89b4fa",
     inactive_border = "#45475a",
+    -- active_border = { "#89b4fa", "#cba6f7", angle = 45 }, -- a gradient
+
+    -- active_opacity = 1.0,
+    -- inactive_opacity = 0.9,
+
+    -- animations = false, -- without this, the "Animation effects" switch of Windows decides
+    animation_speed = 1.0,
 }
+
+-- animation("windows", { duration = 250, curve = "easeOutQuint" })
+-- animation("borderangle", { enabled = true }) -- turns the border gradient
 
 -- The built-in shortcuts are listed in CONFIG.md. bind() adds to them or replaces them, unbind() removes one.
 -- bind("SUPER", "B", "exec", "https://duckduckgo.com")

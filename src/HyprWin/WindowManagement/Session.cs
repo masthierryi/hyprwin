@@ -12,7 +12,7 @@ namespace HyprWin.WindowManagement;
 /// </summary>
 internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Session.Entry> Windows)
 {
-    public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden);
+    public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered);
 
     private static readonly string FilePath = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, "session.json");
 
@@ -44,21 +44,23 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         }
     }
 
-    /// <summary>Shows the windows that a HyprWin that did not exit normally left hidden.</summary>
-    public static int ShowHidden()
+    /// <summary>Shows the windows that a HyprWin that did not exit normally left hidden or translucent.</summary>
+    public static int Recover()
     {
         int count = 0;
         foreach (var w in Load().Windows)
         {
             nint hwnd = (nint)w.Hwnd;
-            if (!w.Hidden || IsWindowVisible(hwnd) || GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != w.Pid) continue;
+            if (GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != w.Pid) continue;
+            if (w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0) Win32.Layered.Remove(hwnd);
+            if (!w.Hidden || IsWindowVisible(hwnd)) continue;
             ShowWindowAsync(hwnd, SW_SHOWNA);
             count++;
         }
         return count;
     }
 
-    /// <summary>Starts a second process that calls <see cref="ShowHidden"/> as soon as this one is gone, for whatever reason.</summary>
+    /// <summary>Starts a second process that calls <see cref="Recover"/> as soon as this one is gone, for whatever reason.</summary>
     public static void StartWatchdog()
     {
         try
@@ -81,7 +83,7 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         catch (ArgumentException) { } // it is gone already
         // If HyprWin was started again in the meantime, it has taken care of them.
         if (Mutex.TryOpenExisting(Program.MutexName, out var other)) other.Dispose();
-        else ShowHidden();
+        else Recover();
         return 0;
     }
 }

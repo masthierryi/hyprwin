@@ -1,0 +1,27 @@
+using static HyprWin.Win32.Native;
+
+namespace HyprWin.Win32;
+
+/// <summary>
+/// Opacity for other programs' windows. That needs the layered style, and changing a style sends messages to the
+/// window and waits for the answer, so <see cref="Add"/> and <see cref="Remove"/> must not run on the main thread.
+/// </summary>
+internal static class Layered
+{
+    /// <returns>False if the app already uses the style for itself, hangs, or Windows does not allow it.</returns>
+    public static bool Add(nint hwnd, byte alpha)
+    {
+        int style = GetWindowLong(hwnd, GWL_EXSTYLE);
+        if ((style & WS_EX_LAYERED) != 0 || IsHungAppWindow(hwnd)) return false;
+        SetWindowLong(hwnd, GWL_EXSTYLE, style | (int)WS_EX_LAYERED);
+        return SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+    }
+
+    public static void Remove(nint hwnd)
+    {
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA); // first: this alone already makes it fully visible
+        if (IsHungAppWindow(hwnd)) return;
+        SetWindowLong(hwnd, GWL_EXSTYLE, GetWindowLong(hwnd, GWL_EXSTYLE) & ~(int)WS_EX_LAYERED);
+        RedrawWindow(hwnd, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+    }
+}
