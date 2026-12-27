@@ -98,8 +98,7 @@ public sealed record Config
     /// <summary>By number, counted from the left, or by Windows' name for it, such as DISPLAY1.</summary>
     public IReadOnlyDictionary<string, MonitorRule> MonitorRules { get; init; } = new Dictionary<string, MonitorRule>();
 
-    /// <summary>Null for no bar.</summary>
-    public BarConfig? Bar { get; init; }
+    public BarConfig Bar { get; init; } = new() { Enabled = false };
 
     public bool TrayIcon { get; init; } = true;
 
@@ -133,6 +132,7 @@ public sealed record Config
             new(mod, Return, "exec", "wt.exe"),
             new(mod, 'S', "togglespecialworkspace"),
             new(alternate, 'S', "movetoworkspace", Workspace.SpecialName), // Win+Shift+S is Windows' screenshot key
+            new(mod, 'R', "launcher"),
             new(mod | Modifiers.Shift, 'R', "reload"),
         ];
         for (int n = 1; n <= Math.Min(workspaces, 10); n++) // the 0 key is workspace 10

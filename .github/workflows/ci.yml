@@ -29,9 +29,10 @@ jobs:
         shell: pwsh
         timeout-minutes: 2
         run: |
-          Set-Content $env:TEMP/init.lua "config = { active_border = { '#89b4fa', '#cba6f7', angle = 45 }, inactive_opacity = 0.9 }`nbar = { right = { 'cpu', 'memory', { 'clock', format = 'ddd d MMM  HH:mm' } } }`nwindowrule('workspace', 'charmap.exe', 3)"
+          Set-Content $env:TEMP/init.lua "config = { active_border = { '#89b4fa', '#cba6f7', angle = 45 }, inactive_opacity = 0.9 }`nbar = { right = { 'cpu', 'memory', { 'clock', format = 'ddd d MMM  HH:mm' } } }`nwindowrule('workspace', 'charmap.exe', 3)`nwindowrule('ignore', 'WindowsTerminal.exe')"
           Start-Process notepad; Start-Process mmc; Start-Process charmap; Start-Sleep 3; Start-Process explorer C:\Windows; Start-Sleep 4
-          Start-Process "src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe" -ArgumentList "--config $env:TEMP\init.lua"; Start-Sleep 7
+          Start-Process "src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe" -ArgumentList "--config $env:TEMP\init.lua"; Start-Sleep 5
+          & src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe msg dispatch launcher; Start-Sleep 4
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)

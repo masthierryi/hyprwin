@@ -109,7 +109,7 @@ internal static class Program
         try
         {
             _manager.Start();
-            _bar.Apply(_config.Bar);
+            _bar.Apply(Shown(_config.Bar));
             _tray.Show(_config.TrayIcon, paused: false);
             ipc.Start();
             _lua?.Emit("start");
@@ -186,6 +186,8 @@ internal static class Program
         return DefWindowProc(hwnd, msg, wParam, lParam);
     }
 
+    private static BarConfig? Shown(BarConfig bar) => bar.Enabled ? bar : null;
+
     private static void TogglePause()
     {
         if (_manager is null) return;
@@ -215,7 +217,7 @@ internal static class Program
             var loaded = new LuaConfig(_configPath, Dispatch, m => Log.Info($"lua: {m}"), ReportConfigProblem);
             _config = loaded.Config;
             _manager?.ApplyConfig(_config);
-            _bar?.Apply(_config.Bar);
+            _bar?.Apply(Shown(_config.Bar));
             _tray?.Show(_config.TrayIcon, _manager is not { Running: true });
             _lua?.Dispose();
             _lua = loaded;
@@ -255,6 +257,12 @@ internal static class Program
     {
         // Posted, because the Lua function that asked for it may still be running.
         if (command == "reload") PostMessage(_window, WM_RELOAD, 0, 0);
+        else if (command == "launcher")
+        {
+            if (_manager?.FocusedOutput() is not { } output) return;
+            var look = _config.Bar;
+            UiThread.Post(() => Launcher.Toggle(output, look, program => MainThread.Post(() => Dispatch("exec", program))));
+        }
         else _manager?.Execute(command, arg);
     }
 

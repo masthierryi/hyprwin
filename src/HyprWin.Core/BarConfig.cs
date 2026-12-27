@@ -15,6 +15,8 @@ public sealed record BarConfig
         ["cpu"] = "CPU {}%", ["memory"] = "RAM {}%", ["battery"] = "BAT {}%",
     };
 
+    /// <summary>The launcher has the look of the bar, also when there is none.</summary>
+    public bool Enabled { get; init; } = true;
     public bool Bottom { get; init; }
     public int Height { get; init; } = 30;
     public uint Background { get; init; } = 0x1e1e2e;

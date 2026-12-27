@@ -207,7 +207,7 @@ internal sealed unsafe partial class WindowManager
         try
         {
             command = Environment.ExpandEnvironmentVariables(command);
-            var (file, args) = File.Exists(command) ? (command, "") : Commands.SplitCommandLine(command);
+            var (file, args) = File.Exists(command) || command.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ? (command, "") : Commands.SplitCommandLine(command);
             using var _ = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
         }
         catch (Exception e) when (e is Win32Exception or FileNotFoundException)

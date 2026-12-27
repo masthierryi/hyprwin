@@ -15,6 +15,7 @@ public static class Commands
         ["togglespecialworkspace"] = [""],
         ["wallpaper"] = null,
         ["exec"] = null,
+        ["launcher"] = [""],
         ["reload"] = [""],
     };
 

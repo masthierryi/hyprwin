@@ -80,6 +80,8 @@ internal sealed unsafe partial class WindowManager
         _systemAnimations = !SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, out int animations, 0) || animations != 0;
         _starting = true;
         _session = Session.Load();
+        // After a reboot all of its windows are gone, and the last workspace means nothing any more.
+        if (!_session.Windows.Any(e => IsSameWindow(e, (nint)e.Hwnd))) _session = new([], []);
         _spaces = new Workspaces(_config);
         UpdateOutputs();
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
@@ -241,7 +243,7 @@ internal sealed unsafe partial class WindowManager
             var info = Window.Info(hwnd);
             var kind = WindowClassifier.Classify(info, _config);
             if (kind == WindowKind.Ignore) return;
-            var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && GetWindowThreadProcessId(hwnd, out uint pid) != 0 && e.Pid == pid);
+            var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && IsSameWindow(e, hwnd));
             w = _windows[hwnd] = new ManagedWindow(hwnd, info, ChooseWorkspace(hwnd, info, saved)) { Floating = saved?.Floating ?? kind == WindowKind.Float };
             _spaces.Assign(hwnd, w.Workspace);
             Log.Info($"New window {w}: {(w.Floating ? "float" : "tile")} on workspace {w.Workspace.Name}");
@@ -274,6 +276,8 @@ internal sealed unsafe partial class WindowManager
         }
         UpdateBorder(w);
     }
+
+    private static bool IsSameWindow(Session.Entry e, nint hwnd) => GetWindowThreadProcessId(hwnd, out uint pid) != 0 && pid == e.Pid;
 
     private Workspace ChooseWorkspace(nint hwnd, WindowInfo info, Session.Entry? saved)
     {

@@ -28,18 +28,18 @@ internal sealed partial class WindowManager
     public event Action? Changed;
 
     /// <summary>The monitors that have a bar. None while paused.</summary>
-    public List<OutputState> OutputStates()
+    public List<OutputState> OutputStates() => Running ? _spaces.Ordered.Where(o => _spaces.RuleFor(o).Bar).Select(StateOf).ToList() : [];
+
+    public OutputState? FocusedOutput() => Running ? StateOf(_spaces.Focused) : null;
+
+    private OutputState StateOf(Output o)
     {
-        if (!Running) return [];
-        return _spaces.Ordered.Where(o => _spaces.RuleFor(o).Bar).Select(o =>
-        {
-            var window = _windows.GetValueOrDefault(o.Active.LastFocused);
-            if (window is not { OnScreen: true }) window = null;
-            return new OutputState(o.Device, (o.Bounds, o.Scale, _spaces.RuleFor(o).Scale),
-                window is not null && (window.Fullscreen || IsFullscreen(window)), window?.Title ?? "", o.Active.LayoutType.ToString().ToLowerInvariant(),
-                _spaces.All.Where(w => w.Output == o && !w.IsSpecial && (w.Visible || w.Windows.Count > 0))
-                    .OrderBy(w => int.Parse(w.Name)).Select(w => new WorkspaceItem(w.Name, w.Visible)).ToList());
-        }).ToList();
+        var window = _windows.GetValueOrDefault(o.Active.LastFocused);
+        if (window is not { OnScreen: true }) window = null;
+        return new OutputState(o.Device, (o.Bounds, o.Scale, _spaces.RuleFor(o).Scale),
+            window is not null && (window.Fullscreen || IsFullscreen(window)), window?.Title ?? "", o.Active.LayoutType.ToString().ToLowerInvariant(),
+            _spaces.All.Where(w => w.Output == o && !w.IsSpecial && (w.Visible || w.Windows.Count > 0))
+                .OrderBy(w => int.Parse(w.Name)).Select(w => new WorkspaceItem(w.Name, w.Visible)).ToList());
     }
 
     /// <summary>Answers "windows", "activewindow", "workspaces" and "monitors". Null for anything else.</summary>

@@ -34,7 +34,7 @@ public sealed class LuaConfigTests : IDisposable
         Assert.Empty(config.Warnings);
         Assert.Empty(_log);
         Assert.Equal(new Config().Keybinds, config.Config.Keybinds);
-        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules, AnimationRules = config.Config.AnimationRules, MonitorRules = config.Config.MonitorRules }, config.Config);
+        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules, AnimationRules = config.Config.AnimationRules, MonitorRules = config.Config.MonitorRules, Bar = config.Config.Bar }, config.Config);
         Assert.Equal(new Config().AnimationRules, config.Config.AnimationRules);
     }
 
@@ -164,8 +164,9 @@ public sealed class LuaConfigTests : IDisposable
     [Fact]
     public void Bar()
     {
-        Assert.Null(Load("").Config.Bar);
-        Assert.Equal(30, Load("bar = {}").Config.Bar!.Height);
+        Assert.False(Load("").Config.Bar.Enabled);
+        Assert.Equal((true, 30), (Load("bar = {}").Config.Bar.Enabled, Load("bar = {}").Config.Bar.Height));
+        Assert.False(Load("bar = { enabled = false, font_size = 20 }").Config.Bar.Enabled);
         var bar = Load("""
             local count = 0
             bar = {
@@ -175,7 +176,7 @@ public sealed class LuaConfigTests : IDisposable
                     { text = function() count = count + 1 return "n" .. count end, interval = 5, on_click = function() exec("a.exe") end },
                 },
             }
-            """).Config.Bar!;
+            """).Config.Bar;
         Assert.Equal((true, 0xff0000u, 0, 3), (bar.Bottom, bar.Accent, bar.Left.Count, bar.Right.Count));
         Assert.Equal(new Widget("clock", "HH:mm:ss"), bar.Right[1]);
         Assert.Equal(("n1", "n2", 5), (bar.Right[2].Text!(), bar.Right[2].Text!(), bar.Right[2].Interval));

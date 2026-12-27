@@ -209,6 +209,20 @@ try
     Configure("bind('SUPER', 'V', 'exec', 'nothing.exe')");
     Check("without its settings the bar closes", () => !IsWindow(bar) && MonitorInfo().Work.Top == top && Tiled(a, b, c, d));
 
+    // ---- Launcher
+    nint Launcher() => FindWindowEx(0, 0, null, "HyprWin launcher");
+    Press(Win, 'R');
+    Check("SUPER+R opens the launcher", () => Launcher() != 0 && GetForegroundWindow() == Launcher());
+    Press(0x1B);
+    Check("escape closes it and the focus goes back", () => Launcher() == 0 && GetForegroundWindow() == x);
+    Press(Win, 'R');
+    Check("(open again)", () => Launcher() != 0 && GetForegroundWindow() == Launcher());
+    foreach (char key in "CHARMAP") Press(key);
+    Press(0x0D);
+    Check("typing a name and enter starts the app", () => Launcher() == 0 && Process.GetProcessesByName("charmap").Length == 1);
+    foreach (var process in Process.GetProcessesByName("charmap")) process.Kill();
+    Check("(it is gone)", () => Tiled(a, b, c, d));
+
     // ---- Workspaces
     Focus(y);
     Press(Win, '2');

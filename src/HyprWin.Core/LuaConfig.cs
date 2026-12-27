@@ -395,9 +395,9 @@ public sealed class LuaConfig : IDisposable
         return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules, AnimationRules = _animations, MonitorRules = _monitorRules };
     }
 
-    private BarConfig? ReadBar()
+    private BarConfig ReadBar()
     {
-        if (_lua["bar"] is not { } value || value is false) return null;
+        if (_lua["bar"] is not { } value) return new Config().Bar;
         if (value is not LuaTable table) throw new ConfigException("bar must be a table: bar = { ... }");
         var bar = new BarConfig();
         foreach (object key in table.Keys)
@@ -408,6 +408,7 @@ public sealed class LuaConfig : IDisposable
                 switch (key)
                 {
                     case "position": bar = bar with { Bottom = setting switch { "top" => false, "bottom" => true, _ => throw new FormatException("\"top\" or \"bottom\"") } }; break;
+                    case "enabled": bar = bar with { Enabled = Bool(setting) }; break;
                     case "height": bar = bar with { Height = (int)Number(setting, 16, 200) }; break;
                     case "background": bar = bar with { Background = Color(setting) }; break;
                     case "foreground": bar = bar with { Foreground = Color(setting) }; break;
