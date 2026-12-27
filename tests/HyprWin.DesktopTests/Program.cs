@@ -126,6 +126,17 @@ internal static partial class Program
 
         wm.ApplyConfig(config with { Animations = true });
         Check("journal only our layers", () => Session.Load(Journal).Windows.Count(w => w.Layered) == 2 && AppAlpha());
+        var start = Window.Frame(a);
+        var positions = new HashSet<Rect>();
+        wm.ApplyConfig(config with { Animations = true, GapsOut = 80 });
+        Check("animated reflow has intermediate frames", () =>
+        {
+            var frame = Window.Frame(a);
+            positions.Add(frame);
+            return positions.Count >= 3 && frame.Y > start.Y;
+        });
+        wm.ApplyConfig(config with { Animations = true });
+        Check("interrupted reflow returns to its target", () => Window.Frame(a) == start);
         wm.OnPointer(new(a, Center(Window.Frame(a)), WM_MOUSEWHEEL, -1));
         Check("wheel switches and hides windows", () => !IsWindowVisible(a) && !IsWindowVisible(b));
         wm.OnPointer(new(0, default, WM_MOUSEWHEEL, 1));

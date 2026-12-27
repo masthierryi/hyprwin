@@ -51,6 +51,7 @@ public sealed record Config
     public int MasterCount { get; init; } = 1;
 
     public Modifiers ModKey { get; init; } = Modifiers.Super;
+    public bool DefaultBinds { get; init; } = true;
     public bool MouseBinds { get; init; } = true;
     public bool MouseWheelWorkspaces { get; init; } = true;
     public int DragThreshold { get; init; } = 4;
@@ -89,6 +90,7 @@ public sealed record Config
 
     public static readonly IReadOnlyDictionary<string, Animation> DefaultAnimations = new Dictionary<string, Animation>
     {
+        ["open"] = new(true, 160, DefaultCurves["easeOutQuint"], StartScale: 0.94),
         ["windows"] = new(true, 250, DefaultCurves["easeOutQuint"]),       // moving and resizing
         ["fade"] = new(true, 150, DefaultCurves["almostLinear"]),          // opening, and opacity when the focus changes
         ["workspaces"] = new(true, 200, DefaultCurves["easeOutQuint"]),
@@ -134,6 +136,7 @@ public sealed record Config
             new(mod, 'V', "togglefloating"),
             new(mod, 'F', "fullscreen"),
             new(mod, 'T', "layout", "toggle"),
+            new(mod | Modifiers.Shift, 'T', "togglesplit"),
             new(mod, Return, "exec", "wt.exe"),
             new(mod, 'S', "togglespecialworkspace"),
             new(alternate, 'S', "movetoworkspace", Workspace.SpecialName), // Win+Shift+S is Windows' screenshot key

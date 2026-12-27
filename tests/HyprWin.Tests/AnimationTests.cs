@@ -26,6 +26,15 @@ public class AnimationTests
         Assert.All(new[] { 0, 0.4, 1 }, p => Assert.Equal(0x123456u, new Gradient(0, 0x123456).At(p)));
 
     [Fact]
+    public void Opening_keeps_the_target_centre_even_on_a_negative_monitor()
+    {
+        var target = new Rect(-1500, 25, 1000, 500);
+        Assert.Equal(new Rect(-1470, 40, 940, 470), target.Centered(0.94));
+        Assert.Equal(target, target.Centered(1));
+        Assert.Equal(new Rect(0, 0, 1, 1), new Rect(0, 0, 1, 1).Centered(0.5));
+    }
+
+    [Fact]
     public void Rectangles_move_all_edges_together() =>
         Assert.Equal(new Rect(50, 0, 150, 75), Rect.Lerp(new(0, 0, 100, 50), new(100, 0, 200, 100), 0.5));
 }

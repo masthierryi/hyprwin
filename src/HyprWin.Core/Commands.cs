@@ -6,6 +6,7 @@ public static class Commands
     private static readonly Dictionary<string, string[]?> Known = new() // allowed arguments, or null for any
     {
         ["close"] = [""],
+        ["togglesplit"] = [""],
         ["togglefloating"] = [""],
         ["movefocus"] = Enum.GetNames<Direction>(),
         ["movewindow"] = Enum.GetNames<Direction>(),

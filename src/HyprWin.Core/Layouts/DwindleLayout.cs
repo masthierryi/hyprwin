@@ -15,7 +15,7 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
         public nint Window;
         public double Ratio = 0.5;
         public Rect Box;
-        public bool SideBySide, Placed;
+        public bool SideBySide, Placed, Manual;
     }
 
     private readonly Dictionary<nint, Node> _leaves = [];
@@ -57,6 +57,15 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
         (_leaves[a], _leaves[b]) = (nb, na);
     }
 
+    /// <summary>Rotate just this pair and keep its direction until the split is removed.</summary>
+    public bool ToggleSplit(nint window)
+    {
+        if (!_leaves.TryGetValue(window, out var node) || node.Parent is not { Placed: true } split) return false;
+        split.Manual = true;
+        split.SideBySide = !split.SideBySide;
+        return true;
+    }
+
     public bool MoveEdge(nint window, Direction edge, int delta)
     {
         if (!_leaves.TryGetValue(window, out var node)) return false;
@@ -85,7 +94,7 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
     {
         node.Box = box;
         if (node.First is null) return;
-        if (!node.Placed || !preserveSplit)
+        if (!node.Manual && (!node.Placed || !preserveSplit))
             node.SideBySide = direction == SplitDirection.Auto ? box.Width >= box.Height : direction == SplitDirection.Right;
         node.Placed = true;
         if (node.SideBySide)

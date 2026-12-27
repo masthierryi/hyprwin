@@ -11,6 +11,7 @@ config = {
     layout = "dwindle", -- or "master"
     workspaces = 10,
 
+    default_binds = true, -- false keeps only explicit keyboard binds and the emergency shortcuts
     mouse_binds = true, -- modkey + left drag moves, right drag resizes
     mouse_wheel_workspaces = true, -- modkey + wheel over a managed window
     drag_threshold = 4,
@@ -29,6 +30,7 @@ config = {
     animation_speed = 1.0,
 }
 
+-- animation("open", { duration = 160, scale = 0.94 })
 -- animation("windows", { duration = 250, curve = "easeOutQuint" })
 -- animation("borderangle", { enabled = true }) -- turns the border gradient
 

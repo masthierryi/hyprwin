@@ -151,6 +151,22 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Opt_in_shortcuts_and_open_animation()
+    {
+        var config = Load("""
+            config = {default_binds = false}
+            bind("ALT", "Z", "togglesplit")
+            animation("open", {scale = 0.85, duration = 175})
+            """).Config;
+        Assert.Equal(new Keybind(Modifiers.Alt, 'Z', "togglesplit"), Assert.Single(config.Keybinds));
+        Assert.True(config.MouseBinds);
+        Assert.Equal(0.85, config.AnimationRules["open"].StartScale);
+        Assert.Equal(175, config.AnimationRules["open"].Duration);
+        Assert.Contains("scale must be", Error("animation('open', {scale = 0})"));
+        Assert.Contains("default_binds", Error("config = {default_binds = 1}"));
+    }
+
+    [Fact]
     public void Visuals()
     {
         var loaded = Load("""

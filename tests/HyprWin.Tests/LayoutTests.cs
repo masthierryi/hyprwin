@@ -58,6 +58,23 @@ public class LayoutTests
     }
 
     [Fact]
+    public void Manual_split_only_rotates_the_parent_and_survives_reflow()
+    {
+        var layout = With(3);
+        var before = Boxes(layout);
+        Assert.True(layout.ToggleSplit(3));
+        var after = Boxes(layout);
+        Assert.Equal(before[1], after[1]);
+        Assert.Equal(after[2].Y, after[3].Y);
+        Assert.Equal(after[2].Right, after[3].X);
+        Assert.Equal(after, Boxes(layout));
+        Assert.True(layout.ToggleSplit(2));
+        Assert.Equal(before, Boxes(layout));
+        Assert.False(layout.ToggleSplit(99));
+        Assert.False(With(1).ToggleSplit(1));
+    }
+
+    [Fact]
     public void Swap_exchanges_boxes()
     {
         var layout = With(3);

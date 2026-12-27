@@ -45,10 +45,19 @@ internal sealed unsafe partial class WindowManager
         if (w.Motion?.To == w.Target && AnimationFor("windows", w) is not null) return true;
         bool opening = w.Opening;
         w.Opening = false;
-        if (opening || w.Hidden || !w.OnScreen || IsZoomed(w.Hwnd) || IsFullscreen(w) || AnimationFor("windows", w) is not { } animation)
+        var animation = AnimationFor(opening ? "open" : "windows", w);
+        if (w.Hidden || !w.OnScreen || IsZoomed(w.Hwnd) || IsFullscreen(w) || animation is null)
         {
             w.Motion = null;
             return Position(w);
+        }
+        if (opening)
+        {
+            var initial = w.Target.Centered(animation.StartScale);
+            if (initial == w.Target) return Position(w);
+            UpdateMargins(w);
+            StartMotion(w, initial, w.Target, animation);
+            return Request(w, initial);
         }
         var from = Window.Frame(w.Hwnd);
         // An older asynchronous request can still be in flight, even when we see the new target already.
@@ -174,10 +183,12 @@ internal sealed unsafe partial class WindowManager
     /// The clock follows the monitor, but it stands still while nothing on screen changes, such as when all windows
     /// that fade in are still transparent. The timer gets it going again.
     /// </summary>
+    private double _lastFrame;
+
     private void StartFrames()
     {
         _clock.Start();
-        SetTimer(_messageWindow, FrameTimer, 15, 0);
+        SetTimer(_messageWindow, FrameTimer, 16, 0);
     }
 
     private void StopFrames()
@@ -198,6 +209,7 @@ internal sealed unsafe partial class WindowManager
     {
         if (!Running) return;
         double start = Now;
+        _lastFrame = start;
         if (_gesture is not null)
         {
             if (GetCursorPos(out var cursor)) TrackGesture(cursor);

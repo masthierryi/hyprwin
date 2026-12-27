@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using HyprWin.Core;
+using HyprWin.Core.Layouts;
 using HyprWin.Logging;
 using HyprWin.Win32;
 using static HyprWin.Win32.Native;
@@ -23,6 +24,10 @@ internal sealed unsafe partial class WindowManager
             case "movewindow": if (Active() is { } m) MoveWindow(m, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
             case "resize": if (Active() is { } r) ResizeWindow(r, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
             case "fullscreen": if (Active() is { } s) ToggleFullscreen(s); break;
+            case "togglesplit":
+                if (Active() is { Tiled: true, Workspace.Layout: DwindleLayout layout } tile && layout.ToggleSplit(tile.Hwnd))
+                    _dirty.Add(tile.Workspace);
+                break;
             case "layout": ChangeLayout(arg); break;
             case "workspace": SwitchTo(_spaces.Find(arg)); break;
             case "movetoworkspace": if (Active() is { } t) SendToWorkspace(t, _spaces.Find(arg), follow: true); break;

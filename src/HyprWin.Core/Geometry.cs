@@ -10,6 +10,13 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
 
     public Rect Moved(int x, int y) => this with { X = X + x, Y = Y + y };
 
+    public Rect Centered(double scale)
+    {
+        int width = Math.Max(1, (int)Math.Round(Width * scale));
+        int height = Math.Max(1, (int)Math.Round(Height * scale));
+        return new(X + (Width - width) / 2, Y + (Height - height) / 2, width, height);
+    }
+
     public static Rect Lerp(Rect a, Rect b, double t)
     {
         int Mix(int from, int to) => (int)Math.Round(double.Lerp(from, to, t));

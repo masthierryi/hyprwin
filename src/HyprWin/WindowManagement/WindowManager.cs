@@ -21,7 +21,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
     private const int KeyboardStep = 40;
     private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3;
-    private const uint MouseTimerInterval = 50, SettleTime = 250;
+    private const uint MouseTimerInterval = 25, SettleTime = 250;
 
     private static readonly (uint Min, uint Max)[] EventRanges =
     [
@@ -299,6 +299,7 @@ internal sealed unsafe partial class WindowManager
         else
         {
             if (!w.Floating) Tile(w);
+            else w.Opening = false;
             UpdateOpacity(w);
             if (!w.OnScreen) StartSettling(); // it opened on a hidden workspace: hide it, or go there if it has the focus
         }
@@ -393,7 +394,12 @@ internal sealed unsafe partial class WindowManager
         if (!Running) return;
         if (id == MouseTimer) OnMouseTimer();
         else if (id == SettleTimer) Settle();
-        else if (id == FrameTimer) OnFrame();
+        else if (id == FrameTimer)
+        {
+            // The timer is only a fallback. Do not run a second animation loop between DWM frames.
+            if (Now - _lastFrame >= 24) OnFrame();
+            return;
+        }
         Finish();
     }
 

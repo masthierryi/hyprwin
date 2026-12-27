@@ -22,7 +22,7 @@ public sealed record Curve(double X1, double Y1, double X2, double Y2)
 
 /// <param name="Duration">In milliseconds. For borderangle: one full turn.</param>
 /// <param name="Slide">For workspaces: windows also move a little, instead of only fading.</param>
-public sealed record Animation(bool Enabled, int Duration, Curve Curve, bool Slide = true);
+public sealed record Animation(bool Enabled, int Duration, Curve Curve, bool Slide = true, double StartScale = 1);
 
 /// <summary>One or more colours (0xRRGGBB) at an angle in degrees, clockwise, where 0 runs from left to right.</summary>
 public sealed record Gradient(double Angle, params uint[] Colors)
