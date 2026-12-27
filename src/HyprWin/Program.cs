@@ -112,9 +112,10 @@ internal static class Program
         using var ipc = new IpcServer(Answer);
         _manager.Happened += e =>
         {
-            if (e.Window is { } w) _lua?.Emit(e.Name, ("process", w.Process), ("class", w.Class), ("title", w.Title));
+            if (e.Window is { } w) _lua?.Emit(e.Name, ("process", w.Process), ("class", w.Class), ("title", w.Title),
+                ("workspace", e.Workspace!), ("hwnd", e.Hwnd.ToString()!));
             else _lua?.Emit(e.Name, ("name", e.Workspace!));
-            ipc.Publish(new { Event = e.Name, e.Workspace, e.Window?.Process, e.Window?.Class, e.Window?.Title });
+            ipc.Publish(new { Event = e.Name, e.Workspace, e.Window?.Process, e.Window?.Class, e.Window?.Title, e.Hwnd });
         };
         _bar = new Bar(_manager, _window, Dispatch);
         _manager.Changed += _bar.Update;

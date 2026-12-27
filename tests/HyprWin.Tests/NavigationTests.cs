@@ -35,12 +35,26 @@ public class NavigationTests
         Assert.Same(_right, _spaces.ResolveOutput("DISPLAY1"));
         Assert.Same(_left, _spaces.ResolveOutput("1"));
         Assert.Null(_spaces.ResolveOutput("up"));
+        Assert.Null(_spaces.ResolveOutput("Y1"));
+        Assert.Same(_left, _spaces.ResolveOutput("left", _right));
         _spaces.SwapActive(_right);
         Assert.Equal(("2", "1"), (_left.Active.Name, _right.Active.Name));
         Assert.Same(_left, _left.Active.Output);
         Assert.Same(_right, _right.Active.Output);
         _spaces.Remove(_right);
         Assert.Same(_left, Assert.Single(_spaces.All, w => w.Visible).Output);
+    }
+
+    [Fact]
+    public void New_monitor_cannot_take_a_saved_workspace_or_create_number_100()
+    {
+        _spaces.Add([_left, _right], ["", "1"]);
+        Assert.Equal(("2", "1"), (_left.Active.Name, _right.Active.Name));
+        for (int n = 1; n <= 99; n++) _spaces.Assign(n, _spaces[n.ToString()]);
+        var third = new Output("third");
+        _spaces.Add([third]);
+        Assert.Equal("3", third.Active.Name);
+        Assert.All(_spaces.All, w => Assert.True(Workspace.IsName(w.Name)));
     }
 
     [Fact]

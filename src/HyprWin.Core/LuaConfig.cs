@@ -210,9 +210,14 @@ public sealed class LuaConfig : IDisposable
                 return $"windowrule(\"opacity\", ...) needs {e.Message} as its third argument";
             }
         }
+        else if (kind is "pin") rule = new WindowRule(WindowKind.Float, Pin: true);
+        else if (kind is "pseudo") rule = new WindowRule(WindowKind.Tile, Pseudo: true);
+        else if (kind is "noborder") rule = new WindowRule(null, NoBorder: true);
+        else if (kind is "nohover") rule = new WindowRule(null, NoHover: true);
+        else if (kind is "passthrough") rule = new WindowRule(null, Passthrough: true);
         else if (kind is "noanimation") rule = new WindowRule(null, NoAnimation: true);
         else if (Enum.TryParse<WindowKind>(kind as string, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)) rule = new WindowRule(parsed);
-        else return $"unknown rule \"{Text(kind)}\", use \"float\", \"tile\", \"ignore\", \"workspace\", \"opacity\" or \"noanimation\"";
+        else return $"unknown rule \"{Text(kind)}\", use \"float\", \"tile\", \"ignore\", \"workspace\", \"opacity\", \"pin\", \"pseudo\", \"noborder\", \"nohover\", \"passthrough\" or \"noanimation\"";
 
         if (match is string process)
         {

@@ -30,6 +30,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public uint Pid { get; } = pid;
     public bool StillExists => Native.GetWindowThreadProcessId(Hwnd, out uint current) != 0 && current == Pid;
     public WindowInfo Info { get; } = info; // as it was when the window opened
+    public required WindowRule Effects { get; set; }
     public string Title { get; set; } = info.Title;
     public Workspace Workspace { get; set; } = workspace;
     public bool Floating { get; set; }

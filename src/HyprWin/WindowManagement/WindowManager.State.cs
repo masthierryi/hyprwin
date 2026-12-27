@@ -6,7 +6,7 @@ using HyprWin.Win32;
 namespace HyprWin.WindowManagement;
 
 /// <summary>Something that happened, for scripts, the config and the bar.</summary>
-internal sealed record ManagerEvent(string Name, WindowInfo? Window = null, string? Workspace = null);
+internal sealed record ManagerEvent(string Name, WindowInfo? Window = null, string? Workspace = null, long? Hwnd = null);
 
 internal sealed record BarItem(string Name, bool Active, long Hwnd = 0);
 
@@ -74,7 +74,7 @@ internal sealed partial class WindowManager
         {
             Hwnd = (long)w.Hwnd, w.Info.Process, w.Info.Class, w.Title, Workspace = w.Workspace.Name, w.Floating, w.Fullscreen,
             Pinned = w.Pin is not null, Pseudo = w.PseudoSize is not null, w.Sticky,
-            Group = w.Group?.Handles(), GroupActive = (long?)w.Group?.Active.Hwnd,
+            w.Effects.Passthrough, Group = w.Group?.Handles(), GroupActive = (long?)w.Group?.Active.Hwnd,
             Visible = w.OnScreen, Minimized = Native.IsIconic(w.Hwnd), Focused = w.Hwnd == Native.GetForegroundWindow(),
             place.X, place.Y, place.Width, place.Height,
         };

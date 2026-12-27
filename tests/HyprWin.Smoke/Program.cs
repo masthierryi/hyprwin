@@ -213,7 +213,7 @@ try
     Check("a script can subscribe to events", () => Event("subscribed"));
     Focus(y);
     Focus(x);
-    Check("and hears about the focus", () => Event("\"event\":\"focus\"") && Event($"\"title\":\"{Window.Title(x)}\""));
+    Check("and hears about the focus", () => Event($"\"hwnd\":{x}") && Event("\"event\":\"focus\"") && Event($"\"title\":\"{Window.Title(x)}\""));
     Check("it can ask for the windows", () => Ask("windows") is var json && json.Contains("\"title\":\"Dialog\"") && json.Contains($"\"hwnd\":{x}"));
     Check("and for the monitors", () => Ask("monitors").Contains("\"number\":1") && Ask("activewindow").Contains($"\"hwnd\":{x}"));
     Check("mistakes get an error", () => Ask("dispatch movefocus sideways").StartsWith("{\"error\"") && Ask("nonsense").StartsWith("{\"error\""));

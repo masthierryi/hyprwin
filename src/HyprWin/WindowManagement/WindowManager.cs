@@ -150,6 +150,7 @@ internal sealed unsafe partial class WindowManager
                 Forget(w);
                 continue;
             }
+            w.Effects = config.EffectsFor(w.Info);
             var kind = WindowClassifier.Classify(w.Info, config);
             if (kind == WindowClassifier.Classify(w.Info, old)) continue; // keeps manually toggled windows as they are
             if (kind == WindowKind.Ignore)
@@ -160,6 +161,7 @@ internal sealed unsafe partial class WindowManager
             else if (w.Floating != (kind == WindowKind.Float)) ToggleFloating(w);
         }
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd); // windows that were ignored until now
+        UpdateInputPolicy(GetForegroundWindow());
         foreach (var output in _spaces.Outputs) _dirty.Add(output.Active);
         _dirty.Add(_spaces.Special);
         foreach (var w in _windows.Values)
@@ -235,7 +237,8 @@ internal sealed unsafe partial class WindowManager
             switch (ev)
             {
                 case EVENT_OBJECT_DESTROY:
-                    if (known is not null) Forget(known);
+                    if (known is null) return;
+                    Forget(known);
                     break;
                 case EVENT_SYSTEM_FOREGROUND:
                     Sync(hwnd);
@@ -252,7 +255,8 @@ internal sealed unsafe partial class WindowManager
                     else if (known is { Floating: true, OnScreen: true }) AdoptOutput(known, Window.Frame(hwnd));
                     break;
                 case EVENT_OBJECT_LOCATIONCHANGE:
-                    if (known is not null) OnLocationChange(known);
+                    if (known is null) return;
+                    OnLocationChange(known);
                     break;
                 case EVENT_OBJECT_NAMECHANGE: // some windows are shown first and get their title later
                     if (known is null) Sync(hwnd);
@@ -283,12 +287,15 @@ internal sealed unsafe partial class WindowManager
             var kind = WindowClassifier.Classify(info, _config);
             if (kind == WindowKind.Ignore) return;
             var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && IsSameWindow(e, hwnd));
-            w = _windows[hwnd] = new ManagedWindow(hwnd, pid, info, ChooseWorkspace(hwnd, info, saved)) { Floating = saved?.Floating ?? kind == WindowKind.Float };
+            var effects = _config.EffectsFor(info);
+            w = _windows[hwnd] = new ManagedWindow(hwnd, pid, info, ChooseWorkspace(hwnd, effects, saved))
+                { Floating = saved?.Floating ?? kind == WindowKind.Float, Effects = effects };
+            if (!w.Floating && saved is null && effects.Pseudo) w.PseudoSize = w.NaturalSize;
             if (!w.Floating && saved?.PseudoSize is { Width: > 0 and <= 65535, Height: > 0 and <= 65535 } size) w.PseudoSize = size;
-            if (w.Floating && saved?.Pinned == true && !w.Workspace.IsSpecial) w.Pin = OutputOf(hwnd);
+            if (w.Floating && (saved?.Pinned ?? effects.Pin) && !w.Workspace.IsSpecial) w.Pin = OutputOf(hwnd);
             _spaces.Assign(hwnd, w.Workspace);
             Log.Info($"New window {w}: {(w.Floating ? "float" : "tile")} on workspace {w.Workspace.Name}");
-            _events.Enqueue(new("window_open", info));
+            _events.Enqueue(new("window_open", info, w.Workspace.Name, hwnd));
             if (!_starting)
             {
                 w.Opening = true;
@@ -335,10 +342,10 @@ internal sealed unsafe partial class WindowManager
 
     private static bool IsSameWindow(Session.Entry e, nint hwnd) => e.Matches(hwnd);
 
-    private Workspace ChooseWorkspace(nint hwnd, WindowInfo info, Session.Entry? saved)
+    private Workspace ChooseWorkspace(nint hwnd, WindowRule effects, Session.Entry? saved)
     {
         if (saved is not null && Workspace.IsName(saved.Workspace)) return _spaces[saved.Workspace];
-        if (_config.WindowRules.LastOrDefault(r => r.Workspace is not null && r.Matches(info)) is { } rule) return _spaces[rule.Workspace!];
+        if (effects.Workspace is { } workspace) return _spaces[workspace];
         if (_windows.TryGetValue(GetWindow(hwnd, GW_OWNER), out var owner)) return owner.Workspace;
         var output = OutputOf(hwnd) ?? _spaces.Focused;
         bool fromSpecial = _windows.TryGetValue(_active, out var active) && active.Workspace is { IsSpecial: true, Visible: true } && active.Workspace.Output == output;
@@ -351,7 +358,7 @@ internal sealed unsafe partial class WindowManager
         if (_dragged == w.Hwnd) _dragged = 0;
         _input?.SetTarget(w.Hwnd, false);
         Log.Info($"Closed {w}");
-        _events.Enqueue(new("window_close", w.Info with { Title = w.Title }));
+        _events.Enqueue(new("window_close", w.Info with { Title = w.Title }, w.Workspace.Name, w.Hwnd));
         Untile(w);
         w.Border.Dispose();
         _windows.Remove(w.Hwnd);
@@ -360,8 +367,16 @@ internal sealed unsafe partial class WindowManager
             w.Workspace.LastFocused = _windows.Values.Where(o => o.Workspace == w.Workspace && o.Shown).MaxBy(o => o.FocusOrder)?.Hwnd ?? 0;
     }
 
+    private void UpdateInputPolicy(nint hwnd)
+    {
+        if (_input is null) return;
+        _input.Passthrough = _windows.TryGetValue(hwnd, out var window) ? window.Effects.Passthrough
+            : hwnd != 0 && _config.WindowRules.Any(r => r.Passthrough) && _config.EffectsFor(Window.Info(hwnd)).Passthrough;
+    }
+
     private void OnForeground(nint hwnd)
     {
+        UpdateInputPolicy(hwnd);
         nint previous = _active;
         _active = hwnd;
         if (_windows.TryGetValue(previous, out var old))
@@ -383,7 +398,7 @@ internal sealed unsafe partial class WindowManager
         }
         if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
         UpdateOpacity(w);
-        if (hwnd != previous) _events.Enqueue(new("focus", w.Info with { Title = w.Title }));
+        if (hwnd != previous) _events.Enqueue(new("focus", w.Info with { Title = w.Title }, w.Workspace.Name, hwnd));
     }
 
     /// <summary>
@@ -445,7 +460,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Sample hover separately from drag input. Never queue a message per pixel of movement.</summary>
     private void OnMouseTimer()
     {
-        if (!GetCursorPos(out var cursor) || (cursor.X, cursor.Y) == (_cursor.X, _cursor.Y)) return;
+        if (_input?.Passthrough == true || !GetCursorPos(out var cursor) || (cursor.X, cursor.Y) == (_cursor.X, _cursor.Y)) return;
         _cursor = cursor;
         var output = _outputs.GetValueOrDefault(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST));
         if (output is not null && output != _cursorOutput) _spaces.Focused = _cursorOutput = output;
@@ -454,7 +469,7 @@ internal sealed unsafe partial class WindowManager
         if (hwnd == _hovered) return;
         _hovered = hwnd;
         nint foreground = GetForegroundWindow();
-        if (hwnd == foreground || !_windows.TryGetValue(hwnd, out var w) || !w.OnScreen || !IsWindowEnabled(hwnd)) return; // disabled: it has a modal dialog
+        if (hwnd == foreground || !_windows.TryGetValue(hwnd, out var w) || !w.OnScreen || w.Effects.NoHover || !IsWindowEnabled(hwnd)) return; // disabled: it has a modal dialog
         // Do not close the Start menu or a popup because the mouse passes over a window on its way there.
         if (foreground != 0 && !_windows.ContainsKey(foreground) && Window.Info(foreground).Class is not ("Progman" or "WorkerW")) return;
         Focus(w);
@@ -469,6 +484,7 @@ internal sealed unsafe partial class WindowManager
     private void OnLocationChange(ManagedWindow w)
     {
         Sync(w.Hwnd);
+        if (_windows.GetValueOrDefault(w.Hwnd) != w) return;
         if (w.OnScreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged && _gesture?.Window != w && w.Motion is null)
         {
             if (IsZoomed(w.Hwnd)) w.Corrections = 0;
@@ -881,7 +897,7 @@ internal sealed unsafe partial class WindowManager
         bool alone = _config.SmartGaps && w.Tiled && w.Workspace.Layout.Windows.Where(h => !w.Workspace.Suspended.Contains(h)).Take(2).Count() == 1;
         double opacity = OpacityOf(w);
         bool blur = _config.Blur && opacity < 1;
-        if ((_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || fullscreen || IsZoomed(w.Hwnd))
+        if (w.Effects.NoBorder || (_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || fullscreen || IsZoomed(w.Hwnd))
         {
             w.Border.Hide();
             return;

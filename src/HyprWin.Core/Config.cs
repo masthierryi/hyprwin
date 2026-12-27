@@ -17,7 +17,8 @@ public sealed record Keybind(Modifiers Mods, int Key, string Command, string Arg
 /// One thing to do with matching windows; the other effects are null or false. A null process, class or title matches everything.
 /// </summary>
 public sealed record WindowRule(WindowKind? Kind, string? Process = null, string? Class = null, string? Title = null,
-    string? Workspace = null, double? Opacity = null, bool NoAnimation = false)
+    string? Workspace = null, double? Opacity = null, bool NoAnimation = false, bool NoBorder = false,
+    bool NoHover = false, bool Passthrough = false, bool Pin = false, bool Pseudo = false)
 {
     public bool Matches(WindowInfo w) =>
         (Process is null || Process.Equals(w.Process, StringComparison.OrdinalIgnoreCase))
@@ -120,6 +121,29 @@ public sealed record Config
         [new(WindowKind.Float, Process: "CalculatorApp.exe"), new(WindowKind.Float, Process: "Taskmgr.exe")];
 
     public IReadOnlyList<Keybind> Keybinds { get; init; } = DefaultKeybinds(Modifiers.Super, 10);
+
+    /// <summary>Resolve independent rules once per window or reload, outside the frame loop.</summary>
+    public WindowRule EffectsFor(WindowInfo info)
+    {
+        WindowRule effects = new(null);
+        foreach (var rule in WindowRules)
+        {
+            if (!rule.Matches(info)) continue;
+            effects = effects with
+            {
+                Kind = rule.Kind ?? effects.Kind,
+                Pin = rule.Kind is null ? effects.Pin : rule.Pin,
+                Pseudo = rule.Kind is null ? effects.Pseudo : rule.Pseudo,
+                Opacity = rule.Opacity ?? effects.Opacity,
+                Workspace = rule.Workspace ?? effects.Workspace,
+                NoAnimation = effects.NoAnimation || rule.NoAnimation,
+                NoBorder = effects.NoBorder || rule.NoBorder,
+                NoHover = effects.NoHover || rule.NoHover,
+                Passthrough = effects.Passthrough || rule.Passthrough,
+            };
+        }
+        return effects;
+    }
 
     public LayoutType LayoutFor(string workspace) => WorkspaceRules.GetValueOrDefault(workspace)?.Layout ?? Layout;
 

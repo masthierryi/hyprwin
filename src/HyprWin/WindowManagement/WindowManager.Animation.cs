@@ -25,7 +25,7 @@ internal sealed unsafe partial class WindowManager
     {
         var animation = _config.AnimationRules[name];
         if (!animation.Enabled || !(_config.Animations ?? _systemAnimations)) return null;
-        if (_config.WindowRules.Any(r => r.NoAnimation && r.Matches(w.Info))) return null;
+        if (w.Effects.NoAnimation) return null;
         return animation with { Duration = Math.Max(1, (int)(animation.Duration / _config.AnimationSpeed)) };
     }
 
@@ -232,7 +232,7 @@ internal sealed unsafe partial class WindowManager
         }
         if (!active) StopFrames();
         if (Now - start > 30) Log.Debug($"Slow frame: {Now - start:0} ms");
-        Finish();
+        if (_dirty.Count > 0 || _events.Count > 0 || _tabsChanged) Finish();
     }
 
     private static void StepMotion(ManagedWindow w, Motion motion, double now)
@@ -276,7 +276,7 @@ internal sealed unsafe partial class WindowManager
 
     private double OpacityOf(ManagedWindow w) =>
         w.Fullscreen ? 1
-        : _config.WindowRules.LastOrDefault(r => r.Opacity is not null && r.Matches(w.Info))?.Opacity
+        : w.Effects.Opacity
             ?? (w.Hwnd == _active ? _config.ActiveOpacity : _config.InactiveOpacity);
 
     private void UpdateOpacity(ManagedWindow w)
@@ -289,7 +289,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Gives the window the layered style if any setting needs it, or takes it away again.</summary>
     private void UpdateLayer(ManagedWindow w)
     {
-        bool rule = _config.WindowRules.Any(r => r.Opacity < 1 && r.Matches(w.Info));
+        bool rule = w.Effects.Opacity < 1;
         bool wanted = rule || _config.ActiveOpacity < 1 || _config.InactiveOpacity < 1
             || AnimationFor("fade", w) is not null || AnimationFor("workspaces", w) is not null;
         if (wanted && w.Layer == LayerState.None)

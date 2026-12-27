@@ -65,8 +65,9 @@ public sealed class Workspaces(Config config)
     public IEnumerable<Output> Ordered => _outputs.OrderBy(o => o.Bounds.X).ThenBy(o => o.Bounds.Y);
 
     private bool IsNamed(Output output, string name) =>
-        int.TryParse(name, out int number) ? Ordered.ElementAtOrDefault(number - 1) == output
-            : output.Device.EndsWith(name, StringComparison.OrdinalIgnoreCase);
+        int.TryParse(name, out int number) ? number > 0 && Ordered.ElementAtOrDefault(number - 1) == output
+            : output.Device.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || output.Device.Equals(@"\\.\" + name, StringComparison.OrdinalIgnoreCase);
 
     public MonitorRule RuleFor(Output output) => config.MonitorRules.LastOrDefault(r => IsNamed(output, r.Key)).Value ?? new MonitorRule();
 
@@ -84,13 +85,14 @@ public sealed class Workspaces(Config config)
         }
     }
 
-    public Output? ResolveOutput(string selector)
+    public Output? ResolveOutput(string selector, Output? from = null)
     {
         if (Enum.GetNames<Direction>().Contains(selector, StringComparer.OrdinalIgnoreCase))
         {
+            from ??= Focused;
             var direction = Enum.Parse<Direction>(selector, true);
-            var candidates = _outputs.Select((o, i) => ((nint)i, o.Bounds)).Where(c => _outputs[(int)c.Item1] != Focused);
-            return Geometry.Neighbor(Focused.Bounds, direction, candidates) is { } index ? _outputs[(int)index] : null;
+            var candidates = _outputs.Select((o, i) => ((nint)i, o.Bounds)).Where(c => _outputs[(int)c.Item1] != from);
+            return Geometry.Neighbor(from.Bounds, direction, candidates) is { } index ? _outputs[(int)index] : null;
         }
         return _outputs.Find(o => IsNamed(o, selector));
     }
@@ -170,7 +172,10 @@ public sealed class Workspaces(Config config)
     {
         _outputs.AddRange(outputs); // all of them first, because their numbers depend on each other
         Focused ??= outputs[0];
-        for (int i = 0; i < outputs.Count; i++) FillNew(outputs[i], preferred?.ElementAtOrDefault(i));
+        // A new monitor must not consume a saved workspace before its previous monitor is assigned.
+        foreach (int i in Enumerable.Range(0, outputs.Count).OrderByDescending(i =>
+            preferred?.ElementAtOrDefault(i) is { } name && name != Workspace.SpecialName && Workspace.IsName(name)))
+            FillNew(outputs[i], preferred?.ElementAtOrDefault(i));
     }
 
     private void FillNew(Output output, string? preferred)
@@ -181,8 +186,10 @@ public sealed class Workspaces(Config config)
         var active = preferred is not null && Workspace.IsName(preferred) && preferred != Workspace.SpecialName && !this[preferred].Visible ? this[preferred] : returning.FirstOrDefault();
         active ??= config.WorkspaceRules.Keys.Where(name => name != Workspace.SpecialName && Bound(name) == output)
             .OrderBy(int.Parse).Select(name => this[name]).FirstOrDefault(w => !w.Visible);
-        for (int n = 1; active is null; n++)
+        for (int n = 1; active is null && n <= 99; n++)
             if (this[n.ToString()] is { Visible: false, Windows.Count: 0 } free && Bound(free.Name) is null) active = free;
+        // All numbers may be assigned by rules or occupied. Keep the new screen usable in either case.
+        active ??= Enumerable.Range(1, 99).Select(n => this[n.ToString()]).First(w => !w.Visible);
         Activate(active, output);
     }
 

@@ -16,13 +16,13 @@ internal sealed unsafe partial class WindowManager
         if (!Running || _spaces.Outputs.Count == 0) return false;
         var selected = target == 0 ? Active() : _windows.GetValueOrDefault(target);
         if (target != 0 && (!Commands.CanTarget(command) || selected is not { OnScreen: true, Sticky: false }
-            || !IsWindowEnabled(target) || !Window.IsShown(target))) return false;
+            || !selected.StillExists || !IsWindowEnabled(target) || !Window.IsShown(target))) return false;
         EndGesture();
         Log.Debug($"Command: {command} {arg}");
         switch (command)
         {
             case "close": if (selected is { } c) PostMessage(c.Hwnd, WM_CLOSE, 0, 0); break;
-            case "togglefloating": if (selected is { } f) ToggleFloating(f); break;
+            case "togglefloating": if (selected is { Sticky: false } f) ToggleFloating(f); break;
             case "movefocus": MoveFocus(Enum.Parse<Direction>(arg, ignoreCase: true)); break;
             case "movewindow": if (selected is { } m) MoveWindow(m, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
             case "resize": if (selected is { } r) ResizeWindow(r, Enum.Parse<Direction>(arg, ignoreCase: true)); break;
@@ -44,7 +44,7 @@ internal sealed unsafe partial class WindowManager
                 break;
             case "focuswindow":
                 if (_windows.GetValueOrDefault((nint)long.Parse(arg)) is not { Shown: true, Sticky: false } focus) return false;
-                if (!IsWindowEnabled(focus.Hwnd)) return false;
+                if (!focus.StillExists || !IsWindowEnabled(focus.Hwnd)) return false;
                 SelectTab(focus);
                 focus.Workspace.LastFocused = focus.Hwnd;
                 if (!focus.OnScreen || _tabsChanged) SwitchTo(focus.Workspace);
@@ -69,7 +69,7 @@ internal sealed unsafe partial class WindowManager
                 }
                 break;
             case "focusmonitor" or "movetomonitor" or "swapactiveworkspaces":
-                if (_spaces.ResolveOutput(arg) is not { } output) return false;
+                if (_spaces.ResolveOutput(arg, command == "movetomonitor" ? selected?.Workspace.Output : null) is not { } output) return false;
                 if (command == "focusmonitor") SwitchTo(output.Active);
                 else if (command == "movetomonitor")
                 {

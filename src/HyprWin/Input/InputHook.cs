@@ -32,7 +32,8 @@ internal sealed unsafe class InputHook : IDisposable
     private readonly Action<Keybind> _execute;
     private readonly Action<PointerEvent> _pointer;
     private uint _release;
-    private volatile bool _disposed;
+    private volatile bool _disposed, _passthrough;
+    public bool Passthrough { get => _passthrough; set => _passthrough = value; }
     private readonly HashSet<uint> _swallowed = [];
     private readonly HookProc _proc;
     private readonly Thread _thread;
@@ -91,7 +92,7 @@ internal sealed unsafe class InputHook : IDisposable
         var bindings = _bindings;
         var mods = PressedModifiers();
         if (mods == Modifiers.Super && key->VkCode == 'L') return CallNextHookEx(0, code, wParam, lParam);
-        if (!bindings.Keys.TryGetValue((mods, (int)key->VkCode), out var bind))
+        if (_passthrough || !bindings.Keys.TryGetValue((mods, (int)key->VkCode), out var bind))
             return _swallowed.Contains(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
 
         if (_swallowed.Add(key->VkCode) || bind.Command == "resize") // Add is false while the key auto-repeats
@@ -144,7 +145,7 @@ internal sealed unsafe class InputHook : IDisposable
         }
         var config = bindings.Config;
         bool wheel = message == WM_MOUSEWHEEL;
-        if (!(wheel ? config.MouseWheelWorkspaces : config.MouseBinds) || PressedModifiers() != config.ModKey) return false;
+        if (_passthrough || !(wheel ? config.MouseWheelWorkspaces : config.MouseBinds) || PressedModifiers() != config.ModKey) return false;
         nint hwnd = GetAncestor(WindowFromPoint(mouse.Pt), GA_ROOT);
         if (!_targets.TryGetValue(hwnd, out bool tiled))
         {

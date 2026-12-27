@@ -126,6 +126,28 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Per_app_input_and_appearance_rules_are_independent_of_placement()
+    {
+        var config = Load("""
+            windowrule("pin", "Remote.exe")
+            windowrule("nohover", "Remote.exe")
+            windowrule("noborder", "Remote.exe")
+            windowrule("passthrough", "Remote.exe")
+            windowrule("pseudo", { title = "console" })
+            windowrule("opacity", "Remote.exe", 0.8)
+            windowrule("opacity", "Remote.exe", 0.9)
+            """).Config;
+        var info = new WindowInfo("Desktop", "test", "remote.exe", 0, 0, false);
+        var first = config.EffectsFor(info);
+        Assert.True(first.Pin && first.Passthrough && first.NoBorder && first.NoHover);
+        Assert.Equal(0.9, first.Opacity);
+        var second = config.EffectsFor(info with { Title = "Console" });
+        Assert.True(second.Pseudo && !second.Pin && second.Passthrough);
+        Assert.Equal(WindowKind.Tile, second.Kind);
+        Assert.False(config.EffectsFor(info with { Process = "other.exe" }).Passthrough);
+    }
+
+    [Fact]
     public void Workspace_rules()
     {
         var config = Load("""
