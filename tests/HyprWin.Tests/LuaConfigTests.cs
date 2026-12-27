@@ -1,0 +1,145 @@
+using HyprWin.Core;
+
+namespace HyprWin.Tests;
+
+public sealed class LuaConfigTests : IDisposable
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("hyprwin-é-").FullName;
+    private readonly List<string> _ran = [], _log = [], _errors = [];
+    private readonly List<LuaConfig> _loaded = [];
+
+    private LuaConfig Load(string lua)
+    {
+        string path = Path.Combine(_directory, "init.lua");
+        File.WriteAllText(path, lua);
+        var config = new LuaConfig(path, (command, arg) => _ran.Add($"{command} {arg}"), _log.Add, _errors.Add);
+        _loaded.Add(config);
+        return config;
+    }
+
+    private string Error(string lua) => Assert.Throws<ConfigException>(() => Load(lua)).Message;
+
+    private static Keybind? Find(LuaConfig c, Modifiers mods, int key) => c.Config.Keybinds.SingleOrDefault(b => b.Mods == mods && b.Key == key);
+
+    public void Dispose()
+    {
+        foreach (var config in _loaded) config.Dispose();
+        Directory.Delete(_directory, true);
+    }
+
+    [Fact]
+    public void The_generated_config_is_valid_and_matches_the_defaults()
+    {
+        var config = Load(LuaConfig.DefaultText);
+        Assert.Empty(config.Warnings);
+        Assert.Empty(_log);
+        Assert.Equal(new Config().Keybinds, config.Config.Keybinds);
+        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules }, config.Config);
+    }
+
+    [Fact]
+    public void The_example_from_the_project_brief_loads()
+    {
+        var config = Load("""
+            config = {
+                modkey = "SUPER", gaps_in = 5, gaps_out = 10, border_size = 2,
+                active_border = "#89b4fa", inactive_border = "#45475a",
+                layout = "dwindle", animations = true, animation_speed = 1.0, rounding = 10,
+                focus_follows_mouse = true, workspaces = 10, cursor_warping = false,
+            }
+            bind("SUPER", "Q", "close")
+            bind("SUPER", "RETURN", "exec", "wt.exe")
+            bind("SUPER", "E", "exec", "explorer.exe")
+            bind("SUPER", "1", "workspace", 1)
+            bind("SUPER SHIFT", "1", "movetoworkspace", 1)
+            bind("SUPER", "V", "togglefloating")
+            bind("SUPER", "F", "fullscreen")
+            windowrule("float", "CalculatorApp.exe")
+            """);
+        Assert.Empty(config.Warnings); // planned features are only noted in the log
+        Assert.Equal("explorer.exe", Find(config, Modifiers.Super, 'E')!.Arg);
+    }
+
+    [Fact]
+    public void Settings_binds_and_rules_are_applied_over_the_defaults()
+    {
+        var config = Load("""
+            config = { modkey = "ALT", gaps_in = 0, smart_gaps = true, active_border = "#FF8000" }
+            bind("ALT", "Q", "exec", "notepad.exe")
+            unbind("ALT", "V")
+            windowrule("tile", "CalculatorApp.exe")
+            windowrule("ignore", { process = "game.exe", title = "launcher" })
+            """);
+        Assert.Equal((0, 10, true, 0xFF8000u), (config.Config.GapsIn, config.Config.GapsOut, config.Config.SmartGaps, config.Config.ActiveBorder));
+        Assert.Equal("exec", Find(config, Modifiers.Alt, 'Q')!.Command);
+        Assert.Null(Find(config, Modifiers.Alt, 'V'));
+        Assert.Equal("movefocus", Find(config, Modifiers.Alt, 'H')!.Command);
+
+        WindowKind Kind(string process, string title) =>
+            WindowClassifier.Classify(new(title, "", process, 0x14CF0000, 0, false), config.Config);
+        Assert.Equal(WindowKind.Tile, Kind("calculatorapp.exe", "Calculator"));
+        Assert.Equal(WindowKind.Ignore, Kind("game.exe", "Game Launcher"));
+        Assert.Equal(WindowKind.Tile, Kind("game.exe", "Game"));
+    }
+
+    [Theory]
+    [InlineData("\nbind('SUPER', 'Nope', 'close')", "init.lua:2: unknown key \"Nope\"")]
+    [InlineData("bind('HYPER', 'Q', 'close')", "init.lua:1: unknown modifier")]
+    [InlineData("bind('CTRL ALT SHIFT', 'Q', 'close')", "init.lua:1: this shortcut is reserved")]
+    [InlineData("x = = 1", "init.lua:1: unexpected symbol")]
+    [InlineData("local a\n\nprint(a.b)", "init.lua:3: attempt to index a nil value (local 'a')")]
+    [InlineData("windowrule('flaot', 'a.exe')", "init.lua:1: unknown rule \"flaot\"")]
+    [InlineData("windowrule('float', { titel = 'x' })", "init.lua:1: a window is matched by")]
+    [InlineData("windowrule('float')", "init.lua:1: windowrule() needs")]
+    [InlineData("exec('notepad.exe')", "init.lua:1: commands can only run inside")]
+    [InlineData("config = { gaps_in = 'big' }", "config.gaps_in must be a whole number from 0 to 1000, not \"big\"")]
+    [InlineData("config = { active_border = 'blue' }", "config.active_border must be a colour")]
+    [InlineData("config = 5", "config must be a table")]
+    [InlineData("require('missing')", "no file 'missing.lua'")]
+    [InlineData("while true do end", "init.lua:1: this took too long")]
+    public void Errors_say_what_is_wrong_and_where(string lua, string expected) => Assert.Contains(expected, Error(lua));
+
+    [Fact]
+    public void Unknown_names_are_skipped_with_a_warning()
+    {
+        var config = Load("config = { gaps_im = 5 }\nbind('SUPER', 'Q', 'clse')\nbind('SUPER', 'X', 'movefocus', 'sideways')\non('strat', function() end)");
+        Assert.Equal(4, config.Warnings.Count);
+        Assert.Contains(config.Warnings, w => w.StartsWith("init.lua:2: there is no command \"clse\""));
+        Assert.Contains(config.Warnings, w => w.Contains("config.gaps_im"));
+        Assert.Equal("close", Find(config, Modifiers.Super, 'Q')!.Command); // the default survives
+    }
+
+    [Fact]
+    public void Functions_run_on_shortcuts_and_events_and_their_errors_are_reported()
+    {
+        var config = Load("""
+            bind("SUPER", "N", function() exec("notepad.exe") dispatch("movefocus", "left") end)
+            bind("SUPER", "B", function()
+                error("oops") end)
+            on("window_open", function(w) print(w.process, w.title) end)
+            on("window_open", function(w) while true do end end)
+            """);
+        Find(config, Modifiers.Super, 'N')!.Callback!();
+        Assert.Equal(["exec notepad.exe", "movefocus left"], _ran);
+        Find(config, Modifiers.Super, 'B')!.Callback!();
+        config.Emit("window_open", new WindowInfo("Títle", "c", "p.exe", 0, 0, false));
+        Assert.Equal(["p.exe\tTítle"], _log);
+        Assert.Equal(["init.lua:3: oops", "init.lua:5: this took too long and was stopped"], _errors);
+    }
+
+    [Fact]
+    public void Files_can_be_split_with_require()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "my"));
+        File.WriteAllText(Path.Combine(_directory, "my", "theme.lua"), "return { accent = '#010203' }");
+        Assert.Equal(0x010203u, Load("config = { active_border = require('my.theme').accent }").Config.ActiveBorder);
+        File.WriteAllText(Path.Combine(_directory, "my", "theme.lua"), "\nreturn nil + 1");
+        Assert.Contains("my/theme.lua:2: attempt to perform arithmetic", Error("require('my.theme')"));
+    }
+
+    [Theory]
+    [InlineData("wt.exe", "wt.exe", "")]
+    [InlineData("wt.exe -d .", "wt.exe", "-d .")]
+    [InlineData("\"C:\\Program Files\\a.exe\" \"b c\"", "C:\\Program Files\\a.exe", "\"b c\"")]
+    public void Splits_command_lines(string line, string file, string args) => Assert.Equal((file, args), Commands.SplitCommandLine(line));
+}

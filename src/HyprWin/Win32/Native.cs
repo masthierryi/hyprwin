@@ -7,7 +7,7 @@ internal static unsafe partial class Native
 {
     // Window messages
     public const uint WM_CLOSE = 0x10, WM_ERASEBKGND = 0x14, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E,
-        WM_QUIT = 0x12, WM_HOTKEY = 0x312, WM_APP = 0x8000,
+        WM_QUIT = 0x12, WM_LBUTTONDOWN = 0x201, WM_HOTKEY = 0x312, WM_APP = 0x8000,
         WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
     public const int SPI_SETWORKAREA = 0x2F;
 
@@ -21,7 +21,7 @@ internal static unsafe partial class Native
 
     // Window styles and positioning
     public const uint WS_POPUP = 0x80000000;
-    public const uint WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
+    public const uint WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     public const uint GA_ROOT = 2, GW_OWNER = 4;
     public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
@@ -29,6 +29,7 @@ internal static unsafe partial class Native
     public const uint WPF_RESTORETOMAXIMIZED = 2, WPF_ASYNCWINDOWPLACEMENT = 4;
     public const uint LWA_ALPHA = 2;
     public const int RGN_DIFF = 4;
+    public const uint DT_WORDBREAK = 0x10, DT_CALCRECT = 0x400, DT_NOPREFIX = 0x800;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9, DWMWA_CLOAKED = 14;
@@ -135,6 +136,14 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] public static partial int SetWindowRgn(nint hwnd, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool InvalidateRect(nint hwnd, nint rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
     [LibraryImport("user32.dll")] public static partial int FillRect(nint hdc, in RECT rect, nint brush);
+    [LibraryImport("user32.dll")] public static partial nint GetDC(nint hwnd);
+    [LibraryImport("user32.dll")] public static partial int ReleaseDC(nint hwnd, nint hdc);
+    [LibraryImport("user32.dll", EntryPoint = "DrawTextW", StringMarshalling = StringMarshalling.Utf16)] public static partial int DrawText(nint hdc, string text, int length, ref RECT rect, uint format);
+    [LibraryImport("gdi32.dll")] public static partial nint SelectObject(nint hdc, nint obj);
+    [LibraryImport("gdi32.dll")] public static partial int SetBkMode(nint hdc, int mode);
+    [LibraryImport("gdi32.dll")] public static partial uint SetTextColor(nint hdc, uint color);
+    [LibraryImport("gdi32.dll", EntryPoint = "CreateFontW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint CreateFont(int height, int width, int escapement, int orientation, int weight, uint italic, uint underline, uint strikeOut, uint charSet, uint outPrecision, uint clipPrecision, uint quality, uint pitchAndFamily, string face);
     [LibraryImport("gdi32.dll")] public static partial nint CreateSolidBrush(uint color);
     [LibraryImport("gdi32.dll")] public static partial nint CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
     [LibraryImport("gdi32.dll")] public static partial int CombineRgn(nint dest, nint a, nint b, int mode);

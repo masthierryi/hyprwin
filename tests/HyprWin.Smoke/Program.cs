@@ -27,7 +27,12 @@ nint tool = Open("Tool", WS_OVERLAPPEDWINDOW, 300, WS_EX_TOOLWINDOW);
 nint[] all = [a, b, c, dialog, tool];
 var before = all.ToDictionary(w => w, Window.OuterRect);
 
-using var hyprwin = Process.Start(new ProcessStartInfo(args[0], "--debug") { UseShellExecute = false })!;
+string configPath = Path.Combine(Directory.CreateTempSubdirectory("hyprwin-smoke-").FullName, "init.lua");
+void Configure(string lua) => File.WriteAllText(configPath, lua);
+nint Banner() => FindWindowEx(0, 0, "HyprWinBanner", null);
+Configure("");
+
+using var hyprwin = Process.Start(new ProcessStartInfo(args[0], $"--debug --config \"{configPath}\"") { UseShellExecute = false })!;
 try
 {
     Check("open windows are tiled", () => Tiled(a, b, c));
@@ -72,6 +77,20 @@ try
     Check("dragging an edge resizes both sides of the split", () =>
         Tiled(a, b, c, d) && Math.Abs(Window.Frame(l).Right - fl.Right + 60) <= 1 && Math.Abs(Window.Frame(r).X - fr.X + 60) <= 1);
 
+    Configure("""
+        config = { gaps_in = 20 }
+        windowrule("float", { title = "D" })
+        """);
+    Check("saving init.lua applies new settings and rules", () => Unmoved(d) && Tiled(a, b, c) && Gap(20));
+    Configure("config = { gaps_in = }");
+    Check("a broken init.lua shows a banner and changes nothing", () => IsWindowVisible(Banner()) && Tiled(a, b, c) && Gap(20));
+    Configure("bind('SUPER', 'N', function() dispatch('togglefloating') end)\nbind('SUPER', 'V', 'exec', 'nothing.exe')");
+    Check("fixing it hides the banner", () => !IsWindowVisible(Banner()) && Tiled(a, b, c, d) && Gap(5));
+    Focus(y);
+    Press(Win, 'N');
+    Check("a shortcut can run a Lua function", () => Unmoved(y) && Tiled(remaining));
+    Press(Win, 'N');
+    Check("(tiled again)", () => Tiled(a, b, c, d));
     Focus(y);
     Press(Win, 'Q');
     Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(remaining));
@@ -135,6 +154,13 @@ bool Tiled(params nint[] windows)
     return frames.All(f => f.X >= area.X + 10 && f.Y >= area.Y + 10 && f.Right <= area.Right - 10 && f.Bottom <= area.Bottom - 10)
         && frames.Min(f => f.X) == area.X + 10 && frames.Max(f => f.Right) == area.Right - 10
         && !frames.Where((f, i) => frames.Skip(i + 1).Any(g => f.X < g.Right && g.X < f.Right && f.Y < g.Bottom && g.Y < f.Bottom)).Any();
+}
+
+// The horizontal distance between side by side windows: the inner gap twice.
+bool Gap(int inner)
+{
+    var (left, right) = LeftAndRightNeighbours(new[] { a, b, c });
+    return Window.Frame(right).X - Window.Frame(left).Right == 2 * inner;
 }
 
 (nint, nint) LeftAndRightNeighbours(params nint[] windows)

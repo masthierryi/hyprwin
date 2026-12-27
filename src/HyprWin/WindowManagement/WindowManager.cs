@@ -37,7 +37,6 @@ internal sealed unsafe class WindowManager
         (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
     ];
 
-    private readonly Config _config;
     private readonly nint _messageWindow;
     private readonly uint _keybindMessage;
     private readonly WinEventProc _onWinEvent; // a field, so the GC cannot collect it while Windows holds it
@@ -45,6 +44,8 @@ internal sealed unsafe class WindowManager
     private readonly Dictionary<nint, ManagedWindow> _windows = [];
     private readonly Dictionary<nint, Monitor> _monitors = [];
     private readonly HashSet<nint> _dirty = []; // monitors to arrange at the end of the current event
+    private readonly Queue<(string Name, WindowInfo Window)> _events = []; // told to the config once we are done
+    private Config _config;
     private KeyboardHook? _keyboard;
     private nint _active, _dragged;
     private Rect _dragStart;
@@ -56,6 +57,9 @@ internal sealed unsafe class WindowManager
     }
 
     public bool Running { get; private set; }
+
+    /// <summary>window_open, window_close and focus. Raised when our state is consistent, so handlers may run commands.</summary>
+    public event Action<string, WindowInfo>? WindowEvent;
 
     public void Start()
     {
@@ -72,6 +76,7 @@ internal sealed unsafe class WindowManager
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
         OnForeground(GetForegroundWindow());
         ArrangeDirty();
+        _events.Clear(); // nothing was opened, it was already there
         Log.Info($"Managing {_windows.Count} windows on {_monitors.Count} monitors");
     }
 
@@ -91,6 +96,33 @@ internal sealed unsafe class WindowManager
         _dirty.Clear();
         _dragged = 0;
         Log.Info("Stopped, windows restored");
+    }
+
+    /// <summary>Switches to a new configuration without disturbing what did not change.</summary>
+    public void ApplyConfig(Config config)
+    {
+        var old = _config;
+        _config = config;
+        if (!Running) return;
+        _keyboard?.Dispose();
+        _keyboard = new KeyboardHook(config.Keybinds, _messageWindow, _keybindMessage);
+
+        foreach (var w in _windows.Values.ToList())
+        {
+            var kind = WindowClassifier.Classify(w.Info, config);
+            if (kind == WindowClassifier.Classify(w.Info, old)) continue; // keeps manually toggled windows as they are
+            if (kind == WindowKind.Ignore)
+            {
+                Restore(w);
+                Forget(w);
+            }
+            else if (w.Floating != (kind == WindowKind.Float)) ToggleFloating(w);
+        }
+        foreach (nint hwnd in EnumerateWindows()) Sync(hwnd); // windows that were ignored until now
+        foreach (nint monitor in _monitors.Keys) _dirty.Add(monitor);
+        ArrangeDirty();
+        foreach (var w in _windows.Values) UpdateBorder(w);
+        _events.Clear();
     }
 
     public void RestoreWindows()
@@ -140,7 +172,7 @@ internal sealed unsafe class WindowManager
                     Sync(hwnd);
                     break;
             }
-            ArrangeDirty();
+            Finish();
         }
         catch (Exception e) // an exception must not escape into the native caller
         {
@@ -160,6 +192,7 @@ internal sealed unsafe class WindowManager
             if (kind == WindowKind.Ignore) return;
             w = _windows[hwnd] = new ManagedWindow(hwnd, info) { Floating = kind == WindowKind.Float };
             Log.Info($"New window {w}: {kind}");
+            _events.Enqueue(("window_open", info));
         }
         if (w.Shown == shown) return;
 
@@ -173,6 +206,7 @@ internal sealed unsafe class WindowManager
     private void Forget(ManagedWindow w)
     {
         Log.Info($"Closed {w}");
+        _events.Enqueue(("window_close", w.Info));
         Untile(w);
         w.Border.Dispose();
         _windows.Remove(w.Hwnd);
@@ -186,6 +220,7 @@ internal sealed unsafe class WindowManager
         if (!_windows.TryGetValue(hwnd, out var w)) return;
         if (_monitors.TryGetValue(w.Monitor, out var m)) m.LastFocused = hwnd;
         UpdateBorder(w);
+        if (hwnd != previous) _events.Enqueue(("focus", Window.Info(hwnd)));
     }
 
     private void OnLocationChange(ManagedWindow w)
@@ -254,7 +289,7 @@ internal sealed unsafe class WindowManager
             case "exec": Exec(arg); break;
             default: Log.Warn($"Unknown command \"{command}\""); break;
         }
-        ArrangeDirty();
+        Finish();
     }
 
     /// <summary>Commands only ever act on windows we manage, so never on the taskbar, desktop or other shell windows.</summary>
@@ -304,7 +339,7 @@ internal sealed unsafe class WindowManager
             Untile(w);
             Restore(w);
         }
-        else Tile(w, MonitorFromWindow(w.Hwnd, MONITOR_DEFAULTTONEAREST));
+        else if (w.Shown) Tile(w, MonitorFromWindow(w.Hwnd, MONITOR_DEFAULTTONEAREST));
         UpdateBorder(w);
     }
 
@@ -312,7 +347,9 @@ internal sealed unsafe class WindowManager
     {
         try
         {
-            using var _ = Process.Start(new ProcessStartInfo(command) { UseShellExecute = true });
+            command = Environment.ExpandEnvironmentVariables(command);
+            var (file, args) = File.Exists(command) ? (command, "") : Commands.SplitCommandLine(command);
+            using var _ = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
         }
         catch (Exception e) when (e is Win32Exception or FileNotFoundException)
         {
@@ -345,6 +382,12 @@ internal sealed unsafe class WindowManager
             _dirty.Add(w.Monitor);
         }
         w.Monitor = 0;
+    }
+
+    private void Finish()
+    {
+        ArrangeDirty();
+        while (_events.TryDequeue(out var e)) WindowEvent?.Invoke(e.Name, e.Window);
     }
 
     private void ArrangeDirty()

@@ -1,0 +1,279 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using NLua;
+using NLua.Exceptions;
+
+namespace HyprWin.Core;
+
+/// <summary>The config could not be loaded. The message is meant for the user and says where the problem is.</summary>
+public sealed class ConfigException(string message) : Exception(message);
+
+/// <summary>
+/// A loaded init.lua: the settings it produced, and the Lua functions it left behind for shortcuts and events.
+/// Must be used from one thread. The Lua side of the API is in prelude.lua.
+/// </summary>
+public sealed class LuaConfig : IDisposable
+{
+    private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(2);
+    private static readonly string[] Events = ["start", "window_open", "window_close", "focus"];
+
+    /// <summary>In the plan but not built yet. A config may already contain them.</summary>
+    private static readonly HashSet<string> PlannedSettings =
+        ["layout", "animations", "animation_speed", "rounding", "focus_follows_mouse", "workspaces", "cursor_warping"];
+
+    private static readonly Dictionary<string, Func<Config, object, Config>> Settings = new()
+    {
+        ["modkey"] = (c, _) => c, // read separately, see ReadSettings
+        ["gaps_in"] = (c, v) => c with { GapsIn = Size(v) },
+        ["gaps_out"] = (c, v) => c with { GapsOut = Size(v) },
+        ["border_size"] = (c, v) => c with { BorderSize = Size(v) },
+        ["smart_gaps"] = (c, v) => c with { SmartGaps = Bool(v) },
+        ["active_border"] = (c, v) => c with { ActiveBorder = Color(v) },
+        ["inactive_border"] = (c, v) => c with { InactiveBorder = Color(v) },
+    };
+
+    private readonly Lua _lua = new();
+    private readonly string _directory;
+    private readonly Action<string, string> _dispatch;
+    private readonly Action<string> _log, _onError;
+    private readonly List<string> _warnings = [];
+    private readonly List<WindowRule> _rules = [];
+    private readonly List<(Modifiers Mods, int Key, Keybind? Bind)> _binds = []; // in order; null = unbind
+    private readonly Dictionary<string, List<LuaFunction>> _handlers = [];
+    private readonly Stopwatch _running = new();
+    private bool _loading = true;
+
+    /// <summary>Runs a config. Throws <see cref="ConfigException"/> if it has an error.</summary>
+    /// <param name="dispatch">Runs a command with its argument.</param>
+    /// <param name="log">Receives print() output and notes that need no attention.</param>
+    /// <param name="onError">Receives errors in Lua functions that are called later.</param>
+    public LuaConfig(string path, Action<string, string> dispatch, Action<string> log, Action<string> onError)
+    {
+        (_directory, _dispatch, _log, _onError) = (Path.GetDirectoryName(Path.GetFullPath(path))!, dispatch, log, onError);
+        try
+        {
+            _lua.State.Encoding = Encoding.UTF8;
+            foreach (var (name, method) in new[]
+                     {
+                         ("bind", nameof(Bind)), ("unbind", nameof(Unbind)), ("windowrule", nameof(AddRule)), ("on", nameof(On)),
+                         ("dispatch", nameof(Dispatch)), ("expired", nameof(Expired)), ("log", nameof(Print)), ("read_module", nameof(ReadModule)),
+                     })
+                _lua.RegisterFunction("host_" + name, this, GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!);
+
+            _lua.DoString(Resource("prelude.lua"), "@prelude.lua");
+            string source = File.ReadAllText(path);
+            Run(() => _lua.DoString(source, "@" + Path.GetFileName(path)));
+            Config = ReadSettings();
+        }
+        catch (Exception e) when (e is LuaException or IOException or UnauthorizedAccessException)
+        {
+            _lua.Dispose();
+            throw new ConfigException(e.Message);
+        }
+        catch
+        {
+            _lua.Dispose();
+            throw;
+        }
+        _loading = false;
+    }
+
+    public Config Config { get; }
+
+    /// <summary>Things that were skipped but should be looked at, such as misspelled settings.</summary>
+    public IReadOnlyList<string> Warnings => _warnings;
+
+    /// <summary>The init.lua written on the first start.</summary>
+    public static string DefaultText => Resource("init.lua");
+
+    /// <summary>Calls the functions registered with on().</summary>
+    public void Emit(string name, WindowInfo? window = null)
+    {
+        foreach (var handler in _handlers.GetValueOrDefault(name, []))
+        {
+            if (window is null)
+            {
+                Call(handler);
+                continue;
+            }
+            var table = (LuaTable)_lua.DoString("return {}")[0];
+            table["process"] = window.Process;
+            table["class"] = window.Class;
+            table["title"] = window.Title;
+            Call(handler, table);
+        }
+    }
+
+    public void Dispose() => _lua.Dispose();
+
+    private void Call(LuaFunction function, params object[] args)
+    {
+        try
+        {
+            Run(() => function.Call(args));
+        }
+        catch (LuaException e)
+        {
+            _onError(e.Message);
+        }
+    }
+
+    private void Run(Action action)
+    {
+        _running.Restart();
+        action();
+        _running.Stop(); // left running after an error, but the next Run restarts it
+    }
+
+    // ---- Called from prelude.lua. The result is an error message, or null. --------------------
+
+    private string? Bind(string where, object? mods, object? key, object? command, object? arg)
+    {
+        if (ParseChord(mods, key, out var chord) is { } problem) return problem;
+        if (chord == (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift, 'P') || chord == (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift, 'Q'))
+            return "this shortcut is reserved for pausing and quitting HyprWin";
+
+        if (command is LuaFunction function)
+        {
+            _binds.Add((chord.Mods, chord.Key, new Keybind(chord.Mods, chord.Key, "", "", () => Call(function))));
+            return null;
+        }
+        if (command is not string name) return "bind() needs a command name or a function as its third argument";
+        string argument = Text(arg);
+        if (Commands.Problem(name, argument) is { } wrong) Skip(where + wrong + ", shortcut skipped", Commands.IsPlanned(name));
+        else _binds.Add((chord.Mods, chord.Key, new Keybind(chord.Mods, chord.Key, name, argument)));
+        return null;
+    }
+
+    private string? Unbind(string where, object? mods, object? key, object? _, object? __)
+    {
+        if (ParseChord(mods, key, out var chord) is { } problem) return problem;
+        _binds.Add((chord.Mods, chord.Key, null));
+        return null;
+    }
+
+    private static string? ParseChord(object? mods, object? key, out (Modifiers Mods, int Key) chord)
+    {
+        chord = default;
+        if (!Keys.TryParseModifiers(Text(mods), out chord.Mods)) return $"unknown modifier in \"{Text(mods)}\", use SUPER, ALT, CTRL and SHIFT";
+        if (!Keys.TryParseKey(Text(key), out chord.Key)) return $"unknown key \"{Text(key)}\"";
+        return null;
+    }
+
+    private string? AddRule(string where, object? kind, object? match, object? _, object? __)
+    {
+        if (!Enum.TryParse<WindowKind>(kind as string, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
+            return $"unknown rule \"{Text(kind)}\", use \"float\", \"tile\" or \"ignore\"";
+        if (match is string process)
+        {
+            _rules.Add(new WindowRule(parsed, process));
+            return null;
+        }
+        if (match is not LuaTable table || table.Keys.Count == 0)
+            return "windowrule() needs a program such as \"notepad.exe\", or a table such as { title = \"...\" }";
+        foreach (object field in table.Keys)
+            if (field is not ("process" or "class" or "title") || table[field] is not string)
+                return $"a window is matched by process, class and title (text), not by \"{field}\"";
+        _rules.Add(new WindowRule(parsed, table["process"] as string, table["class"] as string, table["title"] as string));
+        return null;
+    }
+
+    private string? On(string where, object? name, object? function, object? _, object? __)
+    {
+        if (function is not LuaFunction handler) return "on() needs a function as its second argument";
+        if (!Events.Contains(name as string)) Skip($"{where}there is no event \"{Text(name)}\"", false);
+        else if (_handlers.TryGetValue((string)name!, out var handlers)) handlers.Add(handler);
+        else _handlers[(string)name!] = [handler];
+        return null;
+    }
+
+    private string? Dispatch(string where, object? command, object? arg, object? _, object? __)
+    {
+        if (_loading) return "commands can only run inside a bind() or on() function; for startup use on(\"start\", ...)";
+        string name = Text(command), argument = Text(arg);
+        if (Commands.Problem(name, argument) is { } problem) return problem;
+        _dispatch(name, argument);
+        return null;
+    }
+
+    private bool Expired() => _running.Elapsed > TimeLimit;
+
+    private void Print(string text) => _log(text);
+
+    private string? ReadModule(string name)
+    {
+        string path = Path.Combine(_directory, name.Replace('.', Path.DirectorySeparatorChar) + ".lua");
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
+
+    // ---- Settings -----------------------------------------------------------------------------
+
+    private Config ReadSettings()
+    {
+        var config = new Config();
+        var mod = Modifiers.Super;
+        switch (_lua["config"])
+        {
+            case null: break;
+            case LuaTable table:
+                foreach (object key in table.Keys)
+                {
+                    string name = Text(key);
+                    if (!Settings.TryGetValue(name, out var apply))
+                    {
+                        bool planned = PlannedSettings.Contains(name);
+                        Skip(planned ? $"config.{name} is not available yet" : $"there is no setting config.{name}", planned);
+                        continue;
+                    }
+                    try
+                    {
+                        config = apply(config, table[key]);
+                    }
+                    catch (FormatException e)
+                    {
+                        throw new ConfigException($"config.{name} must be {e.Message}, not \"{Text(table[key])}\"");
+                    }
+                }
+                if (table["modkey"] is { } text && (!Keys.TryParseModifiers(Text(text), out mod) || mod == Modifiers.None))
+                    throw new ConfigException($"config.modkey must be SUPER, ALT, CTRL or SHIFT, not \"{Text(text)}\"");
+                break;
+            default:
+                throw new ConfigException("config must be a table: config = { ... }");
+        }
+
+        var binds = Config.DefaultKeybinds(mod).ToDictionary(b => (b.Mods, b.Key));
+        foreach (var (mods, key, bind) in _binds)
+        {
+            if (bind is null) binds.Remove((mods, key));
+            else binds[(mods, key)] = bind;
+        }
+        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules] };
+    }
+
+    /// <summary>Settings and commands we do not know are skipped, so that a config also works with older and newer versions.</summary>
+    private void Skip(string message, bool planned)
+    {
+        if (planned) _log(message);
+        else _warnings.Add(message);
+    }
+
+    private static int Size(object value) =>
+        value is long and >= 0 and <= 1000 ? (int)(long)value : throw new FormatException("a whole number from 0 to 1000");
+
+    private static bool Bool(object value) => value as bool? ?? throw new FormatException("true or false");
+
+    private static uint Color(object value) =>
+        value is string { Length: 7 } s && s[0] == '#'
+        && uint.TryParse(s.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint rgb)
+            ? rgb : throw new FormatException("a colour such as \"#89b4fa\"");
+
+    private static string Text(object? value) => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+
+    private static string Resource(string name)
+    {
+        using var reader = new StreamReader(typeof(LuaConfig).Assembly.GetManifestResourceStream(name)!);
+        return reader.ReadToEnd();
+    }
+}

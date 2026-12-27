@@ -29,7 +29,7 @@ public class WindowClassifierTests
     [Fact]
     public void Rules_cannot_make_shell_windows_managed()
     {
-        var config = new Config { FloatProcesses = new HashSet<string> { "explorer.exe" } };
+        var config = new Config { WindowRules = [new(WindowKind.Tile, Process: "explorer.exe")] };
         Assert.Equal(WindowKind.Ignore, WindowClassifier.Classify(new("Taskbar", "Shell_TrayWnd", "explorer.exe", Normal, 0, false), config));
     }
 }

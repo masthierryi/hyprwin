@@ -1,0 +1,26 @@
+-- HyprWin configuration. Saved changes are applied immediately.
+-- Every setting and command: https://github.com/wcif/hyprwin/blob/main/docs/CONFIG.md
+
+config = {
+    modkey = "SUPER", -- the key used by the built-in shortcuts
+
+    gaps_in = 5,
+    gaps_out = 10,
+    smart_gaps = false, -- no gaps or border when there is only one window
+
+    border_size = 2,
+    active_border = "#89b4fa",
+    inactive_border = "#45475a",
+}
+
+-- The built-in shortcuts are listed in CONFIG.md. bind() adds to them or replaces them, unbind() removes one.
+-- bind("SUPER", "B", "exec", "https://duckduckgo.com")
+-- bind("SUPER", "N", function() exec("notepad.exe") end)
+-- unbind("SUPER", "V")
+
+-- "float", "tile" or "ignore"
+windowrule("float", "CalculatorApp.exe")
+windowrule("float", "Taskmgr.exe")
+-- windowrule("float", { process = "chrome.exe", title = "Picture in picture" })
+
+-- on("start", function() exec("wt.exe") end)

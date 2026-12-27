@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using HyprWin.Core;
 using HyprWin.Logging;
+using HyprWin.Rendering;
 using HyprWin.Win32;
 using HyprWin.WindowManagement;
 using static HyprWin.Win32.Native;
@@ -10,21 +11,32 @@ namespace HyprWin;
 /// <summary>Application lifecycle: one hidden window that receives everything addressed to HyprWin as a whole.</summary>
 internal static class Program
 {
-    private const uint WM_KEYBIND = WM_APP + 1;
+    private const uint WM_KEYBIND = WM_APP + 1, WM_RELOAD = WM_APP + 2;
     private const int HotkeyPause = 1, HotkeyQuit = 2;
 
-    private static readonly Config Config = new();
     private static readonly WndProc Proc = OnMessage;
+    private static string _configPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "hyprwin", "init.lua");
+    private static Config _config = new();
+    private static LuaConfig? _lua;
     private static WindowManager? _manager;
+    private static nint _window;
 
     private static int Main(string[] args)
     {
         bool list = args.Contains("--list"), debug = args.Contains("--debug");
+        int config = Array.IndexOf(args, "--config");
+        if (config >= 0 && config + 1 < args.Length)
+        {
+            _configPath = Path.GetFullPath(args[config + 1]);
+            args = [.. args[..config], .. args[(config + 2)..]];
+        }
         if (args.Any(a => a is not ("--list" or "--debug")))
         {
-            Console.WriteLine("Usage: hyprwin [--debug | --list]\n"
+            Console.WriteLine("Usage: hyprwin [--debug | --list] [--config <file>]\n"
                 + "  --debug  verbose log, also printed to this console\n"
-                + "  --list   print how each open window would be treated, then exit without touching anything");
+                + "  --list   print how each open window would be treated, then exit without touching anything\n"
+                + $"  --config use this file instead of {_configPath}");
             return 2;
         }
         if (list) return ListWindows();
@@ -48,12 +60,12 @@ internal static class Program
 
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.
         RegisterClass("HyprWin", Proc);
-        nint window = CreateWindowEx(WS_EX_TOOLWINDOW, "HyprWin", "HyprWin", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
+        _window = CreateWindowEx(WS_EX_TOOLWINDOW, "HyprWin", "HyprWin", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
         var main = Thread.CurrentThread;
         void Quit(PosixSignalContext signal)
         {
             signal.Cancel = true;
-            PostMessage(window, WM_CLOSE, 0, 0);
+            PostMessage(_window, WM_CLOSE, 0, 0);
             main.Join(4000); // closing the console kills the process as soon as this returns
         }
         using var ctrlC = PosixSignalRegistration.Create(PosixSignal.SIGINT, Quit);
@@ -61,13 +73,17 @@ internal static class Program
 
         // The emergency keys use RegisterHotKey, so they work even if the keyboard hook does not.
         const uint mods = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
-        if (!RegisterHotKey(window, HotkeyPause, mods, 'P') | !RegisterHotKey(window, HotkeyQuit, mods, 'Q'))
+        if (!RegisterHotKey(_window, HotkeyPause, mods, 'P') | !RegisterHotKey(_window, HotkeyQuit, mods, 'Q'))
             Log.Warn("Ctrl+Alt+Shift+P / Ctrl+Alt+Shift+Q are taken by another program; use Task Manager to stop HyprWin");
 
-        _manager = new WindowManager(Config, window, WM_KEYBIND);
+        LoadConfig();
+        using var watcher = WatchConfig();
+        _manager = new WindowManager(_config, _window, WM_KEYBIND);
+        _manager.WindowEvent += (name, info) => _lua?.Emit(name, info);
         try
         {
             _manager.Start();
+            _lua?.Emit("start");
             RunMessageLoop();
         }
         finally
@@ -84,8 +100,12 @@ internal static class Program
             switch (msg)
             {
                 case WM_KEYBIND:
-                    var bind = Config.Keybinds[(int)wParam];
-                    _manager?.Execute(bind.Command, bind.Arg);
+                    if (_config.Keybinds.ElementAtOrDefault((int)wParam) is not { } bind) return 0;
+                    if (bind.Callback is { } callback) callback();
+                    else Dispatch(bind.Command, bind.Arg);
+                    return 0;
+                case WM_RELOAD:
+                    LoadConfig();
                     return 0;
                 case WM_HOTKEY when wParam == HotkeyPause:
                     if (_manager is { Running: true }) _manager.Stop();
@@ -115,12 +135,80 @@ internal static class Program
         if (GetConsoleProcessList(&pid, 1) == 1) FreeConsole();
     }
 
+    /// <summary>Loads init.lua, creating it if needed. If it has an error, everything stays as it was.</summary>
+    private static void LoadConfig()
+    {
+        try
+        {
+            if (!File.Exists(_configPath))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
+                File.WriteAllText(_configPath, LuaConfig.DefaultText);
+                Log.Info($"Created {_configPath}");
+            }
+            var loaded = new LuaConfig(_configPath, Dispatch, m => Log.Info($"lua: {m}"), ReportConfigProblem);
+            _config = loaded.Config;
+            _manager?.ApplyConfig(_config);
+            _lua?.Dispose();
+            _lua = loaded;
+            Log.Info($"Loaded {_configPath}");
+            if (loaded.Warnings.Count > 0) ReportConfigProblem(string.Join('\n', loaded.Warnings));
+            else Banner.Hide();
+        }
+        catch (Exception e) when (e is ConfigException or IOException or UnauthorizedAccessException)
+        {
+            ReportConfigProblem($"{e.Message}\nThe config was not loaded, the previous settings stay active.");
+        }
+    }
+
+    private static void ReportConfigProblem(string message)
+    {
+        Log.Warn($"Config: {message}");
+        Banner.Show(message);
+    }
+
+    /// <summary>Reloads shortly after any .lua file next to the config is saved.</summary>
+    private static FileSystemWatcher? WatchConfig()
+    {
+        string directory = Path.GetDirectoryName(_configPath)!;
+        if (!Directory.Exists(directory)) return null;
+        // Editors write a file in several steps, so wait until it has been quiet for a moment.
+        var timer = new Timer(_ => PostMessage(_window, WM_RELOAD, 0, 0));
+        var watcher = new FileSystemWatcher(directory, "*.lua") { IncludeSubdirectories = true };
+        void Changed(object sender, FileSystemEventArgs e) => timer.Change(200, Timeout.Infinite);
+        watcher.Changed += Changed;
+        watcher.Created += Changed;
+        watcher.Renamed += Changed;
+        watcher.EnableRaisingEvents = true;
+        return watcher;
+    }
+
+    private static void Dispatch(string command, string arg)
+    {
+        // Posted, because the Lua function that asked for it may still be running.
+        if (command == "reload") PostMessage(_window, WM_RELOAD, 0, 0);
+        else _manager?.Execute(command, arg);
+    }
+
     private static int ListWindows()
     {
+        var config = new Config();
+        try
+        {
+            if (File.Exists(_configPath))
+            {
+                using var lua = new LuaConfig(_configPath, (_, _) => { }, _ => { }, _ => { });
+                config = lua.Config;
+            }
+        }
+        catch (ConfigException e)
+        {
+            Console.WriteLine($"Ignoring the config: {e.Message}\n");
+        }
         foreach (nint hwnd in WindowManager.EnumerateWindows().Where(Window.IsShown))
         {
             var info = Window.Info(hwnd);
-            Console.WriteLine($"{WindowClassifier.Classify(info, Config),-6} {info.Process,-30} class={info.Class}  \"{info.Title}\"");
+            Console.WriteLine($"{WindowClassifier.Classify(info, config),-6} {info.Process,-30} class={info.Class}  \"{info.Title}\"");
         }
         return 0;
     }

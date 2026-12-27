@@ -41,8 +41,8 @@ public static class WindowClassifier
         if (w.Title.Length == 0 || (!Has(WS_CAPTION) && !Has(WS_THICKFRAME)))
             return WindowKind.Ignore;
 
-        if (config.FloatProcesses.Contains(w.Process))
-            return WindowKind.Float;
+        if (config.WindowRules.LastOrDefault(r => r.Matches(w)) is { } rule)
+            return rule.Kind;
         if (w.HasOwner || w.Class == "#32770" || !Has(WS_THICKFRAME) || HasEx(WS_EX_TOPMOST))
             return WindowKind.Float;
         return WindowKind.Tile;
