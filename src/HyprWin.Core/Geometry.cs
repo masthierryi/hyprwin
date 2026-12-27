@@ -17,7 +17,8 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
     }
 
     /// <summary>
-    /// Like <see cref="Lerp"/>, but a side that grows has its final length from the start and only slides. It never
+    /// A step of a window animation. A side that grows has its final length from the start and only slides, because an
+    /// app that is made larger every frame does not get to redraw and shows leftovers of its old content. It never
     /// leaves the space that both rectangles take up together.
     /// </summary>
     public static Rect Glide(Rect a, Rect b, double t)
