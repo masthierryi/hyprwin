@@ -2,12 +2,19 @@
 
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
-Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, animations, gradient borders, opacity, a
-status bar, an app launcher, control from scripts, and a Lua config that reloads when saved.
+Drag a window onto a tile to swap them or split it at the edge. Put several windows in one tab group,
+keep a calculator visible as you change workspaces, or send a terminal to the scratchpad. Each workspace
+can use its own layout. The bar, launcher, colors, animations and shortcuts are configurable in Lua.
+
+[How it compares with Hyprland and other Windows tilers](docs/PARITY.md) covers the upstream history,
+Windows-specific decisions and hardware checks.
 See [Windows integration](docs/CONFIG.md#windows-integration) for a setup that preserves native shortcuts
 and the [roadmap](docs/ROADMAP.md) for known limits.
 
 ## Install
+
+For the portable build, download **HyprWin-Portable** from a green Actions run. Extract the inner versioned ZIP to a writable folder, quit an older instance with
+`Ctrl+Alt+Shift+Q`, then launch `hyprwin.exe`. Settings carry over. The optional installer is built in CI.
 
 Needs 64-bit Windows 10 version 1809 or later. Nothing else: .NET is included.
 
@@ -20,6 +27,20 @@ The program is not signed, so Windows SmartScreen may warn about it: "More info"
 To update, run a newer setup. It closes HyprWin first and puts your windows back. Uninstall it like any other
 program. Your settings in `.config\hyprwin` are kept.
 
+### Try the desktop profile
+
+With the previous manager closed, run this from the extracted portable folder in PowerShell.
+
+```powershell
+.\hyprwin.exe --config .\examples\desktop.lua
+```
+
+The [optional profile](examples/desktop.lua) adds a slim bar with clickable tabs, keeps the Windows motion
+preference, and removes gaps around a single tile. `Win+Alt+F1` through `F6` select Dwindle, master, grid,
+columns, rows and monocle in order. `Win+Alt+PageUp/PageDown` moves focus left or right across monitors.
+Add Shift to move the window too. The profile leaves your usual Lua file alone. It shares the workspace
+journal with normal launches, so a saved layout can carry over.
+
 ### Get out
 
 The icon next to the clock has a menu to pause and quit. These work even if the normal shortcuts do not:
@@ -29,15 +50,20 @@ The icon next to the clock has a menu to pause and quit. These work even if the 
 | `Ctrl+Alt+Shift+P` | Pause: put all windows back and free all shortcuts. Again to resume. |
 | `Ctrl+Alt+Shift+Q` | Quit and put all windows back. |
 
-Ending `hyprwin.exe` in Task Manager is also safe. There are two of them: the second one only waits, and brings back
-the windows of hidden workspaces when the first one is gone. If both were ended, start HyprWin again to get them back.
+A second `hyprwin.exe` waits for the manager to exit. After an unexpected exit it attempts to recover
+hidden windows, opacity and saved positions. If both processes were stopped, run `hyprwin.exe --restore`
+to recover without starting a manager, or start HyprWin again. Prefer the normal quit shortcut.
 
 ### Keys
 
 | Keys | |
 |---|---|
-| `Win+left drag` | Grab anywhere inside a window. Drop on another tile to swap, or move a floating window freely |
+| `Win+left drag` | Move a float or preview a tile drop. Aim at the center to swap, at an edge to split in Dwindle |
 | `Win+right drag` | Resize from the nearest corner or adjust neighboring splits |
+| `Win+middle click` or `Win+Alt+G` | Group a tile with the next one or detach the selected tab |
+| `Win+Alt+,` and `Win+Alt+.` | Previous and next tab |
+| `Win+,` and `Win+.` | Cycle through visible windows |
+| `Win+Backspace` | Previous workspace on this monitor |
 | `Win+wheel` | Previous or next workspace, including from the desktop |
 | `Win+H/J/K` or `Win+arrows` | Move focus. Use `Win+Right` for right |
 | `Win+Shift+H/J/K/L` or arrows | Swap the window with its neighbour, or move it to the next monitor. Moves a floating window |
@@ -46,6 +72,10 @@ the windows of hidden workspaces when the first one is gone. If both were ended,
 | `Win+Shift+1` ... `Win+Shift+0` | Move the window to a workspace |
 | `Win+S`, `Win+Alt+S` | Show or hide the scratchpad, move the window there |
 | `Win+V` | Toggle floating |
+| `Win+Alt+P` | Pin a float to this monitor across workspace changes |
+| `Win+Alt+C` | Center a float in the work area |
+| `Win+Alt+V` | Keep the window at its preferred size inside a tile |
+| `Win+Alt+T` | Exchange the two sides of a Dwindle split |
 | `Win+F` | Toggle fullscreen |
 | `Win+T` | Switch between the dwindle and master layouts |
 | `Win+Shift+T` | Rotate the nearest Dwindle split |
@@ -54,7 +84,7 @@ the windows of hidden workspaces when the first one is gone. If both were ended,
 | `Win+R` | App launcher, instead of the Run dialog |
 | `Win+Shift+R` | Reload the config |
 
-The focus follows the mouse. Drag a tiled window onto another to swap them, or drag an edge to resize the split.
+The focus follows the mouse by default. The six layouts are Dwindle, master, grid, columns, rows and monocle.
 
 ### Configure
 
@@ -65,7 +95,7 @@ Edit `%USERPROFILE%\.config\hyprwin\init.lua`, which is created on the first sta
 **`Win+L` locks the PC.** Windows does not let programs block it, so use `Win+Right`. The other shortcuts
 above replace their Windows versions (such as clipboard history on `Win+V`) while HyprWin runs.
 
-The log is in `%LOCALAPPDATA%\HyprWin\hyprwin.log`.
+Run `hyprwin.exe --check-config` to check your settings without installing hooks. The log is in `%LOCALAPPDATA%\HyprWin\hyprwin.log`.
 
 ## Development
 
@@ -90,6 +120,7 @@ The setup program is built with [NSIS](https://nsis.sourceforge.io), on Windows 
 ```
 dotnet publish src/HyprWin -c Release -r win-x64 --self-contained -o artifacts/hyprwin
 makensis installer/hyprwin.nsi
+pwsh -File installer/portable.ps1    # optional portable ZIP and SHA-256 from the same publish
 ```
 
 CI runs the tests on a real Windows desktop, and also installs, updates and uninstalls the setup program there. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

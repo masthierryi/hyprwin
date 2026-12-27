@@ -34,7 +34,7 @@ Windows 11 24H2) from CI.
 
 ```
 src/HyprWin.Core/          no Windows dependency, unit tested on any OS
-  Layouts/                 ILayout, DwindleLayout, MasterLayout
+  Layouts/                 ILayout, DwindleLayout, MasterLayout, OrderedLayout, GridLayout, LayoutState
   Animation.cs             curves, gradients
   Workspaces.cs            which workspace is on which monitor
   Geometry.cs              gaps, "which window is to the left?"
@@ -90,15 +90,29 @@ and IPC share `WindowManager.Execute`.
 commands only act on windows that passed it. `close` sends `WM_CLOSE`, it never ends a process.
 
 **Restoring.** The original placement of each window is saved before it is first tiled, and restored on
-pause, quit and unhandled exceptions. If the process is killed, windows stay where they were tiled.
+pause, quit and unhandled exceptions. A recovery entry can also hold the original normal placement in
+Win32 workspace coordinates. Recovery checks the HWND, process id and window class. A successful restore
+clears pending effects while retaining layout metadata. This is best effort because the target app controls
+when it processes an asynchronous request.
 
 **Workspaces are our own, and hide windows with `SW_HIDE`.** Native virtual desktops are out (see the table).
 komorebi and GlazeWM can also cloak through an undocumented shell interface, which can break with any Windows
 update. It could become an option, but not the only way.
 
-**A hidden window can always be found again.** `session.json` lists the windows on hidden workspaces and is written
+**Recovery journal.** `session.json` lists hidden workspace and group members and is written
 *before* they are hidden. A watchdog process shows them when the main process is gone for any reason, and the next
 start does the same. The file also keeps windows on their workspace over a pause or restart.
+
+**Layouts and groups.** A minimized or cloaked tile retains a suspended leaf. Its sibling gets the free
+space until it returns. One member per group owns a leaf. Switching members replaces the handle at that
+leaf. Detaching or closing the selected member promotes a sibling. Group membership and slot order
+are saved separately. A saved tree is rebuilt from validated postorder pairs only when all live handles
+match. Duplicate handles, missing leaves, invalid ratios and overly deep saved trees cause a fresh layout.
+Ordinary layout edits use a delayed save. Hides always use the synchronous recovery path.
+
+**Drag previews.** For same-workspace drops HyprWin computes the predicted frame with a copy of the
+layout, including suspended windows, monitor scale and gaps. The preview changes when the target or
+drop zone changes. A composition failure disables the affected visual while tiling continues.
 
 **After showing or hiding, HyprWin waits a moment before it draws conclusions.** `ShowWindowAsync` returns before the
 app has reacted, and in between a window that we just asked to appear looks like one that the user closed to the

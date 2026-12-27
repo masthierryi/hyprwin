@@ -5,6 +5,8 @@ HyprWin reads `%USERPROFILE%\.config\hyprwin\init.lua` and creates it on the fir
 
 If it has an error, a red banner shows what and where, and the previous settings stay active. Misspelled
 settings and commands are skipped with a warning. `print()` writes to the log.
+`hyprwin --check-config [--config <file>]` runs the Lua loader without installing hooks or running startup callbacks.
+It exits with 1 for warnings, missing files or errors. Runtime callbacks are checked when they run.
 
 ## Settings
 
@@ -19,8 +21,11 @@ config = {
 |---|---|---|
 | `modkey` | `"SUPER"` | Key used by the built-in shortcuts below: `SUPER`, `ALT`, `CTRL`, `SHIFT` |
 | `default_binds` | `true` | Set to `false` for only explicit keyboard binds and emergency shortcuts |
-| `mouse_binds` | `true` | Modifier + left/right drag anywhere in a managed window |
+| `mouse_binds` | `true` | Modifier + left/right drag and middle click in managed windows |
 | `mouse_wheel_workspaces` | `true` | Modifier + wheel changes workspace over a managed window or the desktop |
+| `drag_split` | `true` | Drop on the outer fifth of a Dwindle tile to split that side. Set false to always swap |
+| `drop_preview` | `true` | Show the predicted frame during a modifier drag over another tile in the same workspace |
+| `snap_distance` | `10` | Snap floating modifier drags to the work area and nearby windows within this distance. Set zero to disable |
 | `drag_threshold` | `4` | Movement in pixels before a modifier drag starts |
 | `gaps_in`, `gaps_out` | `5`, `10` | Space around each window, and at the screen edge |
 | `smart_gaps` | `false` | No gaps or border when a monitor has only one tiled window |
@@ -31,7 +36,7 @@ config = {
 | `blur` | `false` | Blur what is behind translucent windows. Experimental, see below |
 | `animations` | not set | `true` or `false`. If not set, the "Animation effects" switch in the Windows settings decides |
 | `animation_speed` | `1.0` | `2.0` is twice as fast |
-| `layout` | `"dwindle"` | Or `"master"` |
+| `layout` | `"dwindle"` | Also `"master"`, `"grid"`, `"columns"`, `"rows"` or `"monocle"` |
 | `workspaces` | `10` | How many have shortcuts and take part in `next` and `prev` |
 | `split_direction` | `"auto"` | Dwindle: where new windows go. `"right"`, `"down"`, or `"auto"` for the longer side |
 | `preserve_split` | `false` | Dwindle: keep the direction of a split when its shape changes |
@@ -46,7 +51,7 @@ Sizes are in pixels at 100% scaling and grow with the scaling of each monitor.
 
 ## Windows integration
 
-Use the configured modifier alone with the mouse. Left drag moves a floating window or swaps tiles on drop.
+Use the configured modifier alone with the mouse. Left drag moves a floating window or reorders tiles on drop. Middle click joins or leaves a tab group.
 Right drag picks a corner at press time. On a tile it moves the adjacent dividers. When there is no divider
 on that side, it tries the opposite side. Scroll up for the previous workspace and down for the next.
 Release the button to finish, even if you released the modifier first. Normal title-bar and edge drags still work.
@@ -103,9 +108,23 @@ Windows does not let programs replace `SUPER+L` (lock) or `CTRL+ALT+DELETE`. `CT
 | `movefocus` | `left`, `right`, `up`, `down` | `SUPER` + arrows or `H/K/J` (left/up/down) |
 | `movewindow` | same | `SUPER+SHIFT` + `H/L/K/J` or arrows |
 | `resize` | same | `SUPER+ALT` + `H/L/K/J` or arrows (hold to repeat) |
-| `layout` | `dwindle`, `master`, `toggle` | `SUPER+T` |
+| `layout` | `dwindle`, `master`, `grid`, `columns`, `rows`, `monocle` or `toggle` | `SUPER+T` toggles between Dwindle and master |
+| `swapsplit` | | `SUPER+ALT+T` swaps the branches of a Dwindle split |
+| `preselect` | `left`, `right`, `up`, `down` or `cancel` | Choose the side of the next new Dwindle tile |
+| `cycle` | `next`, `prev`, `last` | `SUPER+.` and `SUPER+,` cycle visible windows. `last` returns to the previous focus |
+| `pin` | | `SUPER+ALT+P` pins a float across workspaces on this monitor. A tile becomes a float |
+| `centerwindow` | | `SUPER+ALT+C` centers a float |
+| `pseudo` | | `SUPER+ALT+V` keeps a smaller window centered inside a tile. Resize changes its preferred size |
+| `togglegroup` | | `SUPER+ALT+G` or modifier + middle click joins the next tile or detaches this tab |
+| `groupwindow` | `next` or a direction | Join a specific neighboring tile |
+| `changegroupactive` | `next`, `prev` | `SUPER+ALT+.` or `SUPER+ALT+,` |
+| `ungroup` | | Split the selected tab out into its own tile |
+| `focuswindow` | Decimal window handle from `hyprwin msg windows` | Reveal its workspace or tab and focus it |
+| `focusmonitor` | Monitor number, device name, or direction | Focus that monitor's workspace |
+| `movetomonitor` | Same | Move this window and follow it |
+| `swapactiveworkspaces` | Same | Exchange the two monitors' active workspaces |
 | `togglesplit` | | `SUPER+SHIFT+T` rotates the focused tile’s Dwindle split and pins its orientation until removed or rebuilt |
-| `workspace` | `1` to `99`, `next`, `prev`, `special` | `SUPER` + `1` ... `9`, `0` |
+| `workspace` | `1` to `99`, `next`, `prev`, `previous`, `nextoccupied`, `prevoccupied`, `empty`, `special` | `SUPER` + `1` ... `9`, `0`. `SUPER+BACKSPACE` returns to the previous workspace on this monitor |
 | `movetoworkspace` | same | `SUPER+SHIFT` + `1` ... `9`, `0`. Goes there with the window |
 | `movetoworkspacesilent` | same | Moves the window and stays |
 | `togglespecialworkspace` | | `SUPER+S`. `SUPER+ALT+S` moves a window there |
@@ -114,6 +133,23 @@ Windows does not let programs replace `SUPER+L` (lock) or `CTRL+ALT+DELETE`. `CT
 | `exec` | program and arguments, file or URL | `SUPER+RETURN` opens `wt.exe` |
 | `reload` | | `SUPER+SHIFT+R` |
 | `quit` | | `CTRL+ALT+SHIFT+Q` |
+
+With an `ALT` modifier, the secondary chords use `CTRL` in place of the extra `ALT`.
+The layout and monitor commands can be bound like any other command.
+
+```lua
+bind("SUPER CTRL", "G", "layout", "grid")
+bind("SUPER CTRL", "M", "layout", "monocle")
+bind("SUPER CTRL", "RIGHT", "focusmonitor", "right")
+bind("SUPER CTRL SHIFT", "RIGHT", "movetomonitor", "right")
+bind("SUPER CTRL", "DOWN", "preselect", "down")
+bind("SUPER CTRL", "TAB", "workspace", "nextoccupied")
+```
+
+Monocle stacks full-size tiles in the work area. Use `cycle` or Alt+Tab to raise one.
+Groups show one member at a time. Moving a member to another workspace, floating it or minimizing it
+detaches it and promotes the next member. Inactive tabs are hidden from the taskbar and Alt+Tab.
+A saved group needs all its members to be present and eligible on restart.
 
 ## Window rules
 
@@ -124,11 +160,20 @@ windowrule("ignore", { class = "SomeWindowClass" })
 windowrule("workspace", "Spotify.exe", 9)
 windowrule("opacity", "WindowsTerminal.exe", 0.9)
 windowrule("noanimation", "game.exe")
+windowrule("passthrough", "mstsc.exe")
+windowrule("nohover", "video.exe")
+windowrule("noborder", "video.exe")
+windowrule("pin", "CalculatorApp.exe")
+windowrule("pseudo", "notepad.exe")
 ```
 
-The rule is `float`, `tile`, `ignore` (leave the window alone completely), `workspace` (where it opens), `opacity`
-(replaces `active_opacity` and `inactive_opacity`), or `noanimation`. Upper and lower case do not
-matter, `title` matches any part of the title when the window opens, and the last matching rule wins.
+Rules match process and class names exactly and any part of the opening title, ignoring case.
+`float`, `tile`, `ignore`, `pin` and `pseudo` are placement choices. The last matching choice wins.
+`pin` starts a floating window pinned, while `pseudo` starts a tile at its natural size.
+A saved window keeps its manual placement when the manager restarts. `workspace` sets the opening workspace.
+`opacity` overrides both opacity settings. `noanimation` disables motion and fades. `noborder` suppresses
+the decoration including blur. `nohover` prevents focus by mouse hover. `passthrough` lets the focused
+app receive ordinary keyboard and mouse shortcuts, even for ignored apps. Emergency pause and quit stay registered.
 `hyprwin --list` shows the process, class and title of every open window.
 
 ## Workspaces
@@ -144,6 +189,9 @@ monitor you are on, and one with windows stays on its monitor. The workspaces of
 another one, and go back when you plug it in again.
 
 The special workspace is a scratchpad that appears on top of the current workspace.
+`previous` follows the last switch on this monitor. `prev` steps down a number. Occupied selectors
+cycle through numbered workspaces with windows, including other monitors. `empty` searches for the first
+unused number available here and stays put if none are free.
 
 Windows on other workspaces are hidden, also from the taskbar and `Alt+Tab`. If one of them activates itself, for
 example because you clicked a link, HyprWin goes to its workspace.
@@ -192,13 +240,14 @@ clear of it. The Windows taskbar stays where it is.
 | `background`, `foreground`, `accent` | `"#1e1e2e"`, `"#cdd6f4"`, `"#89b4fa"` | |
 | `opacity` | `0.9` | Of the background |
 | `font`, `font_size` | `"Segoe UI"`, `13` | |
-| `left`, `center`, `right` | `workspaces`; `title`; `cpu`, `memory`, `battery`, `clock` | Lists of widgets |
+| `left`, `center`, `right` | `workspaces` / `tabs`, `title` / `cpu`, `memory`, `battery`, `clock` | Lists of widgets |
 
 A widget is a name, or a table with a name and settings:
 
 | Widget | Default `format` | |
 |---|---|---|
 | `workspaces` | | Click to go to one, or turn the mouse wheel anywhere on the bar |
+| `tabs` | | Click to select a tab in the focused group. The title widget yields to tabs while a group is focused |
 | `title` | `"{}"` | Of the focused window |
 | `layout` | `"{}"` | |
 | `clock` | `"HH:mm"` | A [.NET date format](https://learn.microsoft.com/en-us/dotnet/standard/base-types/custom-date-and-time-format-strings) |
@@ -258,7 +307,7 @@ end)
 |---|---|
 | `on("start", f)` | Once, when HyprWin has started. Not on reload |
 | `on("workspace", f)` | A monitor shows another workspace. `f` receives a table with its `name` |
-| `on("window_open", f)`, `on("window_close", f)`, `on("focus", f)` | `f` receives a table with `process`, `class` and `title` |
+| `on("window_open", f)`, `on("window_close", f)`, `on("focus", f)` | `f` receives `process`, `class`, `title`, `workspace` and `hwnd` as strings in a table |
 | `exec(command)` | Starts a program. Only inside `bind` and `on` functions |
 | `dispatch(command, argument)` | Runs any command from the table above. Same restriction |
 | `require("theme")` | Loads `theme.lua` from the config folder |

@@ -1,6 +1,11 @@
 # Roadmap
 
-Every milestone ends with a usable program and a green end-to-end test.
+## 0.9
+
+Six layouts, Dwindle drop previews, tab groups, floating snap and pinning, pseudotiling, workspace history
+and monitor commands. Recovery checks identities and records placements. The private desktop suite starts
+a second client process to exercise real WinEvents, verifies tab recovery and checks the pipe protocol.
+The CI workflow also builds a portable release. See [behavior and compatibility](PARITY.md).
 
 ## 0.8
 
@@ -51,8 +56,8 @@ CI has one monitor at 100% scaling and runs as administrator. Please try, with `
 - Windows of programs running as administrator stay visible on every workspace.
 - The bar does not show the icons of the Windows tray, because there is no documented way to get them. They stay on
   the taskbar.
-- Switching native virtual desktops makes windows lose their place in the layout.
-- A window that closes disappears at once, and one that becomes floating jumps to its place.
+- Minimized and cloaked slots survive while managed. Actual virtual desktop switches still need hardware testing.
+- A window that closes disappears at once. Windows controls how maximized windows restore.
 - Workspaces slide only a short way, because real windows would show up on the next monitor.
 - After HyprWin was killed, corners changed by `rounding` stay that way until the app restarts.
 
