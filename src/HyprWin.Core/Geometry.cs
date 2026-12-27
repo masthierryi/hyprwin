@@ -16,6 +16,25 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
         return new Rect(Mix(a.X, b.X), Mix(a.Y, b.Y), Math.Max(1, Mix(a.Width, b.Width)), Math.Max(1, Mix(a.Height, b.Height)));
     }
 
+    /// <summary>
+    /// Like <see cref="Lerp"/>, but a side that grows has its final length from the start and only slides. It never
+    /// leaves the space that both rectangles take up together.
+    /// </summary>
+    public static Rect Glide(Rect a, Rect b, double t)
+    {
+        var r = Lerp(a, b, t);
+        var (x, width) = Side(a.X, a.Width, b.X, b.Width, r.X, r.Width);
+        var (y, height) = Side(a.Y, a.Height, b.Y, b.Height, r.Y, r.Height);
+        return new Rect(x, y, width, height);
+
+        static (int, int) Side(int from, int fromLength, int to, int toLength, int now, int length)
+        {
+            if (toLength <= fromLength) return (now, length);
+            int low = Math.Min(from, to), high = Math.Max(from + fromLength, to + toLength) - toLength;
+            return (Math.Clamp(now, low, high), toLength);
+        }
+    }
+
     public bool Contains(int x, int y) => x >= X && x < Right && y >= Y && y < Bottom;
 }
 

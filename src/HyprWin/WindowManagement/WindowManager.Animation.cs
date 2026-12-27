@@ -22,6 +22,7 @@ internal sealed unsafe partial class WindowManager
 
     public const uint FrameMessage = WM_APP + 10, LayeredMessage = WM_APP + 11;
 
+    private static readonly int Experiment = int.Parse(Environment.GetEnvironmentVariable("HYPRWIN_EXP") ?? "0");
     private (int X, int Y) _slide; // the direction in which new workspaces come in
 
     // ---- Starting -----------------------------------------------------------------------------
@@ -211,8 +212,9 @@ internal sealed unsafe partial class WindowManager
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
         bool resizes = (motion.From.Width, motion.From.Height) != (motion.To.Width, motion.To.Height);
-        if (resizes && now - motion.SentAt < ResizeInterval) return;
-        var next = Rect.Lerp(motion.From, motion.To, motion.Animation.Curve.At(time));
+        if (Experiment == 1 && resizes && now - motion.SentAt < ResizeInterval) return;
+        double progress = motion.Animation.Curve.At(time);
+        var next = Experiment == 2 ? Rect.Glide(motion.From, motion.To, progress) : Rect.Lerp(motion.From, motion.To, progress);
         (motion.Sent, motion.SentAt) = (Outer(w, next), now);
         Request(w, next);
     }
