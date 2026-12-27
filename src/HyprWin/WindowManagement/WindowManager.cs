@@ -40,7 +40,7 @@ internal sealed unsafe partial class WindowManager
     private readonly Dictionary<nint, ManagedWindow> _windows = [];
     private readonly Dictionary<nint, Output> _outputs = []; // by monitor handle
     private readonly HashSet<Workspace> _dirty = []; // to arrange at the end of the current event
-    private readonly Queue<(string Name, WindowInfo Window)> _events = []; // told to the config once we are done
+    private readonly Queue<ManagerEvent> _events = []; // told to others once we are done
     private Config _config;
     private Workspaces _spaces;
     private Session _session = new([], []); // from the previous run or before the pause
@@ -62,8 +62,8 @@ internal sealed unsafe partial class WindowManager
 
     public bool Running { get; private set; }
 
-    /// <summary>window_open, window_close and focus. Raised when our state is consistent, so handlers may run commands.</summary>
-    public event Action<string, WindowInfo>? WindowEvent;
+    /// <summary>window_open, window_close, focus and workspace. Raised when our state is consistent, so handlers may run commands.</summary>
+    public event Action<ManagerEvent>? Happened;
 
     public void Start()
     {
@@ -85,6 +85,7 @@ internal sealed unsafe partial class WindowManager
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
         OnForeground(GetForegroundWindow());
         ShowAndHide();
+        UpdateWallpapers();
         _starting = false;
         _events.Clear(); // nothing was opened, it was already there
         Log.Info($"Managing {_windows.Count} windows on {_outputs.Count} monitors");
@@ -148,6 +149,7 @@ internal sealed unsafe partial class WindowManager
             UpdateCorners(w);
         }
         ShowAndHide();
+        UpdateWallpapers();
         _events.Clear();
     }
 
@@ -212,6 +214,7 @@ internal sealed unsafe partial class WindowManager
                     break;
                 case EVENT_OBJECT_NAMECHANGE: // some windows are shown first and get their title later
                     if (known is null) Sync(hwnd);
+                    else known.Title = Window.Title(hwnd);
                     break;
                 default:
                     Sync(hwnd);
@@ -239,7 +242,7 @@ internal sealed unsafe partial class WindowManager
             w = _windows[hwnd] = new ManagedWindow(hwnd, info, ChooseWorkspace(hwnd, info, saved)) { Floating = saved?.Floating ?? kind == WindowKind.Float };
             _spaces.Assign(hwnd, w.Workspace);
             Log.Info($"New window {w}: {(w.Floating ? "float" : "tile")} on workspace {w.Workspace.Name}");
-            _events.Enqueue(("window_open", info));
+            _events.Enqueue(new("window_open", info));
             if (!_starting)
             {
                 w.Opening = true;
@@ -282,7 +285,7 @@ internal sealed unsafe partial class WindowManager
     private void Forget(ManagedWindow w)
     {
         Log.Info($"Closed {w}");
-        _events.Enqueue(("window_close", w.Info));
+        _events.Enqueue(new("window_close", w.Info with { Title = w.Title }));
         Untile(w);
         w.Border.Dispose();
         _windows.Remove(w.Hwnd);
@@ -311,7 +314,7 @@ internal sealed unsafe partial class WindowManager
         }
         if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
         UpdateOpacity(w);
-        if (hwnd != previous) _events.Enqueue(("focus", Window.Info(hwnd)));
+        if (hwnd != previous) _events.Enqueue(new("focus", w.Info with { Title = w.Title }));
     }
 
     /// <summary>
@@ -467,6 +470,7 @@ internal sealed unsafe partial class WindowManager
         _dirty.Add(workspace);
         ShowAndHide(workspace);
         _slide = default;
+        if (!workspace.IsSpecial && before[workspace.Output!] != workspace) _events.Enqueue(new("workspace", Workspace: workspace.Name));
     }
 
     /// <summary>Makes the windows on screen match the visible workspaces.</summary>
@@ -597,7 +601,7 @@ internal sealed unsafe partial class WindowManager
     private void Finish()
     {
         ArrangeDirty();
-        while (_events.TryDequeue(out var e)) WindowEvent?.Invoke(e.Name, e.Window);
+        while (_events.TryDequeue(out var e)) Happened?.Invoke(e);
     }
 
     private void ArrangeDirty()
@@ -621,8 +625,9 @@ internal sealed unsafe partial class WindowManager
         }
         var boxes = workspace.Layout.Arrange(area);
         var rule = _config.WorkspaceRules.GetValueOrDefault(workspace.Name);
+        var monitorRule = _spaces.RuleFor(output);
         bool gaps = !(_config.SmartGaps && boxes.Count == 1);
-        int inner = gaps ? Scaled(rule?.GapsIn ?? _config.GapsIn, output) : 0, outer = gaps ? Scaled(rule?.GapsOut ?? _config.GapsOut, output) : 0;
+        int inner = gaps ? Scaled(rule?.GapsIn ?? monitorRule.GapsIn ?? _config.GapsIn, output) : 0, outer = gaps ? Scaled(rule?.GapsOut ?? monitorRule.GapsOut ?? _config.GapsOut, output) : 0;
         foreach (var (hwnd, box) in boxes)
         {
             var w = _windows[hwnd];
@@ -704,7 +709,7 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         bool active = w.Hwnd == _active;
-        w.Border.Show(above != 0 ? above : w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), Scaled(CornerRadius, output),
+        w.Border.Show(above != 0 ? above : w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), (int)Math.Round(CornerRadius * output.Scale),
             (float)Math.Min(1, w.Alpha / opacity), blur, active ? _config.ActiveBorder : _config.InactiveBorder,
             AnimationFor("border", w), active ? AnimationFor("borderangle", w) : null);
     }
@@ -723,29 +728,32 @@ internal sealed unsafe partial class WindowManager
         if (handles.Count == 0) return; // happens briefly while displays are being switched
 
         _outputs.Clear();
+        List<Output> added = [];
         foreach (nint handle in handles)
         {
             var info = new MONITORINFO { Size = (uint)sizeof(MONITORINFO) };
             if (!GetMonitorInfo(handle, ref info)) continue;
             string device = new(info.Device);
             var output = _spaces.Outputs.FirstOrDefault(o => o.Device == device);
-            bool isNew = output is null;
-            output ??= new Output(device);
+            if (output is null) added.Add(output = new Output(device));
             output.Bounds = Window.ToRect(info.Monitor);
             output.WorkArea = Window.ToRect(info.Work);
             output.Scale = GetDpiForMonitor(handle, 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
-            if (isNew) _spaces.Add(output, _windows.Count == 0 ? _session.Visible.ElementAtOrDefault(_spaces.Outputs.Count) : null);
             _outputs[handle] = output;
-            var b = output.Bounds;
-            Log.Info($"Monitor {device}: {b.Width}x{b.Height} at {b.X},{b.Y}, scale {output.Scale:0.##}, workspace {output.Active.Name}");
         }
+        if (added.Count > 0) _spaces.Add(added, _starting ? _session.Visible : null);
         foreach (var gone in _spaces.Outputs.Except(_outputs.Values).ToList())
         {
             Log.Info($"Monitor {gone.Device} is gone");
             _spaces.Remove(gone);
         }
+        foreach (var output in _spaces.Ordered)
+        {
+            var b = output.Bounds;
+            Log.Info($"Monitor {output.Device}: {b.Width}x{b.Height} at {b.X},{b.Y}, scale {output.Scale:0.##}, workspace {output.Active.Name}");
+        }
         foreach (var workspace in _spaces.All.Where(w => w.Visible)) _dirty.Add(workspace);
     }
 
-    private static int Scaled(int size, Output output) => (int)Math.Round(size * output.Scale);
+    private int Scaled(int size, Output output) => (int)Math.Round(size * output.Scale * _spaces.RuleFor(output).Scale);
 }

@@ -27,7 +27,8 @@ internal enum LayerState { None, Pending, Ready, Refused }
 internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace workspace)
 {
     public nint Hwnd { get; } = hwnd;
-    public WindowInfo Info { get; } = info;
+    public WindowInfo Info { get; } = info; // as it was when the window opened
+    public string Title { get; set; } = info.Title;
     public Workspace Workspace { get; set; } = workspace;
     public bool Floating { get; set; }
 

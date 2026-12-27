@@ -1,0 +1,74 @@
+using HyprWin.Core;
+using HyprWin.Logging;
+using HyprWin.Win32;
+
+namespace HyprWin.WindowManagement;
+
+/// <summary>Something that happened, for scripts, the config and the bar.</summary>
+internal sealed record ManagerEvent(string Name, WindowInfo? Window = null, string? Workspace = null);
+
+/// <summary>What other parts of the program can see of the window manager.</summary>
+internal sealed partial class WindowManager
+{
+    private readonly Dictionary<string, string> _wallpapers = []; // applied, by monitor device; "" is all of them
+
+    /// <summary>Answers "windows", "activewindow", "workspaces" and "monitors". Null for anything else.</summary>
+    public object? Query(string what) => what switch
+    {
+        "windows" => _windows.Values.Select(Describe).ToList(),
+        "activewindow" => _windows.GetValueOrDefault(Native.GetForegroundWindow()) is { } w ? Describe(w) : new { },
+        "workspaces" => _spaces.All.Where(w => w.Visible || w.Windows.Count > 0)
+            .OrderBy(w => w.IsSpecial ? 100 : int.Parse(w.Name))
+            .Select(w => new
+            {
+                w.Name, w.Visible, Focused = !w.IsSpecial && w == _spaces.Focused.Active, Monitor = w.Output?.Device,
+                Layout = w.LayoutType.ToString().ToLowerInvariant(), Windows = w.Windows.Count,
+            }).ToList(),
+        "monitors" => _spaces.Ordered.Select((o, i) => new
+            {
+                Number = i + 1, o.Device, o.Bounds.X, o.Bounds.Y, o.Bounds.Width, o.Bounds.Height, o.Scale,
+                Workspace = o.Active.Name, Focused = o == _spaces.Focused,
+            }).ToList(),
+        _ => null,
+    };
+
+    private static object Describe(ManagedWindow w)
+    {
+        var place = w.Place;
+        return new
+        {
+            Hwnd = (long)w.Hwnd, w.Info.Process, w.Info.Class, w.Title, Workspace = w.Workspace.Name, w.Floating, w.Fullscreen,
+            Visible = w.OnScreen, Minimized = Native.IsIconic(w.Hwnd), Focused = w.Hwnd == Native.GetForegroundWindow(),
+            place.X, place.Y, place.Width, place.Height,
+        };
+    }
+
+    /// <summary>Sets the wallpapers of the config that are not in place yet.</summary>
+    private void UpdateWallpapers()
+    {
+        SetWallpaper("", _config.Wallpaper, null);
+        foreach (var output in _spaces.Outputs) SetWallpaper(output.Device, _spaces.RuleFor(output).Wallpaper, output.Bounds);
+
+        void SetWallpaper(string device, string? file, Rect? bounds)
+        {
+            if (file is null || _wallpapers.GetValueOrDefault(device) == file) return;
+            _wallpapers[device] = file;
+            if (device == "") foreach (string other in _wallpapers.Keys.Where(k => k != "").ToList()) _wallpapers.Remove(other); // it replaces those
+            SetWallpaperAsync(file, bounds);
+        }
+    }
+
+    private Task _wallpaperTask = Task.CompletedTask; // one after the other, because their order matters
+
+    private void SetWallpaperAsync(string file, Rect? bounds) => _wallpaperTask = _wallpaperTask.ContinueWith(_ =>
+    {
+        try
+        {
+            Wallpaper.Set(file, bounds);
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"Cannot set the wallpaper {file}: {e.Message}");
+        }
+    });
+}

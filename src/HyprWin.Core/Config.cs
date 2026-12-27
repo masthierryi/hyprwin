@@ -26,7 +26,12 @@ public sealed record WindowRule(WindowKind? Kind, string? Process = null, string
 }
 
 /// <summary>What one workspace does differently.</summary>
-public sealed record WorkspaceRule(LayoutType? Layout = null, int? GapsIn = null, int? GapsOut = null);
+/// <param name="Monitor">Where it opens, see <see cref="Config.MonitorRules"/> for the names.</param>
+public sealed record WorkspaceRule(LayoutType? Layout = null, int? GapsIn = null, int? GapsOut = null, string? Monitor = null);
+
+/// <summary>What one monitor does differently. Settings of a workspace come before those of its monitor.</summary>
+/// <param name="Scale">Multiplies gaps, borders and the bar, on top of the DPI scale.</param>
+public sealed record MonitorRule(int? GapsIn = null, int? GapsOut = null, double Scale = 1, string? Wallpaper = null);
 
 /// <summary>All settings, with their defaults. <see cref="LuaConfig"/> fills this in from init.lua.</summary>
 public sealed record Config
@@ -89,6 +94,12 @@ public sealed record Config
     /// <summary>How many workspaces have shortcuts and take part in "next" and "prev". Others exist once they are used.</summary>
     public int Workspaces { get; init; } = 10;
     public IReadOnlyDictionary<string, WorkspaceRule> WorkspaceRules { get; init; } = new Dictionary<string, WorkspaceRule>();
+
+    /// <summary>By number, counted from the left, or by Windows' name for it, such as DISPLAY1.</summary>
+    public IReadOnlyDictionary<string, MonitorRule> MonitorRules { get; init; } = new Dictionary<string, MonitorRule>();
+
+    /// <summary>An image file for all monitors. Null leaves the wallpaper alone.</summary>
+    public string? Wallpaper { get; init; }
 
     /// <summary>The last matching rule wins.</summary>
     public IReadOnlyList<WindowRule> WindowRules { get; init; } =

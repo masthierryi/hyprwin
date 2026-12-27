@@ -51,6 +51,19 @@ public sealed class Workspaces(Config config)
     /// <summary>The monitor that commands without a window act on.</summary>
     public Output Focused { get; set; } = null!; // set by Add
 
+    /// <summary>From left to right. This gives them their numbers, starting at 1.</summary>
+    public IEnumerable<Output> Ordered => _outputs.OrderBy(o => o.Bounds.X).ThenBy(o => o.Bounds.Y);
+
+    private bool IsNamed(Output output, string name) =>
+        int.TryParse(name, out int number) ? Ordered.ElementAtOrDefault(number - 1) == output
+            : output.Device.EndsWith(name, StringComparison.OrdinalIgnoreCase);
+
+    public MonitorRule RuleFor(Output output) => config.MonitorRules.LastOrDefault(r => IsNamed(output, r.Key)).Value ?? new MonitorRule();
+
+    /// <summary>The monitor that a workspace is bound to by its rule, if it has one and it is plugged in.</summary>
+    private Output? Bound(string workspace) =>
+        config.WorkspaceRules.GetValueOrDefault(workspace)?.Monitor is { } name ? _outputs.Find(o => IsNamed(o, name)) : null;
+
     public Workspace this[string name]
     {
         get
@@ -81,7 +94,7 @@ public sealed class Workspaces(Config config)
         if (!workspace.Visible)
         {
             if (workspace.Windows.Count == 0) (workspace.Output, workspace.Home) = (null, null);
-            Activate(workspace, workspace.Output ?? Focused);
+            Activate(workspace, workspace.Output ?? Bound(workspace.Name) ?? Focused);
         }
         Focused = workspace.Output!;
     }
@@ -94,17 +107,24 @@ public sealed class Workspaces(Config config)
         workspace.Windows.Add(window);
     }
 
-    /// <param name="preferred">The workspace to show if no other monitor has it.</param>
-    public void Add(Output output, string? preferred = null)
+    /// <param name="preferred">The workspaces to show on them, in the same order, unless another monitor has them.</param>
+    public void Add(IReadOnlyList<Output> outputs, IReadOnlyList<string>? preferred = null)
     {
-        _outputs.Add(output);
-        Focused ??= output;
+        _outputs.AddRange(outputs); // all of them first, because their numbers depend on each other
+        Focused ??= outputs[0];
+        for (int i = 0; i < outputs.Count; i++) FillNew(outputs[i], preferred?.ElementAtOrDefault(i));
+    }
+
+    private void FillNew(Output output, string? preferred)
+    {
         var returning = _all.Values.Where(w => !w.Visible && w.Home?.Device == output.Device).OrderByDescending(w => w.Home!.Value.Active).ToList();
         foreach (var workspace in returning) (workspace.Output, workspace.Home) = (output, null);
 
         var active = preferred is not null && !this[preferred].Visible ? this[preferred] : returning.FirstOrDefault();
+        active ??= config.WorkspaceRules.Keys.Where(name => name != Workspace.SpecialName && Bound(name) == output)
+            .OrderBy(int.Parse).Select(name => this[name]).FirstOrDefault(w => !w.Visible);
         for (int n = 1; active is null; n++)
-            if (this[n.ToString()] is { Visible: false, Windows.Count: 0 } free) active = free;
+            if (this[n.ToString()] is { Visible: false, Windows.Count: 0 } free && Bound(free.Name) is null) active = free;
         Activate(active, output);
     }
 

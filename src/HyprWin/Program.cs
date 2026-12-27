@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using HyprWin.Core;
+using HyprWin.Ipc;
 using HyprWin.Logging;
 using HyprWin.Rendering;
 using HyprWin.Win32;
@@ -28,6 +29,8 @@ internal static class Program
     {
         if (args is ["--watchdog", var main] && int.TryParse(main, out int mainId)) return Session.RunWatchdog(mainId);
 
+        if (args is ["msg", .. var request]) return IpcServer.RunClient(string.Join(' ', request));
+
         bool list = args.Contains("--list"), debug = args.Contains("--debug");
         int config = Array.IndexOf(args, "--config");
         if (config >= 0 && config + 1 < args.Length)
@@ -38,6 +41,7 @@ internal static class Program
         if (args.Any(a => a is not ("--list" or "--debug")))
         {
             Console.WriteLine("Usage: hyprwin [--debug | --list] [--config <file>]\n"
+                + "       hyprwin msg <request>   asks a running HyprWin something, see docs/IPC.md\n"
                 + "  --debug  verbose log, also printed to this console\n"
                 + "  --list   print how each open window would be treated, then exit without touching anything\n"
                 + $"  --config use this file instead of {_configPath}");
@@ -68,6 +72,7 @@ internal static class Program
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.
         RegisterClass("HyprWin", Proc);
         _window = CreateWindowEx(WS_EX_TOOLWINDOW, "HyprWin", "HyprWin", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
+        MainThread.Start(_window);
         var mainThread = Thread.CurrentThread;
         void Quit(PosixSignalContext signal)
         {
@@ -86,10 +91,17 @@ internal static class Program
         LoadConfig();
         using var watcher = WatchConfig();
         _manager = new WindowManager(_config, _window, WM_KEYBIND);
-        _manager.WindowEvent += (name, info) => _lua?.Emit(name, info);
+        using var ipc = new IpcServer(Answer);
+        _manager.Happened += e =>
+        {
+            if (e.Window is { } w) _lua?.Emit(e.Name, ("process", w.Process), ("class", w.Class), ("title", w.Title));
+            else _lua?.Emit(e.Name, ("name", e.Workspace!));
+            ipc.Publish(new { Event = e.Name, e.Workspace, e.Window?.Process, e.Window?.Class, e.Window?.Title });
+        };
         try
         {
             _manager.Start();
+            ipc.Start();
             _lua?.Emit("start");
             RunMessageLoop();
         }
@@ -119,6 +131,9 @@ internal static class Program
                     return 0;
                 case WindowManager.LayeredMessage:
                     _manager?.OnLayered(wParam, lParam != 0);
+                    return 0;
+                case MainThread.Message:
+                    MainThread.HandleMessage();
                     return 0;
                 case WM_RELOAD:
                     LoadConfig();
@@ -204,6 +219,18 @@ internal static class Program
         // Posted, because the Lua function that asked for it may still be running.
         if (command == "reload") PostMessage(_window, WM_RELOAD, 0, 0);
         else _manager?.Execute(command, arg);
+    }
+
+    private static object Answer(string verb, string rest)
+    {
+        if (verb == "reload") (verb, rest) = ("dispatch", "reload");
+        if (_manager is not { Running: true }) return new { Error = "HyprWin is paused" };
+        if (verb != "dispatch") return _manager.Query(verb) ?? new { Error = $"unknown request \"{verb}\"" };
+        int space = rest.IndexOf(' ');
+        var (command, arg) = space < 0 ? (rest, "") : (rest[..space], rest[(space + 1)..].Trim());
+        if (Commands.Problem(command, arg) is { } problem) return new { Error = problem };
+        Dispatch(command, arg);
+        return new { Ok = true };
     }
 
     private static int ListWindows()

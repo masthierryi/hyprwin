@@ -13,6 +13,7 @@ public static class Commands
         ["fullscreen"] = [""],
         ["layout"] = [.. Enum.GetNames<LayoutType>(), "toggle"],
         ["togglespecialworkspace"] = [""],
+        ["wallpaper"] = null,
         ["exec"] = null,
         ["reload"] = [""],
     };

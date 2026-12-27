@@ -27,6 +27,7 @@ internal sealed unsafe partial class WindowManager
             case "movetoworkspace": if (Active() is { } t) SendToWorkspace(t, _spaces.Find(arg), follow: true); break;
             case "movetoworkspacesilent": if (Active() is { } u) SendToWorkspace(u, _spaces.Find(arg), follow: false); break;
             case "togglespecialworkspace": ToggleSpecial(); break;
+            case "wallpaper": SetWallpaperAsync(Environment.ExpandEnvironmentVariables(arg), null); break;
             case "exec": Exec(arg); break;
             default: Log.Warn($"Unknown command \"{command}\""); break;
         }

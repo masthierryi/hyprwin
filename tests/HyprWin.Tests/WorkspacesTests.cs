@@ -5,15 +5,14 @@ namespace HyprWin.Tests;
 public class WorkspacesTests
 {
     private readonly Workspaces _spaces = new(new Config());
-    private readonly Output _left = new("left"), _right = new("right");
+    private readonly Output _left = new("left") { Bounds = new(0, 0, 100, 100) }, _right = new("right") { Bounds = new(100, 0, 100, 100) };
 
     private void Window(nint window, string workspace) => _spaces.Assign(window, _spaces[workspace]);
     private string Shown => string.Join(' ', _spaces.Outputs.Select(o => $"{o.Device}:{o.Active.Name}"));
 
     private void TwoMonitors()
     {
-        _spaces.Add(_left);
-        _spaces.Add(_right);
+        _spaces.Add([_left, _right]);
         Assert.Equal("left:1 right:2", Shown);
     }
 
@@ -64,15 +63,35 @@ public class WorkspacesTests
         Assert.Equal("left:7", Shown);
         _spaces.Show(_spaces["1"]);
 
-        _spaces.Add(new Output("right"));
+        _spaces.Add([new Output("right")]);
         Assert.Equal("left:1 right:2", Shown);
         Assert.Equal("right", _spaces["7"].Output!.Device);
     }
 
     [Fact]
+    public void Workspaces_can_be_bound_to_a_monitor_by_number_or_name()
+    {
+        var spaces = new Workspaces(new Config
+        {
+            WorkspaceRules = new Dictionary<string, WorkspaceRule> { ["1"] = new(Monitor: "2"), ["8"] = new(Monitor: "LEFT"), ["9"] = new(Monitor: "3") },
+            MonitorRules = new Dictionary<string, MonitorRule> { ["2"] = new(GapsOut: 7) },
+        });
+        spaces.Add([_right, _left]); // numbers go by position, not by order
+        Assert.Equal(("1", "8"), (_right.Active.Name, _left.Active.Name));
+        spaces.Focused = _right;
+        spaces.Show(spaces["2"]);
+        spaces.Focused = _left;
+        spaces.Show(spaces["1"]);
+        Assert.Equal(("1", "8"), (_right.Active.Name, _left.Active.Name));
+        spaces.Show(spaces["9"]); // there is no third monitor
+        Assert.Equal("9", _right.Active.Name);
+        Assert.Equal((7, null), (spaces.RuleFor(_right).GapsOut, spaces.RuleFor(_left).GapsOut));
+    }
+
+    [Fact]
     public void The_last_monitor_is_never_removed()
     {
-        _spaces.Add(_left);
+        _spaces.Add([_left]);
         _spaces.Remove(_left);
         Assert.Equal("left:1", Shown);
     }
@@ -80,7 +99,7 @@ public class WorkspacesTests
     [Fact]
     public void Next_and_prev_wrap_around()
     {
-        _spaces.Add(_left);
+        _spaces.Add([_left]);
         Assert.Equal("10", _spaces.Find("prev").Name);
         Assert.Equal("2", _spaces.Find("next").Name);
         _spaces.Show(_spaces["10"]);
@@ -90,7 +109,7 @@ public class WorkspacesTests
     [Fact]
     public void A_new_config_only_rebuilds_layouts_that_changed()
     {
-        _spaces.Add(_left);
+        _spaces.Add([_left]);
         _spaces["1"].Layout.Add(1, 0);
         var one = _spaces["1"].Layout;
         var changed = new Config { WorkspaceRules = new Dictionary<string, WorkspaceRule> { ["2"] = new(LayoutType.Master) } };

@@ -168,6 +168,23 @@ try
     Configure("bind('SUPER', 'V', 'exec', 'nothing.exe')");
     Check("(opaque again)", () => Tiled(a, b, c, d) && Unmoved(dialog));
 
+    // ---- Control from outside
+    var events = new List<string>();
+    var listener = Msg("subscribe");
+    listener.OutputDataReceived += (_, line) => { lock (events) events.Add(line.Data ?? "(end)"); };
+    listener.BeginOutputReadLine();
+    bool Event(string text) { lock (events) return events.Exists(line => line.Contains(text)); }
+    Check("a script can subscribe to events", () => Event("subscribed"));
+    Focus(x);
+    Check("and hears about the focus", () => Event("\"event\":\"focus\"") && Event($"\"title\":\"{Window.Title(x)}\""));
+    Check("it can ask for the windows", () => Ask("windows") is var json && json.Contains("\"title\":\"Dialog\"") && json.Contains($"\"hwnd\":{x}"));
+    Check("and for the monitors", () => Ask("monitors").Contains("\"number\":1") && Ask("activewindow").Contains($"\"hwnd\":{x}"));
+    Check("mistakes get an error", () => Ask("dispatch movefocus sideways").StartsWith("{\"error\"") && Ask("nonsense").StartsWith("{\"error\""));
+    Ask("dispatch workspace 4");
+    Check("it can switch workspaces", () => Hidden(a, b, c, d) && Event("\"workspace\":\"4\"") && Ask("workspaces").Contains("\"name\":\"4\",\"visible\":true"));
+    Ask("dispatch workspace 1");
+    Check("(and back)", () => Tiled(a, b, c, d));
+
     // ---- Workspaces
     Focus(y);
     Press(Win, '2');
@@ -221,6 +238,7 @@ try
 
     Press(Ctrl, Alt, Shift, 'Q');
     Check("Ctrl+Alt+Shift+Q exits cleanly", () => hyprwin.HasExited && hyprwin.ExitCode == 0);
+    Check("and the listener ends", () => listener.HasExited);
     Check("and restores every window", () => Unmoved(rest) && !rest.Any(IsLayered));
 
     // ---- Recovery
@@ -288,6 +306,15 @@ static HashSet<T> Watch<T>(Func<T> sample, Action action)
     action();
     watch.Wait();
     return seen;
+}
+
+Process Msg(string request) =>
+    Process.Start(new ProcessStartInfo(args[0], "msg " + request) { UseShellExecute = false, RedirectStandardOutput = true })!;
+
+string Ask(string request)
+{
+    using var process = Msg(request);
+    return process.StandardOutput.ReadToEnd().Trim();
 }
 
 static bool IsLayered(nint hwnd) => (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;

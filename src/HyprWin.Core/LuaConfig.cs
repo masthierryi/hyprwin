@@ -17,7 +17,7 @@ public sealed class ConfigException(string message) : Exception(message);
 public sealed class LuaConfig : IDisposable
 {
     private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(2);
-    private static readonly string[] Events = ["start", "window_open", "window_close", "focus"];
+    private static readonly string[] Events = ["start", "window_open", "window_close", "focus", "workspace"];
 
     private static readonly Dictionary<string, Func<Config, object, Config>> Settings = new()
     {
@@ -38,6 +38,7 @@ public sealed class LuaConfig : IDisposable
         ["inactive_border"] = (c, v) => c with { InactiveBorder = Colors(v) },
         ["active_opacity"] = (c, v) => c with { ActiveOpacity = Number(v, 0.1, 1) },
         ["inactive_opacity"] = (c, v) => c with { InactiveOpacity = Number(v, 0.1, 1) },
+        ["wallpaper"] = (c, v) => c with { Wallpaper = FilePath(v) },
         ["blur"] = (c, v) => c with { Blur = Bool(v) },
         ["rounding"] = (c, v) => c with { Rounding = Size(v) },
         ["animations"] = (c, v) => c with { Animations = Bool(v) },
@@ -51,6 +52,7 @@ public sealed class LuaConfig : IDisposable
     private readonly List<string> _warnings = [];
     private readonly List<WindowRule> _rules = [];
     private readonly Dictionary<string, WorkspaceRule> _workspaceRules = [];
+    private readonly Dictionary<string, MonitorRule> _monitorRules = [];
     private readonly Dictionary<string, Curve> _curves = new(Config.DefaultCurves);
     private readonly Dictionary<string, Animation> _animations = new(Config.DefaultAnimations);
     private readonly List<(Modifiers Mods, int Key, Keybind? Bind)> _binds = []; // in order; null = unbind
@@ -70,7 +72,7 @@ public sealed class LuaConfig : IDisposable
             _lua.State.Encoding = Encoding.UTF8;
             foreach (var (name, method) in new[]
                      {
-                         ("bind", nameof(Bind)), ("unbind", nameof(Unbind)), ("windowrule", nameof(AddRule)), ("workspacerule", nameof(AddWorkspaceRule)),
+                         ("bind", nameof(Bind)), ("unbind", nameof(Unbind)), ("windowrule", nameof(AddRule)), ("workspacerule", nameof(AddWorkspaceRule)), ("monitor", nameof(AddMonitorRule)),
                          ("curve", nameof(AddCurve)), ("animation", nameof(AddAnimation)), ("on", nameof(On)),
                          ("dispatch", nameof(Dispatch)), ("expired", nameof(Expired)), ("log", nameof(Print)), ("read_module", nameof(ReadModule)),
                      })
@@ -102,20 +104,13 @@ public sealed class LuaConfig : IDisposable
     /// <summary>The init.lua written on the first start.</summary>
     public static string DefaultText => Resource("init.lua");
 
-    /// <summary>Calls the functions registered with on().</summary>
-    public void Emit(string name, WindowInfo? window = null)
+    /// <summary>Calls the functions registered with on(), with the details in a table.</summary>
+    public void Emit(string name, params ReadOnlySpan<(string Key, string Value)> details)
     {
         foreach (var handler in _handlers.GetValueOrDefault(name, []))
         {
-            if (window is null)
-            {
-                Call(handler);
-                continue;
-            }
             var table = (LuaTable)_lua.DoString("return {}")[0];
-            table["process"] = window.Process;
-            table["class"] = window.Class;
-            table["title"] = window.Title;
+            foreach (var (key, value) in details) table[key] = value;
             Call(handler, table);
         }
     }
@@ -233,6 +228,7 @@ public sealed class LuaConfig : IDisposable
                     case "layout": rule = rule with { Layout = OneOf<LayoutType>(value) }; break;
                     case "gaps_in": rule = rule with { GapsIn = Size(value) }; break;
                     case "gaps_out": rule = rule with { GapsOut = Size(value) }; break;
+                    case "monitor": rule = rule with { Monitor = Text(value) }; break;
                     default: Skip($"{where}a workspace has no setting \"{Text(key)}\""); break;
                 }
             }
@@ -242,6 +238,34 @@ public sealed class LuaConfig : IDisposable
             }
         }
         _workspaceRules[name] = rule;
+        return null;
+    }
+
+    private string? AddMonitorRule(string where, object? monitor, object? settings, object? _, object? __)
+    {
+        string name = Text(monitor);
+        if (name.Length == 0 || settings is not LuaTable table) return "monitor() needs a number or name and a table: monitor(2, { gaps_out = 0 })";
+        var rule = _monitorRules.GetValueOrDefault(name) ?? new MonitorRule();
+        foreach (object key in table.Keys)
+        {
+            object value = table[key];
+            try
+            {
+                switch (key)
+                {
+                    case "gaps_in": rule = rule with { GapsIn = Size(value) }; break;
+                    case "gaps_out": rule = rule with { GapsOut = Size(value) }; break;
+                    case "scale": rule = rule with { Scale = Number(value, 0.25, 4) }; break;
+                    case "wallpaper": rule = rule with { Wallpaper = FilePath(value) }; break;
+                    default: Skip($"{where}a monitor has no setting \"{Text(key)}\""); break;
+                }
+            }
+            catch (FormatException e)
+            {
+                return $"{Text(key)} must be {e.Message}, not \"{Text(value)}\"";
+            }
+        }
+        _monitorRules[name] = rule;
         return null;
     }
 
@@ -361,7 +385,7 @@ public sealed class LuaConfig : IDisposable
             if (bind is null) binds.Remove((mods, key));
             else binds[(mods, key)] = bind;
         }
-        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules, AnimationRules = _animations };
+        return config with { Keybinds = [.. binds.Values], WindowRules = [.. config.WindowRules, .. _rules], WorkspaceRules = _workspaceRules, AnimationRules = _animations, MonitorRules = _monitorRules };
     }
 
     /// <summary>Settings and commands we do not know are skipped, so that a config also works with older and newer versions.</summary>
@@ -383,6 +407,14 @@ public sealed class LuaConfig : IDisposable
         string[] names = Enum.GetNames<T>();
         int i = Array.FindIndex(names, n => n.Equals(value as string, StringComparison.OrdinalIgnoreCase));
         return i >= 0 ? Enum.Parse<T>(names[i]) : throw new FormatException(string.Join(" or ", names.Select(n => $"\"{n.ToLowerInvariant()}\"")));
+    }
+
+    /// <summary>Expands %VARIABLES% and a leading ~.</summary>
+    private static string FilePath(object value)
+    {
+        if (value is not string { Length: > 0 } path) throw new FormatException("a file");
+        if (path.StartsWith('~')) path = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + path[1..];
+        return Environment.ExpandEnvironmentVariables(path);
     }
 
     /// <summary>"#rrggbb", or a gradient: { "#rrggbb", "#rrggbb", angle = 45 }.</summary>

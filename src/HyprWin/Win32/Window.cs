@@ -26,7 +26,7 @@ internal static unsafe class Window
     public static WindowInfo Info(nint hwnd)
     {
         var buffer = stackalloc char[256];
-        string title = new(buffer, 0, GetWindowText(hwnd, buffer, 256));
+        string title = Title(hwnd);
         string cls = new(buffer, 0, GetClassName(hwnd, buffer, 256));
         string process = ProcessName(hwnd);
         // UWP apps live inside a frame owned by ApplicationFrameHost; the app itself is a child window.
@@ -35,6 +35,12 @@ internal static unsafe class Window
             process = ProcessName(core);
         return new WindowInfo(title, cls, process,
             (uint)GetWindowLong(hwnd, GWL_STYLE), (uint)GetWindowLong(hwnd, GWL_EXSTYLE), GetWindow(hwnd, GW_OWNER) != 0);
+    }
+
+    public static string Title(nint hwnd)
+    {
+        var buffer = stackalloc char[256];
+        return new string(buffer, 0, GetWindowText(hwnd, buffer, 256));
     }
 
     private static string ProcessName(nint hwnd)

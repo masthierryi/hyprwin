@@ -34,7 +34,7 @@ public sealed class LuaConfigTests : IDisposable
         Assert.Empty(config.Warnings);
         Assert.Empty(_log);
         Assert.Equal(new Config().Keybinds, config.Config.Keybinds);
-        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules, AnimationRules = config.Config.AnimationRules }, config.Config);
+        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules, AnimationRules = config.Config.AnimationRules, MonitorRules = config.Config.MonitorRules }, config.Config);
         Assert.Equal(new Config().AnimationRules, config.Config.AnimationRules);
     }
 
@@ -118,7 +118,15 @@ public sealed class LuaConfigTests : IDisposable
             workspacerule(2, { layout = "dwindle", gaps_out = 0 })
             workspacerule(2, { gaps_in = 1 })
             windowrule("workspace", "Spotify.exe", 9)
+            workspacerule(1, { monitor = 2 })
+            monitor(2, { gaps_out = 0, scale = 1.5, wallpaper = "~/a.png" })
+            monitor("DISPLAY1", { gaps_in = 3 })
             """).Config;
+        Assert.Equal("2", config.WorkspaceRules["1"].Monitor);
+        Assert.Equal((0, 1.5), (config.MonitorRules["2"].GapsOut, config.MonitorRules["2"].Scale));
+        Assert.EndsWith("/a.png", config.MonitorRules["2"].Wallpaper);
+        Assert.False(config.MonitorRules["2"].Wallpaper!.StartsWith('~'));
+        Assert.Equal(3, config.MonitorRules["DISPLAY1"].GapsIn);
         Assert.Equal((LayoutType.Master, LayoutType.Dwindle), (config.LayoutFor("1"), config.LayoutFor("2")));
         Assert.Equal(new WorkspaceRule(LayoutType.Dwindle, 1, 0), config.WorkspaceRules["2"]);
         Assert.DoesNotContain(config.Keybinds, b => b.Arg == "4");
@@ -184,7 +192,7 @@ public sealed class LuaConfigTests : IDisposable
         Find(config, Modifiers.Super, 'N')!.Callback!();
         Assert.Equal(["exec notepad.exe", "movefocus left"], _ran);
         Find(config, Modifiers.Super, 'B')!.Callback!();
-        config.Emit("window_open", new WindowInfo("Títle", "c", "p.exe", 0, 0, false));
+        config.Emit("window_open", ("process", "p.exe"), ("title", "Títle"));
         Assert.Equal(["p.exe\tTítle"], _log);
         Assert.Equal(["init.lua:3: oops", "init.lua:5: this took too long and was stopped"], _errors);
     }

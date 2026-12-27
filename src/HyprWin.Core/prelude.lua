@@ -12,7 +12,7 @@ local function export(name)
     end
 end
 
-for _, name in ipairs { "bind", "unbind", "windowrule", "workspacerule", "curve", "animation", "on", "dispatch" } do export(name) end
+for _, name in ipairs { "bind", "unbind", "windowrule", "workspacerule", "monitor", "curve", "animation", "on", "dispatch" } do export(name) end
 
 function exec(command)
     return dispatch("exec", command)
