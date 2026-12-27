@@ -32,7 +32,7 @@ internal sealed class ManagedWindow(nint hwnd, WindowInfo info, Workspace worksp
     public Workspace Workspace { get; set; } = workspace;
     public bool Floating { get; set; }
 
-    /// <summary>In the layout of its workspace: not floating, and shown.</summary>
+    /// <summary>Has a slot in the layout, possibly suspended while minimized or cloaked.</summary>
     public bool Tiled { get; set; }
 
     /// <summary>The app wants it on screen: not minimized, not closed to the tray. Stays true while its workspace is hidden.</summary>

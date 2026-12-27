@@ -5,7 +5,7 @@ namespace HyprWin.Core;
 [Flags]
 public enum Modifiers { None = 0, Super = 1, Alt = 2, Ctrl = 4, Shift = 8 }
 
-public enum LayoutType { Dwindle, Master }
+public enum LayoutType { Dwindle, Master, Columns, Rows, Grid, Monocle }
 
 /// <summary>Where dwindle puts a new window. Auto: across the longer side.</summary>
 public enum SplitDirection { Auto, Right, Down }
@@ -123,7 +123,8 @@ public sealed record Config
     public ILayout CreateLayout(LayoutType kind) => kind switch
     {
         LayoutType.Master => new MasterLayout(MasterRatio, MasterCount),
-        _ => new DwindleLayout(SplitDirection, PreserveSplit),
+        LayoutType.Dwindle => new DwindleLayout(SplitDirection, PreserveSplit),
+        _ => new GridLayout(kind),
     };
 
     public static List<Keybind> DefaultKeybinds(Modifiers mod, int workspaces)

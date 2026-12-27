@@ -117,6 +117,15 @@ internal static partial class Program
         Check("drop swaps both tiles", () => Window.Frame(a) == right && Window.Frame(b) == left);
         Drag(a, Center(right), Center(right.Moved(-50, 0)), true);
         Check("drag resizes split", () => Window.Frame(a).X == right.X - 50 && Window.Frame(b).Right == left.Right - 50);
+        var pair = (Window.Frame(a), Window.Frame(b));
+        ShowWindowAsync(a, SW_SHOWMINNOACTIVE);
+        Check("minimize a tile", () => IsIconic(a));
+        wm.ApplyConfig(config); // fixture windows share our process and are excluded from WinEvents
+        Check("minimized tile yields its space", () => Window.Frame(b).Right == pair.Item1.Right);
+        ShowWindowAsync(a, SW_SHOWNOACTIVATE);
+        Check("restore window", () => Window.IsShown(a));
+        wm.ApplyConfig(config);
+        Check("restoring preserves the resized split", () => (Window.Frame(a), Window.Frame(b)) == pair);
         var floating = Window.Frame(f);
         Drag(f, Center(floating), Center(floating.Moved(35, 20)), false);
         Check("move floating window", () => Window.Frame(f) == floating.Moved(35, 20));
@@ -161,6 +170,7 @@ internal static partial class Program
         wm.Start();
         wm.Execute("workspace", "1");
         Check("resume restores workspace", () => IsWindowVisible(a) && IsWindowVisible(b));
+        Check("resume restores split and slot order", () => (Window.Frame(a), Window.Frame(b)) == pair);
         int callbacks = 0, depth = 0, maxDepth = 0;
         void Loop(ManagerEvent e)
         {

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using HyprWin.Core;
+using HyprWin.Core.Layouts;
 using HyprWin.Logging;
 using static HyprWin.Win32.Native;
 
@@ -12,6 +13,10 @@ namespace HyprWin.WindowManagement;
 /// </summary>
 internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Session.Entry> Windows)
 {
+    public sealed record SavedLayout(LayoutType Default, LayoutState State, long Focus, string? Device);
+    public Dictionary<string, SavedLayout>? Layouts { get; init; }
+    public Dictionary<string, string>? Displays { get; init; }
+
     public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered);
 
     internal static readonly string FilePath = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, "session.json");
@@ -21,8 +26,8 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         try
         {
             if (File.Exists(path) && JsonSerializer.Deserialize<Session>(File.ReadAllText(path)) is { Visible: not null, Windows: not null } session)
-                return new(session.Visible.Where(n => Workspace.IsName(n) && n != Workspace.SpecialName).ToList(),
-                    session.Windows.Where(w => w is { Hwnd: not 0, Pid: > 0 }).ToList());
+                return session with { Visible = session.Visible.Where(n => Workspace.IsName(n) && n != Workspace.SpecialName).ToList(),
+                    Windows = session.Windows.Where(w => w is { Hwnd: not 0, Pid: > 0 }).ToList() };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {

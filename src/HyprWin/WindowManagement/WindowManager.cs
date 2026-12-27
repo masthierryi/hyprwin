@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using HyprWin.Core;
+using HyprWin.Core.Layouts;
 using HyprWin.Input;
 using HyprWin.Logging;
 using HyprWin.Rendering;
@@ -20,7 +21,7 @@ internal sealed unsafe partial class WindowManager
 
     /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
     private const int KeyboardStep = 40;
-    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3;
+    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4;
     private const uint MouseTimerInterval = 25, SettleTime = 250;
 
     private static readonly (uint Min, uint Max)[] EventRanges =
@@ -87,6 +88,7 @@ internal sealed unsafe partial class WindowManager
         _spaces = new Workspaces(_config);
         UpdateOutputs();
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
+        RestoreLayouts();
         OnForeground(GetForegroundWindow());
         ShowAndHide();
         UpdateWallpapers();
@@ -108,6 +110,7 @@ internal sealed unsafe partial class WindowManager
         _eventHooks.Clear();
         UpdateMouseTimer();
         KillTimer(_messageWindow, SettleTimer);
+        KillTimer(_messageWindow, SessionTimer);
         _settling = false;
         foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
         StopFrames();
@@ -295,11 +298,20 @@ internal sealed unsafe partial class WindowManager
         {
             if (_gesture?.Window == w) _gesture = null;
             w.Motion = null;
-            Untile(w);
+            if (w.Tiled)
+            {
+                w.Workspace.Suspend(hwnd, true);
+                _dirty.Add(w.Workspace);
+            }
         }
         else
         {
-            if (!w.Floating) Tile(w);
+            if (w.Tiled)
+            {
+                w.Workspace.Suspend(hwnd, false);
+                _dirty.Add(w.Workspace);
+            }
+            else if (!w.Floating) Tile(w);
             else w.Opening = false;
             UpdateOpacity(w);
             if (!w.OnScreen) StartSettling(); // it opened on a hidden workspace: hide it, or go there if it has the focus
@@ -393,6 +405,11 @@ internal sealed unsafe partial class WindowManager
     public void OnTimer(nint id)
     {
         if (!Running) return;
+        if (id == SessionTimer)
+        {
+            SaveSession();
+            return;
+        }
         if (id == MouseTimer) OnMouseTimer();
         else if (id == SettleTimer) Settle();
         else if (id == FrameTimer)
@@ -484,7 +501,7 @@ internal sealed unsafe partial class WindowManager
         var output = _outputs.GetValueOrDefault(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST));
         if (output is null) return;
         var target = output == workspace.Output ? workspace : output.Active;
-        var over = _windows.Values.FirstOrDefault(o => o != w && o.Tiled && o.Workspace == target && o.Target.Contains(cursor.X, cursor.Y));
+        var over = _windows.Values.FirstOrDefault(o => o != w && o.Tiled && o.OnScreen && o.Workspace == target && o.Target.Contains(cursor.X, cursor.Y));
         if (target == workspace)
         {
             if (over is not null) workspace.Layout.Swap(w.Hwnd, over.Hwnd);
@@ -621,13 +638,40 @@ internal sealed unsafe partial class WindowManager
         else Nudge(w, to.WorkArea.X - from.WorkArea.X, to.WorkArea.Y - from.WorkArea.Y, 0, 0);
     }
 
-    private bool SaveSession() => new Session(
+    private void RestoreLayouts()
+    {
+        if (_session.Layouts is not { } saved) return;
+        foreach (var space in _spaces.All)
+        {
+            if (saved.GetValueOrDefault(space.Name) is not { State: not null } entry) continue;
+            if (!space.Visible && entry.Device is not null)
+                _spaces.RestoreOutput(space, entry.Device);
+            if (space.Windows.Contains((nint)entry.Focus)) space.LastFocused = (nint)entry.Focus;
+            if (entry.Default == _config.LayoutFor(space.Name) && space.Layout.Windows.All(hwnd =>
+                _session.Windows.Any(e => e.Hwnd == hwnd && e.Workspace == space.Name && IsSameWindow(e, hwnd))))
+                _spaces.RestoreLayout(space, entry.State);
+        }
+    }
+
+    private void ScheduleSave() => SetTimer(_messageWindow, SessionTimer, 400, 0);
+
+    private bool SaveSession()
+    {
+        KillTimer(_messageWindow, SessionTimer);
+        var session = new Session(
         _spaces.Outputs.Select(o => o.Active.Name).ToList(),
         _windows.Values.Select(w =>
         {
             GetWindowThreadProcessId(w.Hwnd, out uint pid);
             return new Session.Entry(w.Hwnd, pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer);
-        }).ToList()).Save(_sessionPath);
+        }).ToList())
+        {
+            Displays = _spaces.Outputs.ToDictionary(o => o.Device, o => o.Active.Name),
+            Layouts = _spaces.All.Where(s => s.Windows.Count != 0).ToDictionary(s => s.Name, s =>
+                new Session.SavedLayout(_config.LayoutFor(s.Name), s.Layout.Capture(), s.LastFocused, s.Output?.Device)),
+        };
+        return session.Save(_sessionPath);
+    }
 
     // ---- Tiling -------------------------------------------------------------------------------
 
@@ -636,7 +680,11 @@ internal sealed unsafe partial class WindowManager
         PrepareToMove(w);
         w.Tiled = true;
         w.Corrections = 0;
-        w.Workspace.Layout.Add(w.Hwnd, near != 0 ? near : w.Workspace.LastFocused);
+        var layout = w.Workspace.Layout;
+        nint anchor = near != 0 ? near : w.Workspace.LastFocused;
+        if (w.Opening && layout is DwindleLayout dwindle) dwindle.Open(w.Hwnd, anchor);
+        else layout.Add(w.Hwnd, anchor);
+        if (!w.Shown) w.Workspace.Suspend(w.Hwnd, true);
         _dirty.Add(w.Workspace);
     }
 
@@ -654,6 +702,7 @@ internal sealed unsafe partial class WindowManager
     {
         if (!w.Tiled) return;
         w.Tiled = false;
+        w.Workspace.Suspend(w.Hwnd, false);
         w.Workspace.Layout.Remove(w.Hwnd);
         _dirty.Add(w.Workspace);
     }
@@ -681,6 +730,7 @@ internal sealed unsafe partial class WindowManager
 
     private void ArrangeDirty()
     {
+        if (_dirty.Count > 0) ScheduleSave();
         while (_dirty.Count > 0)
         {
             var workspace = _dirty.First();
@@ -777,7 +827,7 @@ internal sealed unsafe partial class WindowManager
         bool fullscreen = w.Fullscreen || IsFullscreen(w);
         _input?.SetTarget(w.Hwnd, w.OnScreen && !w.Sticky && !fullscreen);
         if (OutputOf(w.Hwnd) is not { } output) return;
-        bool alone = _config.SmartGaps && w.Tiled && w.Workspace.Layout.Windows.Take(2).Count() == 1;
+        bool alone = _config.SmartGaps && w.Tiled && w.Workspace.Layout.Windows.Where(h => !w.Workspace.Suspended.Contains(h)).Take(2).Count() == 1;
         double opacity = OpacityOf(w);
         bool blur = _config.Blur && opacity < 1;
         if ((_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || fullscreen || IsZoomed(w.Hwnd))
@@ -821,7 +871,12 @@ internal sealed unsafe partial class WindowManager
         if (current.Count == 0) return;
         _outputs.Clear();
         foreach (var pair in current) _outputs.Add(pair.Key, pair.Value);
-        if (added.Count > 0) _spaces.Add(added, _starting ? _session.Visible : null);
+        if (added.Count > 0)
+        {
+            var preferred = !_starting ? null : _session.Displays is { Count: > 0 } displays
+                ? added.Select(o => displays.GetValueOrDefault(o.Device, "")).ToList() : _session.Visible;
+            _spaces.Add(added, preferred);
+        }
         foreach (var gone in _spaces.Outputs.Except(_outputs.Values).ToList())
         {
             Log.Info($"Monitor {gone.Device} is gone");

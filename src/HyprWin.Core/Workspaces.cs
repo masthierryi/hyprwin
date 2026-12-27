@@ -26,6 +26,15 @@ public sealed class Workspace(string name, ILayout layout, LayoutType layoutType
     public ILayout Layout { get; internal set; } = layout;
     public LayoutType LayoutType { get; internal set; } = layoutType;
     public HashSet<nint> Windows { get; } = [];
+    public HashSet<nint> Suspended { get; } = [];
+
+    public void Suspend(nint window, bool suspended)
+    {
+        if (suspended) Suspended.Add(window);
+        else Suspended.Remove(window);
+        Layout.Suspend(window, suspended);
+    }
+
     public nint LastFocused { get; set; }
 
     /// <summary>Where it is, or was last, shown.</summary>
@@ -149,6 +158,12 @@ public sealed class Workspaces(Config config)
         }
     }
 
+    public void RestoreOutput(Workspace workspace, string device)
+    {
+        if (!workspace.Visible && !workspace.IsSpecial)
+            workspace.Output = Bound(workspace.Name) ?? _outputs.Find(o => o.Device == device);
+    }
+
     public void SetLayout(Workspace workspace, LayoutType type)
     {
         var layout = config.CreateLayout(type);
@@ -156,9 +171,18 @@ public sealed class Workspaces(Config config)
         foreach (nint window in workspace.Layout.Windows.ToList())
         {
             layout.Add(window, last);
+            layout.Suspend(window, workspace.Suspended.Contains(window));
             last = window;
         }
         (workspace.Layout, workspace.LayoutType) = (layout, type);
+    }
+
+    public bool RestoreLayout(Workspace workspace, LayoutState state)
+    {
+        if (state.Restore(config, workspace.Layout.Windows) is not { } layout) return false;
+        foreach (var hwnd in workspace.Suspended) layout.Suspend(hwnd, true);
+        (workspace.Layout, workspace.LayoutType) = (layout, state.Type);
+        return true;
     }
 
     /// <summary>Rebuilds only layouts whose settings changed, because that resets their split ratios.</summary>
@@ -172,7 +196,7 @@ public sealed class Workspaces(Config config)
             if (old.LayoutFor(workspace.Name) != desired) SetLayout(workspace, desired);
             else if (workspace.LayoutType == LayoutType.Master
                 ? (old.MasterRatio, old.MasterCount) != (config.MasterRatio, config.MasterCount)
-                : (old.SplitDirection, old.PreserveSplit) != (config.SplitDirection, config.PreserveSplit))
+                : workspace.LayoutType == LayoutType.Dwindle && (old.SplitDirection, old.PreserveSplit) != (config.SplitDirection, config.PreserveSplit))
                 SetLayout(workspace, workspace.LayoutType);
         }
     }
