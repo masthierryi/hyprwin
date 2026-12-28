@@ -19,7 +19,7 @@ config = {
     drop_preview = true, -- outline the destination during a modifier drag
     snap_distance = 10, -- use 0 to disable floating snap
     focus_follows_mouse = true,
-    cursor_warping = false, -- move the mouse along when the keyboard moves the focus
+    cursor_follows_focus = true, -- center the pointer after keyboard focus, moves and workspace changes
 
     border_size = 2,
     active_border = "#89b4fa",

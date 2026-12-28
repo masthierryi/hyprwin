@@ -17,6 +17,18 @@ public class HoverFocusTests
     }
 
     [Fact]
+    public void Warp_ignores_the_old_occupant_during_motion_then_allows_real_crossings()
+    {
+        var hover = new HoverFocus();
+        hover.Warp(1, new Rect(0, 0, 500, 400));
+        Assert.False(hover.Entered(2, 250, 200));
+        Assert.False(hover.Entered(2, 251, 200));
+        Assert.False(hover.Entered(1, 252, 200));
+        Assert.True(hover.Entered(2, 510, 200));
+        Assert.True(hover.Entered(1, 490, 200));
+    }
+
+    [Fact]
     public void Swap_elsewhere_does_not_block_the_next_hover()
     {
         var hover = new HoverFocus();

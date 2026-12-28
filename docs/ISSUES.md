@@ -8,6 +8,8 @@ The first column gives the current status. The remaining columns preserve the or
 
 Both Win-key tests failed the non-modifier mask assertion. The hook now posts a tagged F24 pair instead of tapping Ctrl, ignores Win repeats during the consumed chord and passes the physical release. Test both orders, each button, bare Win, Win+L and ordinary typing. A mask that reaches the queue after Win-up is discarded to avoid typing into an app.
 
+**Keyboard cursor.** The generated config failed the default-on test. Keyboard commands now use the destination frame, including moving floats. Hover ignores the warp and old occupant until arrival or a real crossing. Existing `cursor_warping = false` remains an opt-out. The interactive smoke checks center coordinates after focus, swap, move and workspace changes.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

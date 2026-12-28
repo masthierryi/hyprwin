@@ -39,6 +39,14 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Cursor_follows_keyboard_by_default_and_respects_existing_opt_out()
+    {
+        Assert.True(Load(LuaConfig.DefaultText).Config.CursorWarping);
+        Assert.False(Load("config = { cursor_follows_focus = false }").Config.CursorWarping);
+        Assert.False(Load("config = { cursor_warping = false }").Config.CursorWarping);
+    }
+
+    [Fact]
     public void Fresh_workspace_defaults_to_dwindle_but_can_restore_a_saved_master_layout()
     {
         var config = Load(LuaConfig.DefaultText).Config;

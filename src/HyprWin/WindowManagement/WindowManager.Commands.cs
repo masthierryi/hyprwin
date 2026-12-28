@@ -95,6 +95,8 @@ internal sealed unsafe partial class WindowManager
             default: Log.Warn($"Unknown command \"{command}\""); return false;
         }
         Finish();
+        if (_keyboard && command is "movewindow" or "swapsplit" && selected is { Tiled: true, OnScreen: true }
+            && GetForegroundWindow() == selected.Hwnd) WarpCursor(selected);
         return true;
     }
 
@@ -139,9 +141,17 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         Focus(_windows[hwnd]);
-        if (!_config.CursorWarping) return;
-        var frame = _windows[hwnd].Place;
-        SetCursorPos(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
+    }
+
+    private void WarpCursor(ManagedWindow w, Rect? destination = null)
+    {
+        if (!_keyboard || !_config.CursorWarping || !w.OnScreen || w.Sticky) return;
+        var frame = destination ?? w.Place;
+        if (frame.Width <= 0 || frame.Height <= 0 || !SetCursorPos(frame.X + frame.Width / 2, frame.Y + frame.Height / 2)) return;
+        // The hover timer samples positions. Consume this move here, including any clipping by Windows.
+        GetCursorPos(out _cursor);
+        _cursorOutput = w.Workspace.Output;
+        _hover.Warp(w.Hwnd, frame);
     }
 
     private void Focus(ManagedWindow w)
@@ -149,6 +159,7 @@ internal sealed unsafe partial class WindowManager
         // Windows only lets the process that received the last input change the foreground window.
         SendKeys(0, ((ushort)0xE8, true));
         if (!SetForegroundWindow(w.Hwnd)) Log.Warn($"Windows refused to focus {w}");
+        else WarpCursor(w);
         ScheduleStackCheck();
     }
 
@@ -158,7 +169,9 @@ internal sealed unsafe partial class WindowManager
         if (!w.Tiled)
         {
             var (x, y) = Step(w, direction);
-            AdoptOutput(w, Nudge(w, x, y, 0, 0));
+            var destination = Nudge(w, x, y, 0, 0);
+            AdoptOutput(w, destination);
+            WarpCursor(w, destination);
             return;
         }
         nint? next = Geometry.Neighbor(w.Target, direction,

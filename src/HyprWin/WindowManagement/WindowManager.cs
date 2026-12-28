@@ -451,12 +451,17 @@ internal sealed unsafe partial class WindowManager
         }
     }
 
+    private bool _keyboard;
+
     private void ExecuteShortcut(Keybind bind)
     {
         // A queued keystroke can beat EVENT_SYSTEM_FOREGROUND to the manager.
         nint foreground = GetForegroundWindow();
         if (foreground != _active) UpdateInputPolicy(foreground);
-        if (_input is { Passthrough: false }) _executeBind(bind);
+        if (_input is not { Passthrough: false }) return;
+        _keyboard = true;
+        try { _executeBind(bind); }
+        finally { _keyboard = false; }
     }
 
     private void UpdateInputPolicy(nint hwnd)
@@ -487,7 +492,7 @@ internal sealed unsafe partial class WindowManager
             Forget(closed);
             if (hwnd != GetForegroundWindow()) return;
         }
-        if (previous != hwnd) _hover.CancelSwap();
+        if (previous != hwnd) _hover.Foreground(hwnd);
         _active = hwnd;
         ScheduleStackCheck();
         if (_windows.TryGetValue(previous, out var old))
@@ -946,7 +951,11 @@ internal sealed unsafe partial class WindowManager
 
     private void FocusWorkspace(Workspace workspace)
     {
-        if (Active() is { OnScreen: true } active && active.Workspace == workspace && active.Hwnd == workspace.LastFocused) return;
+        if (Active() is { OnScreen: true } active && active.Workspace == workspace && active.Hwnd == workspace.LastFocused)
+        {
+            WarpCursor(active);
+            return;
+        }
         var windows = _windows.Values.Where(w => w.OnScreen && !w.Sticky && w.StillExists && !IsIconic(w.Hwnd) && w.Workspace == workspace && IsWindowEnabled(w.Hwnd))
             .OrderByDescending(w => w.FocusOrder).ToList();
         var next = windows.Find(w => w.Hwnd == workspace.LastFocused) ?? windows.Find(w => w.Tiled) ?? windows.FirstOrDefault();

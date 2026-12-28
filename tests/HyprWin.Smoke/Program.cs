@@ -76,15 +76,15 @@ try
     var (x, y) = LeftAndRightNeighbours(a, b, c, d);
     Focus(x);
     Press(Win, Right);
-    Check("SUPER+Right moves the focus", () => GetForegroundWindow() == y);
+    Check("SUPER+Right moves focus and pointer", () => GetForegroundWindow() == y && Centered(y));
 
     var (rx, ry) = (Window.Frame(x), Window.Frame(y));
     Mouse(ry.Right - 30, ry.Y + 30, 0);
     Press(Win, Shift, Left);
     Check("SUPER+SHIFT+Left swaps windows and retains focus",
-        () => Window.Frame(x) == ry && Window.Frame(y) == rx && GetForegroundWindow() == y);
-    Mouse(ry.Right - 29, ry.Y + 30, 0);
-    Check("pointer drift over the vacated slot keeps swap focus", () => GetForegroundWindow() == y);
+        () => Window.Frame(x) == ry && Window.Frame(y) == rx && GetForegroundWindow() == y && Centered(y));
+    Mouse(rx.X + rx.Width / 2 + 1, rx.Y + rx.Height / 2, 0);
+    Check("pointer drift after warp keeps swap focus", () => GetForegroundWindow() == y);
 
     Press(Win, 'V');
     nint[] remaining = new[] { a, b, c, d }.Where(w => w != y).ToArray();
@@ -119,7 +119,7 @@ try
     Press(Win, 'F');
     Check("and goes back", () => Unmoved(dialog));
     Press(Win, Shift, Right);
-    Check("SUPER+SHIFT+Right moves a floating window", () => Window.OuterRect(dialog) == before[dialog] with { X = before[dialog].X + 40 });
+    Check("SUPER+SHIFT+Right moves a floating window", () => Window.OuterRect(dialog) == before[dialog] with { X = before[dialog].X + 40 } && Centered(dialog));
     Press(Win, Shift, Left);
     Check("(and back)", () => Unmoved(dialog));
 
@@ -316,9 +316,9 @@ try
     before[e] = new Rect(420, 420, 500, 400);
     Check("a new window opens on workspace 2", () => Tiled(e) && Window.Frame(e).Width == monitor.Work.Right - 20 && Hidden(a, b, c, d));
     Press(Win, '1');
-    Check("SUPER+1 brings everything back, focus included", () => Hidden(e) && Tiled(a, b, c, d) && Unmoved(dialog) && GetForegroundWindow() == y);
+    Check("SUPER+1 restores focus and pointer", () => Hidden(e) && Tiled(a, b, c, d) && Unmoved(dialog) && GetForegroundWindow() == y && Centered(y));
     Press(Win, Shift, '2');
-    Check("SUPER+SHIFT+2 moves a window and follows it", () => Tiled(e, y) && Hidden(remaining) && GetForegroundWindow() == y);
+    Check("SUPER+SHIFT+2 moves a window and follows it", () => Tiled(e, y) && Hidden(remaining) && GetForegroundWindow() == y && Centered(y));
     for (int i = 0; i < 15; i++) Press(Win, (ushort)('1' + i % 2)); // ends on 1
     Check("switching quickly ends in the right place", () => Hidden(e, y) && Tiled(remaining) && Unmoved(dialog));
     SetWindowPos(e, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -567,6 +567,12 @@ static List<nint> ZOrder()
     List<nint> order = [];
     EnumWindows((hwnd, _) => { order.Add(hwnd); return true; }, 0);
     return order;
+}
+
+static bool Centered(nint hwnd)
+{
+    var frame = Window.Frame(hwnd);
+    return GetCursorPos(out var p) && (p.X, p.Y) == (frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
 }
 
 static MONITORINFO MonitorInfo()

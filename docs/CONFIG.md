@@ -43,7 +43,7 @@ config = {
 | `master_ratio` | `0.55` | Master: share of the width for the master, 0.1 to 0.9 |
 | `master_count` | `1` | Master: number of master windows |
 | `focus_follows_mouse` | `true` | |
-| `cursor_warping` | `false` | Move the mouse along when the keyboard moves the focus |
+| `cursor_follows_focus` | `true` | Center the pointer on keyboard focus, swap, move or workspace change. Existing `cursor_warping` settings still work. Use one spelling. |
 | `wallpaper` | not set | An image file for all monitors. Windows remembers it, also after HyprWin quits |
 | `tray_icon` | `true` | The icon next to the clock, with a menu to pause, reload and quit |
 
