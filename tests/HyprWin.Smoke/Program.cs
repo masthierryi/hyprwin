@@ -366,10 +366,14 @@ try
     Press(Win, 'S');
     Check("(empty scratchpad)", () => Tiled(a, b, c, d));
 
+    var pointerTarget = remaining.First(h => h != x);
+    var under = Window.Frame(pointerTarget);
+    Mouse(under.X + under.Width / 2, under.Y + under.Height / 2, 0);
+    Check("hover before close", () => GetForegroundWindow() == pointerTarget);
     Focus(x);
     Focus(y);
     Press(Win, 'Q');
-    Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(remaining) && GetForegroundWindow() == x);
+    Check("SUPER+Q focuses the tile under the stationary cursor", () => !IsWindow(y) && Tiled(remaining) && GetForegroundWindow() == pointerTarget);
     nint[] rest = remaining.Append(dialog).Append(tool).ToArray();
 
     void RememberFrames()

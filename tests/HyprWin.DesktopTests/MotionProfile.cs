@@ -37,6 +37,16 @@ internal static partial class Program
             wm.Execute("swapsplit", "", a);
             Check("warm swap", () => Window.Frame(a) == to && Ghost.Count == 0);
         }
+        var home = Window.Frame(a);
+        wm.Execute("movewindow", "right", a);
+        timer.Restart();
+        Check("first keyboard move in flight", () => timer.ElapsedMilliseconds >= 80);
+        while (PeekMessage(out var message, target, WindowManager.FrameMessage, WindowManager.FrameMessage, 1) != 0)
+            DispatchMessage(message);
+        wm.Execute("movewindow", "left", a);
+        if (PeekMessage(out _, target, WindowManager.FrameMessage, WindowManager.FrameMessage, 0) == 0)
+            throw new Exception("Queued reversal did not request an immediate frame");
+        Check("keyboard reversal returned home", () => timer.ElapsedMilliseconds >= 650 && Window.Frame(a) == home && Ghost.Count == 0);
         int managerFrames = 0, visualFrames = 0, borders = 0, samples = 0;
         long managerBytes = 0, visualBytes = 0;
         double worstReady = 0, worstMove = 0;

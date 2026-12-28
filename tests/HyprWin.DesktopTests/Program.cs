@@ -363,6 +363,11 @@ internal static partial class Program
         var denied = Candidate(f, 3);
         denied.Sticky = true;
         Check("close selects last focusable client", () => WindowManager.Previous([older, recent, denied], focusSpace) == recent);
+        older.Tiled = recent.Tiled = true;
+        older.Target = new(0, 0, 500, 500);
+        recent.Target = new(500, 0, 500, 500);
+        Check("close prefers tile expanding under stationary pointer", () =>
+            WindowManager.Previous([older, recent, denied], focusSpace, Center(older.Target)) == older, 100);
         ShowWindowAsync(b, SW_SHOWMINNOACTIVE);
         Check("close skips minimized client", () => IsIconic(b) && WindowManager.Previous([older, recent, denied], focusSpace) == older);
         ShowWindowAsync(b, SW_SHOWNOACTIVATE);
@@ -382,6 +387,8 @@ internal static partial class Program
             Check("inaccessible client gets no slot, hide or move", () =>
                 !Session.Load(Journal).Windows.Any(e => e.Hwnd == a) && Window.OuterRect(a) == original.Item1
                 && Window.Frame(b).Width > 600);
+            Check("drag respects an elevated foreground", () => !restricted.FocusForDrag(b, a)
+                && restricted.FocusForDrag(b, 0), 100);
             restrictedFrame = Window.OuterRect(b);
             restricted.Execute("workspace", "2");
             Check("inaccessible client left alone", () => IsWindowVisible(a) && !IsWindowVisible(b));

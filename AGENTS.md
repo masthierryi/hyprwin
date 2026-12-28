@@ -13,7 +13,8 @@ tab groups, grid/columns/rows/monocle, pin, pseudotile.
 
 ## Contract (each line needs an automated test or a written manual check)
 1. A new window splits the focused tile: side by side if the tile is wider than tall.
-2. Closing gives the space to the sibling; focus returns to the previous window.
+2. Closing gives the space to the sibling. With focus-follows-mouse, prefer the window
+   under the pointer after layout. Otherwise return focus to the previous window.
 3. Layout slots never overlap and stay inside the work area with the configured gaps.
 4. Keep the chosen split even if an app clips or exceeds its slot. No minimum-size
    retries, redistribution or auto-floating unless float_on_minimum_size is enabled.

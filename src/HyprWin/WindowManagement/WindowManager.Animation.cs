@@ -65,7 +65,8 @@ internal sealed unsafe partial class WindowManager
     {
         double start = Now;
         (double, double, double, double) velocity = default;
-        if (w.Motion is { } previous) from = previous.Sample(start, out velocity);
+        var previous = w.Motion;
+        if (previous != null) from = previous.Sample(start, out velocity);
         var ghost = w.Motion?.Ghost;
         if (ghost != null && ghost.Screen != w.Workspace.Output?.Bounds)
         {
@@ -75,10 +76,12 @@ internal sealed unsafe partial class WindowManager
         w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity, Ghost = ghost, WorkspaceSlide = workspace, Opening = opening };
         // Only workspace slides should be clipped at the monitor boundary.
         if (!workspace && OutputAt(from) != w.Workspace.Output) w.Motion.Direct = true;
+        if (previous != null) w.Motion.Published = previous.Published;
         PrepareGhost(w, w.Motion);
         w.Requested = to;
         w.Corrections = 0;
         StartFrames();
+        if (previous != null) _clock.RequestFrame();
     }
 
     private void StartFade(ManagedWindow w, double to, Animation? animation)

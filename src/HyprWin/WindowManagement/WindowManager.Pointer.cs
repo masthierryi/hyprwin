@@ -13,6 +13,11 @@ internal sealed partial class WindowManager
     private Gesture? _gesture;
     private readonly List<Rect> _neighbors = [];
 
+    // The drag itself uses SWP_NOZORDER. Don't raise the client over a protected foreground first.
+    internal bool FocusForDrag(nint client, nint foreground) =>
+        foreground != client && (foreground == 0 || _windows.ContainsKey(foreground)
+            || (GetWindowLong(foreground, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0 && !_restricted(foreground));
+
     internal void OnPointer(InputHook.PointerEvent e)
     {
         if (!Running) return;
@@ -52,7 +57,7 @@ internal sealed partial class WindowManager
             return;
         }
 
-        if (GetForegroundWindow() != w.Hwnd) Focus(w);
+        if (FocusForDrag(w.Hwnd, GetForegroundWindow())) Focus(w);
         var frame = Window.Frame(w.Hwnd);
         var drag = new PointerDrag(frame, e.At.X, e.At.Y, Scaled(_config.DragThreshold, output));
         Rect? bounds = null;

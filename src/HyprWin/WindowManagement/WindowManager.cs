@@ -111,7 +111,7 @@ internal sealed unsafe partial class WindowManager
         Changed?.Invoke();
     }
 
-    /// <summary>Stops managing and puts every window back where it was. Safe to call at any time.</summary>
+    /// <summary>Stops managing without repositioning clients. Safe to call at any time.</summary>
     public void Stop()
     {
         if (!Running) return;
@@ -148,7 +148,7 @@ internal sealed unsafe partial class WindowManager
         _dragged = _active = 0;
         _hover = default;
         _cursorOutput = null;
-        _focusIntent = null;
+        _focusIntent = _closedOn = null;
         _events.Clear();
         Log.Info("Stopped, windows restored");
         Changed?.Invoke();
@@ -268,7 +268,7 @@ internal sealed unsafe partial class WindowManager
             {
                 case EVENT_OBJECT_DESTROY:
                     if (known is null) return;
-                    Forget(known);
+                    Forget(known, destroyed: true);
                     break;
                 case EVENT_SYSTEM_FOREGROUND:
                     Sync(hwnd);
@@ -430,12 +430,24 @@ internal sealed unsafe partial class WindowManager
         return fromSpecial ? _spaces.Special : output.Active;
     }
 
-    internal static ManagedWindow? Previous(IEnumerable<ManagedWindow> windows, Workspace workspace) =>
+    internal static ManagedWindow? Previous(IEnumerable<ManagedWindow> windows, Workspace workspace, POINT? cursor = null, nint hit = 0) =>
         windows.Where(o => o.Workspace == workspace && !o.Sticky && o.Shown && o.StillExists
             && !IsIconic(o.Hwnd) && IsWindowEnabled(o.Hwnd) && (o.Hidden || Window.IsShown(o.Hwnd))
-            && (o.Group == null || o.Group.Active == o)).MaxBy(o => o.FocusOrder);
+            && (o.Group == null || o.Group.Active == o)).MaxBy(o =>
+            {
+                // After a close the client may still be animating into the vacated space.
+                int priority = 0;
+                if (cursor is { } point && !o.Hidden && !o.Effects.NoHover)
+                {
+                    if (o.Hwnd == hit && !o.Tiled) priority = 2;
+                    else if (o.Tiled && o.Target.Contains(point.X, point.Y)) priority = 1;
+                }
+                return (priority, o.FocusOrder);
+            });
 
-    private void Forget(ManagedWindow w)
+    private Workspace? _closedOn;
+
+    private void Forget(ManagedWindow w, bool destroyed = false)
     {
         if (_gesture?.Window == w) CancelGesture();
         if (_dragged == w.Hwnd) _dragged = 0;
@@ -449,10 +461,8 @@ internal sealed unsafe partial class WindowManager
         w.Workspace.Windows.Remove(w.Hwnd);
         if (w.Workspace.LastFocused == w.Hwnd)
         {
-            var previous = Previous(_windows.Values, w.Workspace);
-            w.Workspace.LastFocused = previous?.Hwnd ?? 0;
-            if (_active == w.Hwnd && !w.StillExists && previous is { OnScreen: true, Hidden: false })
-                Focus(previous);
+            w.Workspace.LastFocused = Previous(_windows.Values, w.Workspace)?.Hwnd ?? 0;
+            if (_active == w.Hwnd && (destroyed || !w.StillExists)) _closedOn = w.Workspace;
         }
     }
 
@@ -1102,6 +1112,17 @@ internal sealed unsafe partial class WindowManager
     {
         if (_tabsChanged) ShowAndHide();
         else ArrangeDirty();
+        if (_closedOn is { } space)
+        {
+            _closedOn = null;
+            POINT? cursor = _config.FocusFollowsMouse && GetCursorPos(out var point) ? point : null;
+            nint hit = cursor is { } p ? GetAncestor(WindowFromPoint(p), GA_ROOT) : 0;
+            if (space.Visible && Previous(_windows.Values, space, cursor, hit) is { OnScreen: true, Hidden: false } next)
+            {
+                space.LastFocused = next.Hwnd;
+                if (GetForegroundWindow() != next.Hwnd) Focus(next);
+            }
+        }
         if (_deliveringEvents) return;
         // A Lua callback may dispatch another command. Drain its events after it returns so that
         // a circular binding cannot recurse through the Lua and native stacks.
