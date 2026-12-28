@@ -35,6 +35,7 @@ internal sealed unsafe partial class WindowManager
     ];
 
     private readonly Func<nint, bool> _restricted;
+    private readonly Dictionary<nint, (nint Owner, Session.Entry Entry)> _palettes = [];
     private readonly HashSet<uint> _reported = [];
     private readonly string _sessionPath;
     private readonly nint _messageWindow;
@@ -219,6 +220,9 @@ internal sealed unsafe partial class WindowManager
     public void RestoreWindows()
     {
         foreach (var w in _windows.Values) Release(w);
+        foreach (var (hwnd, item) in _palettes)
+            if (item.Entry.Matches(hwnd)) ShowWindowAsync(hwnd, SW_SHOWNA);
+        _palettes.Clear();
     }
 
     /// <summary>Puts a window back as if we had never touched it.</summary>
@@ -545,6 +549,7 @@ internal sealed unsafe partial class WindowManager
         {
             if (_displayGate.Pending || _settling) return;
             Reconcile();
+            SyncPalettes();
             if (_dirty.Count == 0 && _events.Count == 0 && !_tabsChanged) return;
             ScheduleSave();
         }
@@ -756,6 +761,32 @@ internal sealed unsafe partial class WindowManager
         if (!workspace.IsSpecial && before[workspace.Output!] != workspace) _events.Enqueue(new("workspace", Workspace: workspace.Name));
     }
 
+    // Own only the visibility of tool palettes. Do not style, reposition or focus them.
+    private void SyncPalettes()
+    {
+        foreach (var (hwnd, item) in _palettes.ToArray())
+        {
+            if (!item.Entry.Matches(hwnd) || GetWindow(hwnd, GW_OWNER) != item.Owner)
+                _palettes.Remove(hwnd);
+            else if (!_windows.TryGetValue(item.Owner, out var owner) || owner.OnScreen || !owner.Shown)
+            {
+                if (IsWindowVisible(hwnd)) _palettes.Remove(hwnd);
+                else ShowWindowAsync(hwnd, SW_SHOWNA);
+            }
+        }
+        List<nint> hide = [];
+        foreach (var hwnd in EnumerateWindows())
+        {
+            if (_windows.ContainsKey(hwnd) || (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0
+                || !Window.IsShown(hwnd) || !_windows.TryGetValue(GetWindow(hwnd, GW_OWNER), out var owner)
+                || owner.OnScreen || !owner.Shown || GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != owner.Pid) continue;
+            _palettes[hwnd] = (owner.Hwnd, new(hwnd, pid, owner.Workspace.Name, true, true, false, Class: Window.ClassName(hwnd)));
+            hide.Add(hwnd);
+        }
+        if (hide.Count != 0 && SaveSession())
+            foreach (var hwnd in hide) ShowWindowAsync(hwnd, SW_HIDE);
+    }
+
     /// <summary>Makes the windows on screen match the visible workspaces.</summary>
     /// <param name="focus">The workspace to give the focus to, if any.</param>
     private void ShowAndHide(Workspace? focus = null)
@@ -796,6 +827,7 @@ internal sealed unsafe partial class WindowManager
             PostMessage(_messageWindow, WM_CLOSE, 0, 0);
             return;
         }
+        SyncPalettes();
         foreach (var w in hide) Leave(w);
         foreach (var w in _windows.Values) UpdateBorder(w);
         StartSettling();
@@ -923,7 +955,8 @@ internal sealed unsafe partial class WindowManager
             _spaces.Outputs.Select(o => o.Active.Name).ToList(),
             _windows.Values.Select(w => new Session.Entry(w.Hwnd, w.Pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer,
                 w.Pin is not null, w.PseudoSize, w.Info.Class, Session.Placement.From(w.Original)))
-                .Concat(_session.Windows.Where(e => e.Pending && !_windows.ContainsKey((nint)e.Hwnd) && e.Matches((nint)e.Hwnd))
+                .Concat(_palettes.Values.Select(p => p.Entry))
+                .Concat(_session.Windows.Where(e => e.Pending && !_palettes.ContainsKey((nint)e.Hwnd) && !_windows.ContainsKey((nint)e.Hwnd) && e.Matches((nint)e.Hwnd))
                     .Select(e => e.Observed()).Where(e => e.Pending)).ToList())
         {
             Displays = _spaces.Outputs.ToDictionary(o => o.Id, o => o.Active.Name),

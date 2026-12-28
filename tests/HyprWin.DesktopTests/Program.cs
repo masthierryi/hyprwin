@@ -100,12 +100,12 @@ internal static partial class Program
         }
     }
 
-    private static nint Open(string name, int offset, uint style = 0)
+    private static nint Open(string name, int offset, uint style = 0, nint owner = 0)
     {
         var result = new TaskCompletionSource<nint>();
         new Thread(() =>
         {
-            var hwnd = CreateWindowEx(style, "HyprWinFixture", name, 0x10CF0000, offset, offset, 420, 320, 0, 0, GetModuleHandle(0), 0);
+            var hwnd = CreateWindowEx(style, "HyprWinFixture", name, 0x10CF0000, offset, offset, 420, 320, owner, 0, GetModuleHandle(0), 0);
             result.SetResult(hwnd);
             RunMessageLoop();
         })
@@ -289,6 +289,15 @@ internal static partial class Program
         Check("restoring preserves the resized split", () => (Window.Frame(a), Window.Frame(b)) == pair);
         Check("reject non-managed and unsafe targets", () => !wm.Execute("close", "", a)
             && !wm.Execute("resize", "left", target) && !wm.Execute("focuswindow", "99999999"));
+        var palette = Open("Owned palette", 220, WS_EX_TOOLWINDOW, a);
+        var toolbox = Window.OuterRect(palette);
+        wm.Execute("workspace", "2");
+        Check("palette hides with owner", () => !IsWindowVisible(a) && !IsWindowVisible(palette)
+            && Session.Load(Journal).Windows.Any(e => e.Hwnd == palette && e.Hidden));
+        wm.Execute("workspace", "1");
+        Check("palette follows owner without moving", () => IsWindowVisible(a) && IsWindowVisible(palette) && Window.OuterRect(palette) == toolbox);
+        PostMessage(palette, WM_APP + 72, 0, 0);
+        Check("palette dismissed", () => !IsWindow(palette) && IsWindowVisible(b));
         wm.Execute("pseudo", "", a);
         Check("pseudo centers the natural size in its tile", () => Window.Frame(a).Width <= 420 && Window.Frame(a).X > pair.Item1.X);
         wm.Execute("resize", "left", a);
