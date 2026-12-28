@@ -123,7 +123,7 @@ internal sealed unsafe class InputHook : IDisposable
                 {
                     case MaskStart:
                         if (!_keys.Accepts((int)message.LParam)) break;
-                        // Never intercept or replay Win-up. Do not deliver a late F24
+                        // Never intercept or replay Win-up. Do not deliver a late mask
                         // to an app after Win-up, or release a physically held key.
                         ushort mask = (ushort)message.WParam;
                         if (mask == ShortcutState.GestureMask && (_keys.Pressed != Modifiers.Super || GetAsyncKeyState(mask) < 0)) break;

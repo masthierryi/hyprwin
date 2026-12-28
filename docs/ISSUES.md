@@ -4,7 +4,7 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
-The four Win+mouse release orders passed on screen. The 15-minute stop was the review watchdog. Keep the existing input mask and smoke checks.
+The four Win+mouse release orders passed on screen. The 15-minute stop was the review watchdog. Keep the gesture release logic and smoke checks. The masking key changed after the screenshot investigation.
 
 **2a1, 2a3, 2f1, 3 at 150%.** A refused size caused a fifth client write in the two-tile test. Default verification now accepts size mismatches without retries, moving the sibling or releasing the tile. Gap-driven Dwindle redistribution and legacy minimum handling require `float_on_minimum_size = true`. Ordinary moves and explicit drag changes remain separate.
 
@@ -36,11 +36,13 @@ The four Win+mouse release orders passed on screen. The 15-minute stop was the r
 
 **Faster window motion.** The previous default failed the 300 ms timing check at 470 ms. Retimed the same critically damped spring for windows and opening. Lua duration overrides still work. In the private ghost profile, four swaps revealed at 318–323 ms and one resize at 336 ms. First movement was within 24.08 ms. The allocation sample ends 50 ms before landing so it measures steady movement.
 
+**Display flash on Win+mouse down.** Six screenshot timestamps matched the 20:47 test. The full-display thumbnail host appeared only on release. Both Win-key regression cases failed with the old F24 mask. Replaced it with a tagged F13 pair, retaining the queued dispatch, repeat suppression and physical release handling. The 20:50 live retest on Windows 10 19045 confirmed no flash or Start activation for either button in either order. Zero new screenshots were created. Release built with zero warnings and errors. All 83 affected unit tests, preview and motion profiling passed.
+
 ## Task 3 on Windows 10 19045
 
 **Start on Win release, verified on both buttons in both orders.** The paired Ctrl build still opened Start on Win-first left and right drags. A temporary hook trace with injected input recorded Win down at 20589265, left down and both tagged Ctrl events at 20589359, Win up at 20589640 and left up at 20589671 ms. Mouse-first gave 20588390, 20588500, 20588781 and 20588812 ms respectively. Keyboard flags were 0x10 down and 0x90 up, mouse 0x01. The normal synthetic cases retained foreground. A same-tick burst lost foreground to Explorer despite the mask. These traces cannot establish the shell's treatment of physical input.
 
-Both Win-key tests failed the non-modifier mask assertion. The hook now posts a tagged F24 pair instead of tapping Ctrl, ignores Win repeats during the consumed chord and passes the physical release. Test both orders, each button, bare Win, Win+L and ordinary typing. A mask that reaches the queue after Win-up is discarded to avoid typing into an app.
+Both Win-key tests failed the non-modifier mask assertion. The hook now posts a tagged F13 pair instead of tapping Ctrl, ignores Win repeats during the consumed chord and passes the physical release. Test both orders, each button, bare Win, Win+L and ordinary typing. A mask that reaches the queue after Win-up is discarded to avoid typing into an app.
 
 **Keyboard cursor.** The generated config failed the default-on test. Keyboard commands now use the destination frame, including moving floats. Hover ignores the warp and old occupant until arrival or a real crossing. Existing `cursor_warping = false` remains an opt-out. The interactive smoke checks center coordinates after focus, swap, move and workspace changes.
 
@@ -112,7 +114,7 @@ The Windows 10 run in `artifacts/local-test/20261228-135706-927` passed all 11 s
 
 #### Findings and retests
 
-**Contract 6.** The original run leaked no app clicks but opened Start on every Win+left move and Win+right resize, in either release order. Both button events are consumed. The shell had only a posted, unassigned key (0xE8) to distinguish this from tapping Win. There is no trace of how the shell handled that key. The hook now queues a tagged left Ctrl tap for Win-only mouse gestures and always passes the physical Win release through. Both Win keys failed the mask test before the change. All three shortcut tests now pass. The later F24 fix passed both buttons and both release orders in the Task 3 visual review.
+**Contract 6.** The original run leaked no app clicks but opened Start on every Win+left move and Win+right resize, in either release order. Both button events are consumed. The shell had only a posted, unassigned key (0xE8) to distinguish this from tapping Win. There is no trace of how the shell handled that key. The hook now queues a tagged left Ctrl tap for Win-only mouse gestures and always passes the physical Win release through. Both Win keys failed the mask test before the change. All three shortcut tests now pass. The F24 mask kept Start closed but caused screenshots. The new F13 mask passed both buttons and both release orders without creating files.
 
 **Contracts 2 and 8.** Win+Shift swaps could lose focus when the pointer drifted inside the vacated tile. The hover test reproduced the false entry into the replacement window. The swap keeps the foreground client in workspace history and ignores that replacement until the pointer leaves the old slot or foreground changes. Check Win+Shift+Left and Right with the pointer over the source, nudge it after landing, then cross the boundary and return. The moved window should keep focus until a genuine crossing. The interactive smoke check now asserts the foreground after landing and a one-pixel nudge.
 

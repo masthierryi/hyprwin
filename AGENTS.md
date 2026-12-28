@@ -22,7 +22,8 @@ tab groups, grid/columns/rows/monocle, pin, pseudotile.
    opt-in for native track limits on final placement of responsive managed tiles.
 5. Key bindings do what README.md says. Win+L stays with Windows.
 6. Win+left drag moves a float or drops a tile (center = swap, edge = split).
-   Win+right drag resizes from the nearest corner. Neither opens Start or clicks the app.
+   Win+right drag resizes from the nearest corner. Neither opens Start, clicks the app,
+   captures a screenshot or flashes the display.
 7. Leaving float or fullscreen restores the exact previous place.
 8. Switching or moving workspaces never loses, shows or focuses the wrong window.
 9. Unplugging a monitor moves its workspaces; plugging it back returns them.

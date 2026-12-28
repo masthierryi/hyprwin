@@ -13,7 +13,10 @@ public class ShortcutTests
         state.Key((uint)win, up: false);
         Assert.Equal(Modifiers.Super, state.Pressed);
         // The shell must see a non-modifier even when both mouse events are swallowed.
-        Assert.Equal(0x87, state.BeginMouseGesture()); // VK_F24
+        ushort mask = state.BeginMouseGesture();
+        Assert.NotEqual(0x87, mask); // Win+F24 captured the desktop on Windows 10 19045.
+        Assert.NotEqual(0x2C, mask); // VK_SNAPSHOT
+        Assert.Equal(0x7C, mask); // VK_F13
         Assert.True(state.Key((uint)win, up: false)); // repeat would re-arm Start
         Assert.False(state.Key((uint)win, up: true));
         Assert.Equal(Modifiers.None, state.Pressed);

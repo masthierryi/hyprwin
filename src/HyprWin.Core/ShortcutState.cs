@@ -49,7 +49,8 @@ public sealed class ShortcutState
 
     // A Ctrl tap leaves only modifier transitions in the shell's input stream.
     // Use a real non-modifier for Win gestures, without changing either modifier.
-    public const ushort GestureMask = 0x87; // VK_F24
+    // Win+F24 triggers desktop capture and a display-wide flash on Windows 10.
+    public const ushort GestureMask = 0x7C; // VK_F13
     public ushort BeginMouseGesture()
     {
         if (Pressed != Modifiers.Super) return 0xE8;
