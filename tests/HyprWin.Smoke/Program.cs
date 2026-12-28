@@ -414,18 +414,42 @@ void Check(string what, Func<bool> condition)
     Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what} ({clock.ElapsedMilliseconds} ms)");
     if (ok) return;
     failures++;
+    DumpZOrder(); // Capture the failure before starting the screenshot process.
     if (failures == 1 && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
     {
         // Capture the first failing state while the test windows still exist.
         using var capture = Process.Start(new ProcessStartInfo("pwsh", ["-NoProfile", "-File", "tools/ci-screenshot.ps1"]));
         capture?.WaitForExit(5000);
     }
-    foreach (nint w in EnumWindowsOfThisProcess()) Console.WriteLine($"       {Window.Info(w).Title}: {Window.Frame(w)}");
 }
 
 bool Settled() { Thread.Sleep(250); return true; }
 
-IEnumerable<nint> EnumWindowsOfThisProcess() => all.Where(IsWindow);
+void DumpZOrder()
+{
+    var order = ZOrder();
+    var foreground = GetForegroundWindow();
+    Console.WriteLine($"       Fixture Z-order (top first), foreground=0x{foreground:X}");
+    for (int i = 0; i < order.Count; i++)
+    {
+        nint hwnd = order[i];
+        if (!before.ContainsKey(hwnd)) continue; // Includes D and E when open.
+        Console.WriteLine($"       z={i} {Window.Title(hwnd)} hwnd=0x{hwnd:X} owner=0x{GetWindow(hwnd, GW_OWNER):X} "
+            + $"shown={Window.IsShown(hwnd)} topmost={(GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0} {Window.Frame(hwnd)}");
+    }
+    foreach (var tile in new[] { a, foreground }.Distinct())
+    {
+        int index = order.IndexOf(tile);
+        if (index < 0 || tile == dialog || tile == tool || !before.ContainsKey(tile)) continue;
+        string Relation(nint hwnd) => order.IndexOf(hwnd) switch
+        {
+            -1 => "absent",
+            _ when !Window.IsShown(hwnd) => "hidden",
+            int z => z < index ? "above" : "below",
+        };
+        Console.WriteLine($"       Relative to {Window.Title(tile)} (0x{tile:X}) — Dialog {Relation(dialog)}, Tool {Relation(tool)}");
+    }
+}
 
 // Every different value that something has during an action and the animation it starts.
 static HashSet<T> Watch<T>(Func<T> sample, Action action)

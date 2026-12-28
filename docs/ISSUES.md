@@ -4,6 +4,8 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Part A verification
 
+**Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.
+
 On Windows 10 22H2 (19045), the Release build had zero warnings and errors. All 159 unit cases, the private desktop fixture, and both IPC modes passed. The first formatting check reported two whitespace errors. The entire local suite passed on rerun after formatting, including another 106 single-move swaps in 60.3 seconds.
 
 **Fixed** with `real recovery child restores both clients`. The watchdog used to read the exit code of a process opened by PID and could exit before repairing the journal. It now waits for exit and repairs directly. A clean shutdown removes its appbar marker. The fixture waits for the previous recovery child before starting the crash case.
