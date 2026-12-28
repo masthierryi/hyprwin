@@ -42,6 +42,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public long FocusOrder { get; set; }
 
     /// <summary>Has a slot in the layout, possibly suspended while minimized or cloaked.</summary>
+    public bool Parked { get; set; }
     public bool Tiled { get; set; }
 
     /// <summary>The app wants it on screen: not minimized, not closed to the tray. Stays true while its workspace is hidden.</summary>

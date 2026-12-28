@@ -298,7 +298,15 @@ internal sealed unsafe partial class WindowManager
         ScheduleSave();
         if (w.Floating)
         {
-            Untile(w);
+            if (w.Tiled && w.Group == null)
+            {
+                // Keep the leaf and its ratios. Like a minimized tile it takes no space.
+                w.Tiled = false;
+                w.Parked = true;
+                w.Workspace.Suspend(w.Hwnd, true);
+                _dirty.Add(w.Workspace);
+            }
+            else Untile(w);
             if (w.OnScreen && !w.Hidden && w.Workspace.Output is { } output
                 && w.Original is { ShowCmd: not SW_SHOWMAXIMIZED } original && w.NaturalSize is { Width: > 0, Height: > 0 }
                 && !IsZoomed(w.Hwnd) && !IsFullscreen(w) && AnimationFor("windows", w) is { } animation)

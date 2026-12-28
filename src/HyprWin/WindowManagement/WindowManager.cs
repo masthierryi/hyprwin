@@ -660,6 +660,7 @@ internal sealed unsafe partial class WindowManager
     {
         if (OutputAt(position) is not { } output || output == w.Workspace.Output || w.Workspace.IsSpecial || w.Sticky) return;
         if (w.Pin is not null) w.Pin = output;
+        if (w.Parked) Untile(w);
         w.Workspace = output.Active;
         _spaces.Assign(w.Hwnd, w.Workspace);
         if (w.Hwnd == _active) (w.Workspace.LastFocused, _spaces.Focused) = (w.Hwnd, output);
@@ -739,6 +740,7 @@ internal sealed unsafe partial class WindowManager
             var screen = _spaces.Outputs.Contains(pinned.Pin!) ? pinned.Pin! : _spaces.Focused;
             pinned.Pin = screen;
             if (pinned.Workspace == screen.Active) continue;
+            if (pinned.Parked) Untile(pinned);
             pinned.Workspace = screen.Active;
             _spaces.Assign(pinned.Hwnd, pinned.Workspace);
         }
@@ -850,6 +852,14 @@ internal sealed unsafe partial class WindowManager
             if (entry.Home != null && !_spaces.Outputs.Any(o => o.Id == entry.Home)) space.Home = (entry.Home, entry.WasActive);
             if (!space.Visible && entry.Device is not null)
                 _spaces.RestoreOutput(space, space.Home == null ? entry.Home ?? entry.Device : entry.Device);
+            foreach (var id in entry.State.Order ?? [])
+            {
+                if (_windows.GetValueOrDefault((nint)id) is not { Floating: true, Sticky: false } parked
+                    || parked.Workspace != space) continue;
+                parked.Parked = true;
+                space.Layout.Add(parked.Hwnd, 0);
+                space.Suspend(parked.Hwnd, true);
+            }
             RestoreGroups(space, entry.Groups ?? []);
             if (space.Windows.Contains((nint)entry.Focus)) space.LastFocused = (nint)entry.Focus;
             if (entry.Default == _config.LayoutFor(space.Name) && space.Layout.Windows.All(hwnd =>
@@ -882,6 +892,11 @@ internal sealed unsafe partial class WindowManager
     private void Tile(ManagedWindow w, nint near = 0)
     {
         PrepareToMove(w);
+        if (w.Parked)
+        {
+            w.Parked = false;
+            w.Workspace.Suspend(w.Hwnd, false);
+        }
         w.Tiled = true;
         w.Negotiations = 0;
         w.Corrections = 0;
@@ -906,8 +921,8 @@ internal sealed unsafe partial class WindowManager
     private void Untile(ManagedWindow w)
     {
         DetachTab(w);
-        if (!w.Tiled) return;
-        w.Tiled = false;
+        if (!w.Tiled && !w.Parked) return;
+        w.Parked = w.Tiled = false;
         w.Workspace.Suspend(w.Hwnd, false);
         w.Workspace.Layout.Remove(w.Hwnd);
         _dirty.Add(w.Workspace);

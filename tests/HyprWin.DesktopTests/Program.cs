@@ -245,6 +245,13 @@ internal static partial class Program
         Drag(a, Center(right), Center(right.Moved(-50, 0)), true);
         Check("drag resizes split", () => Window.Frame(a).X == right.X - 50 && Window.Frame(b).Right == left.Right - 50);
         var pair = (Window.Frame(a), Window.Frame(b));
+        foreach (string action in new[] { "togglefloating" })
+        {
+            wm.Execute(action, "", b);
+            Check($"enter {action}", () => Window.Frame(b) != pair.Item2);
+            wm.Execute(action, "", b);
+            Check($"exact resized slot after {action}", () => (Window.Frame(a), Window.Frame(b)) == pair);
+        }
         ShowWindowAsync(a, SW_SHOWMINNOACTIVE);
         Check("minimize a tile", () => IsIconic(a));
         wm.ApplyConfig(config); // fixture windows share our process and are excluded from WinEvents
