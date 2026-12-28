@@ -79,8 +79,12 @@ try
     Check("SUPER+Right moves the focus", () => GetForegroundWindow() == y);
 
     var (rx, ry) = (Window.Frame(x), Window.Frame(y));
+    Mouse(ry.Right - 30, ry.Y + 30, 0);
     Press(Win, Shift, Left);
-    Check("SUPER+SHIFT+Left swaps windows", () => Window.Frame(x) == ry && Window.Frame(y) == rx);
+    Check("SUPER+SHIFT+Left swaps windows and retains focus",
+        () => Window.Frame(x) == ry && Window.Frame(y) == rx && GetForegroundWindow() == y);
+    Mouse(ry.Right - 29, ry.Y + 30, 0);
+    Check("pointer drift over the vacated slot keeps swap focus", () => GetForegroundWindow() == y);
 
     Press(Win, 'V');
     nint[] remaining = new[] { a, b, c, d }.Where(w => w != y).ToArray();

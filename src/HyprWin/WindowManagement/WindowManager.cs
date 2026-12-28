@@ -54,7 +54,8 @@ internal sealed unsafe partial class WindowManager
     private Output? _cursorOutput;
     private InputHook? _input;
     private long _focusSequence;
-    private nint _active, _dragged, _hovered;
+    private nint _active, _dragged;
+    private HoverFocus _hover;
     private POINT _cursor;
     private Rect _dragStart;
 
@@ -144,7 +145,8 @@ internal sealed unsafe partial class WindowManager
         _windows.Clear();
         _outputs.Clear();
         _dirty.Clear();
-        _dragged = _active = _hovered = 0;
+        _dragged = _active = 0;
+        _hover = default;
         _cursorOutput = null;
         _focusIntent = null;
         _events.Clear();
@@ -477,6 +479,7 @@ internal sealed unsafe partial class WindowManager
             Forget(closed);
             if (hwnd != GetForegroundWindow()) return;
         }
+        if (previous != hwnd) _hover.CancelSwap();
         _active = hwnd;
         ScheduleStackCheck();
         if (_windows.TryGetValue(previous, out var old))
@@ -648,8 +651,7 @@ internal sealed unsafe partial class WindowManager
         if (output is not null && output != _cursorOutput) _spaces.Focused = _cursorOutput = output;
         if (_gesture is not null || _dragged != 0 || GetAsyncKeyState(0x01) < 0 || GetAsyncKeyState(0x02) < 0) return; // a mouse button is down
         nint hwnd = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
-        if (hwnd == _hovered) return;
-        _hovered = hwnd;
+        if (!_hover.Entered(hwnd, cursor.X, cursor.Y)) return;
         nint foreground = GetForegroundWindow();
         if (hwnd == foreground || !_windows.TryGetValue(hwnd, out var w) || !w.OnScreen || w.Effects.NoHover || !IsWindowEnabled(hwnd)) return; // disabled: it has a modal dialog
         // Do not close the Start menu or a popup because the mouse passes over a window on its way there.
@@ -789,7 +791,8 @@ internal sealed unsafe partial class WindowManager
         if (!Running) return;
         if (locked != null || asleep != null)
         {
-            _dragged = _hovered = 0;
+            _dragged = 0;
+            _hover = default;
             CancelGesture();
             _input?.Reset();
         }

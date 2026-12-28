@@ -166,6 +166,12 @@ internal sealed unsafe partial class WindowManager
         if (next is { } hwnd && _windows[hwnd].Workspace == w.Workspace)
         {
             w.Workspace.Layout.Swap(w.Hwnd, hwnd);
+            if (GetForegroundWindow() == w.Hwnd)
+            {
+                w.Workspace.LastFocused = w.Hwnd;
+                if (_config.FocusFollowsMouse && GetCursorPos(out var cursor))
+                    _hover.Swap(w.Target, hwnd, cursor.X, cursor.Y);
+            }
             _dirty.Add(w.Workspace);
         }
         else if (!w.Workspace.IsSpecial && NeighborOutput(w.Workspace.Output!, direction) is { } output)

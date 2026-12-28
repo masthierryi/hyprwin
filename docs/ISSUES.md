@@ -34,6 +34,8 @@ Master stack proportions are **Fixed** with `Master_preserves_resized_stack_shar
 
 **Contract 6.** The original run leaked no app clicks but opened Start on every Win+left move and Win+right resize, in either release order. Both button events are consumed. The shell had only a posted, unassigned key (0xE8) to distinguish this from tapping Win. There is no trace of how the shell handled that key. The hook now queues a tagged left Ctrl tap for Win-only mouse gestures and always passes the physical Win release through. Both Win keys failed the mask test before the change. All three shortcut tests now pass. Interactive verification remains open. Try each button with each release order, check for Start and stuck modifiers, then click normally and tap Win alone.
 
+**Contracts 2 and 8.** Win+Shift swaps could lose focus when the pointer drifted inside the vacated tile. The hover test reproduced the false entry into the replacement window. The swap keeps the foreground client in workspace history and ignores that replacement until the pointer leaves the old slot or foreground changes. Check Win+Shift+Left and Right with the pointer over the source, nudge it after landing, then cross the boundary and return. The moved window should keep focus until a genuine crossing. The interactive smoke check now asserts the foreground after landing and a one-pixel nudge.
+
 Contracts 2 and 7 already have focus history and suspended layout leaves. The private desktop checks previous-client eligibility and exact resized frames. `three tiles restore every frame and split after refocus` also compares the serialized tree after changing the focus target. The interactive SUPER+Q smoke check verifies actual foreground restoration.
 
 ## Original audit
