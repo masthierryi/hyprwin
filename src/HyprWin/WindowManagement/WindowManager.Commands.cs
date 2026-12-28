@@ -144,11 +144,12 @@ internal sealed unsafe partial class WindowManager
         SetCursorPos(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
     }
 
-    private static void Focus(ManagedWindow w)
+    private void Focus(ManagedWindow w)
     {
         // Windows only lets the process that received the last input change the foreground window.
         SendKeys(0, ((ushort)0xE8, true));
         if (!SetForegroundWindow(w.Hwnd)) Log.Warn($"Windows refused to focus {w}");
+        ScheduleStackCheck();
     }
 
     private void MoveWindow(ManagedWindow w, Direction direction)
@@ -277,7 +278,8 @@ internal sealed unsafe partial class WindowManager
         else Restore(w);
         ScheduleSave();
         UpdateOpacity(w);
-        if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
+        UpdateBorder(w);
+        if (!w.Fullscreen) ScheduleStackCheck();
     }
 
     private void ChangeLayout(string arg)
@@ -295,6 +297,7 @@ internal sealed unsafe partial class WindowManager
         w.Pin = null;
         w.PseudoSize = null;
         w.Floating = !w.Floating;
+        ScheduleStackCheck();
         ScheduleSave();
         if (w.Floating)
         {

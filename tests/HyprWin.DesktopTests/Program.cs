@@ -113,7 +113,7 @@ internal static partial class Program
         return result.Task.Result;
     }
 
-    private static void Check(string label, Func<bool> ok)
+    private static void Check(string label, Func<bool> ok, int timeout = 4000)
     {
         var clock = Stopwatch.StartNew();
         do
@@ -125,7 +125,7 @@ internal static partial class Program
                 return;
             }
             Thread.Sleep(5);
-        } while (clock.ElapsedMilliseconds < 4000);
+        } while (clock.ElapsedMilliseconds < timeout);
         throw new InvalidOperationException($"Failed: {label}");
     }
 
@@ -290,6 +290,72 @@ internal static partial class Program
         Drag(a, Center(right), Center(right.Moved(-50, 0)), true);
         Check("drag resizes split", () => Window.Frame(a).X == right.X - 50 && Window.Frame(b).Right == left.Right - 50);
         var pair = (Window.Frame(a), Window.Frame(b));
+        bool Above(nint upper, nint lower)
+        {
+            var order = WindowManager.EnumerateWindows();
+            return order.IndexOf(upper) >= 0 && order.IndexOf(upper) < order.IndexOf(lower);
+        }
+        void LowerBehindTile(nint window)
+        {
+            SetWindowPos(window, a, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            Check("late raise puts tile above overlay", () => Above(a, window));
+        }
+        LowerBehindTile(f);
+        Check("sweep restacks float after late raise", () => Above(f, a));
+        var tool = Open("Tool", 230, WS_EX_TOOLWINDOW);
+        var owned = Open("Palette", 270, WS_EX_TOOLWINDOW, b);
+        var toolFrames = (Window.Frame(tool), Window.Frame(owned));
+        void SimulateLateRaise(nint first, nint second)
+        {
+            // Reproduce the final order without asking for foreground rights on a private desktop.
+            const uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOOWNERZORDER;
+            // Put the float between A and both palettes. Moving A just below the float is insufficient.
+            nint previous = a;
+            foreach (var h in new[] { f, first, second, b })
+            {
+                SetWindowPos(h, previous, 0, 0, 0, 0, flags);
+                if (!SpinWait.SpinUntil(() => Above(previous, h), 1000))
+                    throw new Exception($"could not place {Window.Title(h)} below {Window.Title(previous)}");
+                previous = h;
+            }
+        }
+        bool OverlaysAboveTile()
+        {
+            var order = WindowManager.EnumerateWindows();
+            int tile = order.IndexOf(a);
+            bool Higher(nint h)
+            {
+                int z = order.IndexOf(h);
+                return z >= 0 && z < tile && Window.IsShown(h);
+            }
+            return Higher(f) && Higher(tool) && Higher(owned);
+        }
+        // Drain checks from the preceding repair, then test each palette as the lowest overlay.
+        void CheckStableOrder()
+        {
+            var clock = Stopwatch.StartNew();
+            Check("stack stays ordered after deferred checks", () => clock.ElapsedMilliseconds >= 350 && OverlaysAboveTile());
+        }
+        CheckStableOrder();
+        SimulateLateRaise(tool, owned);
+        Check("sweep restores float, tool and owned palette above a tile", OverlaysAboveTile);
+        CheckStableOrder();
+        if (!wm.Execute("focuswindow", a.ToString())) throw new Exception("focus request failed");
+        SimulateLateRaise(owned, tool);
+        var foregroundAfterRaise = GetForegroundWindow();
+        Check("focus verification repairs a late raise", OverlaysAboveTile, 750);
+        Check("stack repair preserves foreground, geometry and unmanaged palettes", () =>
+            GetForegroundWindow() == foregroundAfterRaise && (Window.Frame(a), Window.Frame(b)) == pair
+            && (Window.Frame(tool), Window.Frame(owned)) == toolFrames
+            && !Session.Load(Journal).Windows.Any(e => e.Hwnd == tool || e.Hwnd == owned));
+        PostMessage(tool, WM_APP + 72, 0, 0);
+        PostMessage(owned, WM_APP + 72, 0, 0);
+        Check("stack test palettes dismissed", () => !IsWindow(tool) && !IsWindow(owned));
+        wm.Execute("movetoworkspace", "special", f);
+        Check("float entered scratchpad", () => Session.Load(Journal).Windows.Any(e => e.Hwnd == f && e.Workspace == "special"));
+        LowerBehindTile(f);
+        Check("sweep restacks scratchpad after late raise", () => Above(f, a));
+        wm.Execute("movetoworkspace", "1", f);
         foreach (string action in new[] { "togglefloating", "fullscreen" })
         {
             wm.Execute(action, "", b);
@@ -381,6 +447,7 @@ internal static partial class Program
             Check("resize releases cover", () => HyprWin.Rendering.Ghost.Count == 0 && Window.Frame(a) == size);
         }
         var swapFrames = (Window.Frame(a), Window.Frame(b));
+        _last = Window.OuterRect(a); // Z-order changes alone also send WM_WINDOWPOSCHANGED.
         Volatile.Write(ref _count, 0);
         Volatile.Write(ref _sampleWindow, a);
         wm.Execute("swapsplit", "", a);

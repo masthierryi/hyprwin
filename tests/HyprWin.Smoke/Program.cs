@@ -82,7 +82,7 @@ try
     Check("a window that moves itself is put back", () => Tiled(a, b, c, d));
 
     Focus(x);
-    Check("floating windows stay above the focused tiled one", () => ZOrder().IndexOf(dialog) < ZOrder().IndexOf(x));
+    Check("floating windows stay above the focused tiled one", () => GetForegroundWindow() == x && Above(x, dialog, tool));
 
     var monitor = MonitorInfo();
     for (int i = 0; i < 5; i++) // the taskbar gets out of the way by itself, and must do so every time
@@ -91,7 +91,7 @@ try
         Check("SUPER+F covers the whole monitor and the taskbar", () => Window.Frame(x) == Window.ToRect(monitor.Monitor)
             && GetAncestor(WindowFromPoint(new POINT { X = monitor.Monitor.Right / 2, Y = monitor.Monitor.Bottom - 5 }), GA_ROOT) == x);
         Press(Win, 'F');
-        Check("SUPER+F again puts it back", () => Tiled(a, b, c, d) && ZOrder().IndexOf(dialog) < ZOrder().IndexOf(x));
+        Check("SUPER+F again puts it back", () => Tiled(a, b, c, d) && Above(x, dialog, tool));
     }
 
     Focus(dialog);
@@ -317,7 +317,7 @@ try
     Check("SUPER+ALT+S moves a window to the scratchpad", () => IsWindowVisible(y) && Window.Frame(y).X == 60 && Hidden(remaining));
     Press(Win, '1');
     Focus(x);
-    Check("the scratchpad stays above the focused window", () => Tiled(remaining) && ZOrder().IndexOf(y) < ZOrder().IndexOf(x));
+    Check("the scratchpad stays above the focused window", () => Tiled(remaining) && Above(x, y));
     Press(Win, 'S');
     Check("SUPER+S hides it", () => Hidden(y) && Tiled(remaining));
     Press(Win, 'S');
@@ -526,6 +526,19 @@ void Focus(nint hwnd)
         return SetForegroundWindow(hwnd) && GetForegroundWindow() == hwnd;
     }
     Check($"(focus {Window.Info(hwnd).Title})", TryFocus);
+}
+
+static bool Above(nint tile, params nint[] overlays)
+{
+    var order = ZOrder();
+    int index = order.IndexOf(tile);
+    if (index < 0 || !Window.IsShown(tile)) return false;
+    foreach (var hwnd in overlays)
+    {
+        int z = order.IndexOf(hwnd);
+        if (z < 0 || z >= index || !Window.IsShown(hwnd)) return false;
+    }
+    return true;
 }
 
 static List<nint> ZOrder()

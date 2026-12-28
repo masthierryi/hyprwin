@@ -21,7 +21,7 @@ internal sealed unsafe partial class WindowManager
 
     /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
     private const int KeyboardStep = 40;
-    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4, DisplayTimer = 5, SweepTimer = 6, VerifyTimer = 7;
+    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4, DisplayTimer = 5, SweepTimer = 6, VerifyTimer = 7, StackTimer = 8;
     private const uint MouseTimerInterval = 25, SettleTime = 250;
 
     private static readonly (uint Min, uint Max)[] EventRanges =
@@ -127,6 +127,8 @@ internal sealed unsafe partial class WindowManager
         KillTimer(_messageWindow, SessionTimer);
         KillTimer(_messageWindow, DisplayTimer);
         KillTimer(_messageWindow, SweepTimer);
+        KillTimer(_messageWindow, StackTimer);
+        _stackChecks = 0;
         KillTimer(_messageWindow, VerifyTimer);
         _verifying = false;
         _settling = false;
@@ -391,7 +393,8 @@ internal sealed unsafe partial class WindowManager
 
     private void Reconcile()
     {
-        foreach (var hwnd in _windows.Keys.Union(EnumerateWindows()).ToArray())
+        var order = EnumerateWindows();
+        foreach (var hwnd in _windows.Keys.Union(order).ToArray())
         {
             Sync(hwnd);
             if (!_windows.TryGetValue(hwnd, out var w) || w.Hidden || w.Leaving || IsWindowVisible(hwnd) || IsIconic(hwnd)) continue;
@@ -404,6 +407,7 @@ internal sealed unsafe partial class WindowManager
         var foreground = GetForegroundWindow();
         if (foreground != _active) OnForeground(foreground);
         else UpdateInputPolicy(foreground);
+        if (RepairStacking(order)) ScheduleStackCheck();
     }
 
     private static bool IsSameWindow(Session.Entry e, nint hwnd) => e.Matches(hwnd);
@@ -474,6 +478,7 @@ internal sealed unsafe partial class WindowManager
             if (hwnd != GetForegroundWindow()) return;
         }
         _active = hwnd;
+        ScheduleStackCheck();
         if (_windows.TryGetValue(previous, out var old))
         {
             UpdateBorder(old);
@@ -492,42 +497,78 @@ internal sealed unsafe partial class WindowManager
             w.Workspace.LastFocused = hwnd;
             _spaces.Focused = w.Workspace.Output!;
         }
-        if (w.NativeFullscreen || w.Fullscreen || !Restack(w)) UpdateBorder(w);
+        UpdateBorder(w);
         UpdateOpacity(w);
         if (hwnd != previous) _events.Enqueue(new("focus", w.Info with { Title = w.Title }, w.Workspace.Name, hwnd));
     }
 
-    /// <summary>
-    /// Windows raises whatever gets the focus. Puts the scratchpad back on top, then floating windows, then tiled ones.
-    /// </summary>
-    /// <returns>Whether <paramref name="focused"/> itself had to move.</returns>
-    private bool Restack(ManagedWindow focused)
+    // Foreground activation and the resulting raise can arrive on different queues.
+    // Re-read the real order after activation, even if the first snapshot looks right.
+    private int _stackChecks;
+
+    private void ScheduleStackCheck()
     {
-        static int Rank(ManagedWindow w) => (w.Workspace.IsSpecial ? 2 : 0) + (w.Floating ? 1 : 0);
-        var output = OutputOf(focused.Hwnd);
-        var current = EnumerateWindows() // top to bottom
-            .Select(h => _windows.GetValueOrDefault(h)).OfType<ManagedWindow>()
-            .Where(w => w.OnScreen && !w.Sticky && OutputOf(w.Hwnd) == output
-                && (GetWindowLong(w.Hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) // stays on top by itself
-            .ToList();
-        ManagedWindow? above = null;
-        int lowest = -1;
-        bool moved = false;
-        foreach (var w in current.OrderByDescending(Rank).ToList()) // stable, so equal ranks keep their order
+        if (_stackChecks == 0) SetTimer(_messageWindow, StackTimer, 50, 0);
+        _stackChecks = 4;
+    }
+
+    private bool RepairStacking(List<nint> order)
+    {
+        bool requested = false;
+        foreach (var output in _spaces.Outputs)
         {
-            int index = current.IndexOf(w);
-            if (index > lowest) lowest = index;
-            else
+            var clients = _windows.Values.Where(w => w.OnScreen && !w.Sticky && !w.Hidden && !w.Leaving
+                && w.StillExists && OutputOf(w.Hwnd) == output && Window.IsShown(w.Hwnd)).ToDictionary(w => w.Hwnd);
+            if (clients.Count == 0 || clients.Values.Any(w => w.Fullscreen || w.NativeFullscreen)) continue;
+
+            // Scratchpad floats > scratchpad tiles > ordinary floats > ordinary tiles.
+            // Only real windows anchor the order. Borders move independently on the visual thread.
+            List<(nint Hwnd, int Rank, bool Movable)> stack = [];
+            for (int index = 0; index < order.Count; index++)
             {
-                // The border goes first: the window moves asynchronously and then ends up directly above it.
-                nint after = above!.Border.Hwnd != 0 ? above.Border.Hwnd : above.Hwnd;
-                UpdateBorder(w, above: after);
-                SetWindowPos(w.Hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
-                moved |= w == focused;
+                nint hwnd = order[index];
+                int style = GetWindowLong(hwnd, GWL_EXSTYLE);
+                if ((style & WS_EX_TOPMOST) != 0) continue;
+                if (clients.TryGetValue(hwnd, out var w))
+                {
+                    stack.Add((hwnd, (w.Workspace.IsSpecial ? 2 : 0) + (w.Floating ? 1 : 0), true));
+                    nint border = w.Border.Hwnd;
+                    if (border != 0 && IsWindowVisible(border) && order.IndexOf(border) != index + 1)
+                        UpdateBorder(w);
+                    continue;
+                }
+
+                // Palettes are anchors only. Never tile, move or activate them.
+                if ((style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)) != WS_EX_TOOLWINDOW
+                    || !Window.IsShown(hwnd) || OutputOf(hwnd) != output || GetWindowThreadProcessId(hwnd, out uint pid) == 0) continue;
+                nint owner = GetWindow(hwnd, GW_OWNER);
+                if (owner == 0)
+                {
+                    if ((style & WS_EX_NOACTIVATE) == 0 && clients.Values.Any(client => client.Pid == pid))
+                        stack.Add((hwnd, 1, false));
+                }
+                else if (clients.TryGetValue(owner, out var parent) && parent.Pid == pid)
+                    stack.Add((hwnd, parent.Workspace.IsSpecial ? 3 : 1, false));
             }
-            above = w;
+
+            // Walk up from the bottom. Lower only clients above a higher layer, using
+            // the lowest window of that layer, without taking focus or changing size.
+            for (int rank = 0; rank < 3; rank++)
+            {
+                nint anchor = 0;
+                for (int i = stack.Count - 1; i >= 0; --i)
+                {
+                    var item = stack[i];
+                    if (anchor == 0 && item.Rank > rank) anchor = item.Hwnd;
+                    if (anchor == 0 || item.Rank != rank || !item.Movable) continue;
+                    Log.Debug($"Restacking {item.Hwnd:X} below {anchor:X}");
+                    SetWindowPos(item.Hwnd, anchor, 0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+                    requested = true;
+                }
+            }
         }
-        return moved;
+        return requested;
     }
 
     public void OnRawInput(nint input)
@@ -541,6 +582,13 @@ internal sealed unsafe partial class WindowManager
     public void OnTimer(nint id)
     {
         if (!Running) return;
+        if (id == StackTimer)
+        {
+            if (_stackChecks == 0) return;
+            if (--_stackChecks == 0) KillTimer(_messageWindow, StackTimer);
+            if (!_displayGate.Suspended && !_displayGate.Pending) RepairStacking(EnumerateWindows());
+            return;
+        }
         if (_displayGate.Suspended) return;
         if (id == VerifyTimer)
         {
@@ -833,6 +881,7 @@ internal sealed unsafe partial class WindowManager
         SyncPalettes();
         foreach (var w in hide) Leave(w);
         foreach (var w in _windows.Values) UpdateBorder(w);
+        ScheduleStackCheck();
         StartSettling();
     }
 
@@ -1214,7 +1263,7 @@ internal sealed unsafe partial class WindowManager
     }
 
     /// <param name="above">See <see cref="Rendering.BorderWindow.Show"/>.</param>
-    private void UpdateBorder(ManagedWindow w, nint above = 0)
+    private void UpdateBorder(ManagedWindow w)
     {
         if (w.Sticky) return;
         bool fullscreen = w.Fullscreen || IsFullscreen(w);
@@ -1229,7 +1278,7 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         bool active = w.Hwnd == _active;
-        w.Border.Show(above != 0 ? above : w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), (int)Math.Round(CornerRadius * output.Scale),
+        w.Border.Show(w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), (int)Math.Round(CornerRadius * output.Scale),
             (float)Math.Min(1, w.Alpha / opacity), blur, active ? _config.ActiveBorder : _config.InactiveBorder,
             AnimationFor("border", w), active ? AnimationFor("borderangle", w) : null);
     }
