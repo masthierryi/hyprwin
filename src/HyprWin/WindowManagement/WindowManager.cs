@@ -847,6 +847,9 @@ internal sealed unsafe partial class WindowManager
 
     private Workspace? _focusIntent;
 
+    internal static bool RestoreIntentForStray(ManagedWindow w, nint foreground) =>
+        w.Hwnd == foreground && !FollowActivation(w, foreground, w.ActivatedAfterHide);
+
     private void Settle()
     {
         KillTimer(_messageWindow, SettleTimer);
@@ -857,7 +860,7 @@ internal sealed unsafe partial class WindowManager
         var strays = _windows.Values.Where(w => w.Shown && !w.OnScreen && !w.Leaving && IsWindowVisible(w.Hwnd)).ToList();
         var foreground = GetForegroundWindow();
         if (_focusIntent is { Visible: true } intended
-            && (foreground == 0 || strays.Any(w => w.Hwnd == foreground)
+            && (foreground == 0 || strays.Any(w => RestoreIntentForStray(w, foreground))
                 || foreground == GetShellWindow() || !_windows.ContainsKey(foreground) && Window.ClassName(foreground) == "WorkerW"))
             FocusWorkspace(intended);
         _focusIntent = null;

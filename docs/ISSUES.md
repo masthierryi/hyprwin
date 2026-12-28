@@ -20,7 +20,7 @@ The [hosted run for 3aef7c3](https://github.com/masthierryi/hyprwin/actions/runs
 | Open | `open windows are tiled` | Failed in [one animated Server 2022 job](https://github.com/masthierryi/hyprwin/actions/runs/52290579764/job/161712867778). The Windows 10 private fixture checks `tile real windows` and `tiled before IPC` passed. No matching failure on windows-latest. Only animated windows-2022 jobs are now non-blocking. They still run and upload failure logs. |
 | Open | `windows glide to their new place` | Both hosted images still require five distinct real-window positions in 250 ms in the interactive smoke test. The revised private soak checks the thumbnail path’s single real move. |
 | Open | `floating windows stay above the focused tiled one` and `the scratchpad stays above the focused window` | Intermittent [floating](https://github.com/masthierryi/hyprwin/actions/runs/52290579764/job/161712867955) and [scratchpad](https://github.com/masthierryi/hyprwin/actions/runs/52290579764/job/161712868324) stacking failures on windows-latest. |
-| Open | `one that activates itself is followed to its workspace` | [Animated windows-latest](https://github.com/masthierryi/hyprwin/actions/runs/52290579764/job/161712868170) also failed the subsequent withdrawal and switching checks. |
+| Fixed — `confirmed activation outranks pending workspace focus`. Smoke verifies E actually acquired foreground. | `one that activates itself is followed to its workspace` | [Animated windows-latest](https://github.com/masthierryi/hyprwin/actions/runs/52290579764/job/161712868170) also failed the subsequent withdrawal and switching checks. |
 
 Master stack proportions are **Fixed** with `Master_preserves_resized_stack_shares_through_open_and_close`.
 

@@ -245,6 +245,10 @@ internal static partial class Program
         Check("a departing client cannot retake its workspace", () =>
             !WindowManager.FollowActivation(recent, b) && WindowManager.FollowActivation(recent, b, activatedAfterHide: true)
             && !WindowManager.FollowActivation(recent, a, activatedAfterHide: true));
+        recent.ActivatedAfterHide = true;
+        Check("confirmed activation outranks pending workspace focus", () => !WindowManager.RestoreIntentForStray(recent, b));
+        recent.ActivatedAfterHide = false;
+        Check("departing foreground still restores workspace focus", () => WindowManager.RestoreIntentForStray(recent, b));
         var restricted = new WindowManager(config, target, _ => { }, Journal, h => h == a);
         restricted.Start();
         try

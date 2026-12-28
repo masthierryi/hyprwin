@@ -303,7 +303,7 @@ try
     SetWindowPos(e, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     Check("a hidden window that shows itself is hidden again", () => Hidden(e, y) && Tiled(remaining));
     SetWindowPos(e, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    SetForegroundWindow(e);
+    Focus(e);
     Check("one that activates itself is followed to its workspace", () => Tiled(e, y) && Hidden(remaining) && GetForegroundWindow() == e);
     ShowWindowAsync(e, SW_HIDE); // like closing to the tray
     Check("a window that hides itself leaves the layout", () => Window.Frame(y).Width == monitor.Work.Right - 20);
