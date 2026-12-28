@@ -12,10 +12,12 @@ public class ShortcutTests
         var state = new ShortcutState();
         state.Key((uint)win, up: false);
         Assert.Equal(Modifiers.Super, state.Pressed);
-        // The hook posts the mask on button down, while Win is still physically down.
-        Assert.Equal(0xA2, state.MouseMenuMask); // VK_LCONTROL, never an unassigned VK or Win itself
-        state.Key((uint)win, up: true);
+        // The shell must see a non-modifier even when both mouse events are swallowed.
+        Assert.Equal(0x87, state.BeginMouseGesture()); // VK_F24
+        Assert.True(state.Key((uint)win, up: false)); // repeat would re-arm Start
+        Assert.False(state.Key((uint)win, up: true));
         Assert.Equal(Modifiers.None, state.Pressed);
+        Assert.False(state.Key((uint)win, up: false)); // next bare Win tap
     }
 
     [Fact]
@@ -24,7 +26,7 @@ public class ShortcutTests
         var state = new ShortcutState();
         state.Key(0x5B, up: false);
         state.Key(0xA2, up: false);
-        Assert.NotEqual(0xA2, state.MouseMenuMask);
+        Assert.Equal(0xE8, state.BeginMouseGesture());
     }
 
     [Theory]

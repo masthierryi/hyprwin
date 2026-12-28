@@ -5,6 +5,7 @@ public sealed class ShortcutState
 {
     private const int VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
     private readonly bool[] _down = new bool[256];
+    private bool _winGesture;
     public HashSet<uint> Swallowed { get; } = [];
 
     // The manager changes policy. Only the hook thread touches key state. Publish
@@ -28,6 +29,7 @@ public sealed class ShortcutState
         {
             // A secure desktop can consume releases without delivering any hook events.
             Array.Clear(_down);
+            _winGesture = false;
             Swallowed.Clear();
             _observed = generation;
         }
@@ -36,14 +38,24 @@ public sealed class ShortcutState
 
     public bool Accepts(int generation) => (generation & 1) == 0 && generation == Volatile.Read(ref _generation);
 
-    public void Key(uint vk, bool up)
+    /// <returns>True only for a repeat of the Win key that started a consumed gesture.</returns>
+    public bool Key(uint vk, bool up)
     {
+        if (_winGesture && vk is VK_LWIN or VK_RWIN && !up && _down[vk]) return true;
         if (vk < 256) _down[vk] = !up;
+        if (!_down[VK_LWIN] && !_down[VK_RWIN]) _winGesture = false;
+        return false;
     }
 
-    // Windows 10 can treat Win plus a swallowed mouse click and VK_UNASSIGNED as
-    // a bare Win press. Only tap Ctrl for Win alone, never over another modifier.
-    public ushort MouseMenuMask => Pressed == Modifiers.Super ? (ushort)0xA2 : (ushort)0xE8;
+    // A Ctrl tap leaves only modifier transitions in the shell's input stream.
+    // Use a real non-modifier for Win gestures, without changing either modifier.
+    public const ushort GestureMask = 0x87; // VK_F24
+    public ushort BeginMouseGesture()
+    {
+        if (Pressed != Modifiers.Super) return 0xE8;
+        _winGesture = true;
+        return GestureMask;
+    }
 
     public Modifiers Pressed =>
         (_down[VK_LWIN] || _down[VK_RWIN] ? Modifiers.Super : 0)

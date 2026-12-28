@@ -123,10 +123,10 @@ internal sealed unsafe class InputHook : IDisposable
                 {
                     case MaskStart:
                         if (!_keys.Accepts((int)message.LParam)) break;
-                        // Never intercept or replay Win-up. Send both halves in one batch,
-                        // outside the hook, and leave a physically held Ctrl alone.
+                        // Never intercept or replay Win-up. Do not deliver a late F24
+                        // to an app after Win-up, or release a physically held key.
                         ushort mask = (ushort)message.WParam;
-                        if (mask == 0xA2 && (_keys.Pressed != Modifiers.Super || GetAsyncKeyState(0x11) < 0)) break;
+                        if (mask == ShortcutState.GestureMask && (_keys.Pressed != Modifiers.Super || GetAsyncKeyState(mask) < 0)) break;
                         if (SendKeys(OwnInput, (mask, false), (mask, true)) == 1)
                             SendKeys(OwnInput, (mask, true));
                         break;
@@ -177,7 +177,7 @@ internal sealed unsafe class InputHook : IDisposable
         int generation = _keys.BeginInput();
         if (!_keys.Accepts(generation)) return CallNextHookEx(0, code, wParam, lParam);
         bool up = (uint)wParam is WM_KEYUP or WM_SYSKEYUP;
-        _keys.Key(key->VkCode, up);
+        if (_keys.Key(key->VkCode, up)) return 1;
         if (!up && _keys.Pressed == _bindings.Config.ModKey) PostThreadMessage(_threadId, SampleTarget, 0, 0);
         if (up)
             return _keys.Swallowed.Remove(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
@@ -253,7 +253,7 @@ internal sealed unsafe class InputHook : IDisposable
             hwnd = 0;
         }
         if (message == WM_MBUTTONDOWN && !tiled || message == WM_RBUTTONDOWN && !resize) return false;
-        PostThreadMessage(_threadId, MaskStart, _keys.MouseMenuMask, generation);
+        PostThreadMessage(_threadId, MaskStart, _keys.BeginMouseGesture(), generation);
         if (wheel)
         {
             int steps = bindings.Wheel.Add((short)(mouse.MouseData >> 16), mouse.Time);
