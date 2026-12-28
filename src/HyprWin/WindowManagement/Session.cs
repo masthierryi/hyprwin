@@ -53,8 +53,11 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         try
         {
             if (File.Exists(path) && JsonSerializer.Deserialize<Session>(File.ReadAllText(path)) is { Visible: not null, Windows: not null } session)
-                return session with { Visible = session.Visible.Where(n => Workspace.IsName(n) && n != Workspace.SpecialName).ToList(),
-                    Windows = session.Windows.Where(w => w is { Hwnd: not 0, Pid: > 0 }).ToList() };
+                return session with
+                {
+                    Visible = session.Visible.Where(n => Workspace.IsName(n) && n != Workspace.SpecialName).ToList(),
+                    Windows = session.Windows.Where(w => w is { Hwnd: not 0, Pid: > 0 }).ToList()
+                };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -94,8 +97,12 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
             if (w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0) Win32.Layered.Remove(hwnd);
             bool restored = w.Original?.Restore(hwnd, w.Hidden) == true;
             bool visible = !w.Hidden || restored || IsWindowVisible(hwnd) || ShowWindowAsync(hwnd, SW_SHOWNA);
-            windows[i] = w with { Hidden = !visible, Original = restored ? null : w.Original,
-                Layered = w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0 };
+            windows[i] = w with
+            {
+                Hidden = !visible,
+                Original = restored ? null : w.Original,
+                Layered = w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
+            };
             if (windows[i] != w) count++;
         }
         if (count > 0) (session with { Windows = windows }).Save(path);

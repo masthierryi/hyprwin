@@ -80,7 +80,8 @@ internal static partial class Program
             var hwnd = CreateWindowEx(style, "HyprWinFixture", name, 0x10CF0000, offset, offset, 420, 320, 0, 0, GetModuleHandle(0), 0);
             result.SetResult(hwnd);
             RunMessageLoop();
-        }) { IsBackground = true }.Start();
+        })
+        { IsBackground = true }.Start();
         return result.Task.Result;
     }
 

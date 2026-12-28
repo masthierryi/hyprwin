@@ -289,7 +289,7 @@ internal sealed unsafe partial class WindowManager
             var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && IsSameWindow(e, hwnd));
             var effects = _config.EffectsFor(info);
             w = _windows[hwnd] = new ManagedWindow(hwnd, pid, info, ChooseWorkspace(hwnd, effects, saved))
-                { Floating = saved?.Floating ?? kind == WindowKind.Float, Effects = effects };
+            { Floating = saved?.Floating ?? kind == WindowKind.Float, Effects = effects };
             if (!w.Floating && saved is null && effects.Pseudo) w.PseudoSize = w.NaturalSize;
             if (!w.Floating && saved?.PseudoSize is { Width: > 0 and <= 65535, Height: > 0 and <= 65535 } size) w.PseudoSize = size;
             if (w.Floating && (saved?.Pinned ?? effects.Pin) && !w.Workspace.IsSpecial) w.Pin = OutputOf(hwnd);

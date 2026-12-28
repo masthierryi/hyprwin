@@ -212,8 +212,11 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
                 || !roots.Remove(s.First, out var a) || !roots.Remove(s.Second, out var b)) return false;
             int depth = Math.Max(a.Depth, b.Depth) + 1;
             if (depth > 256) return false;
-            var split = new Node { First = a.Node, Second = b.Node, Ratio = s.Ratio,
-                SideBySide = s.SideBySide, Manual = s.Manual, Placed = true };
+            var split = new Node
+            {
+                First = a.Node, Second = b.Node, Ratio = s.Ratio,
+                SideBySide = s.SideBySide, Manual = s.Manual, Placed = true
+            };
             a.Node.Parent = b.Node.Parent = split;
             roots.Add(s.First, (split, depth));
         }

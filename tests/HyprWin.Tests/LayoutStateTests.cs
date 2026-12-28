@@ -60,7 +60,7 @@ public class LayoutStateTests
         Assert.Null((state with { Order = [3, 3] }).Restore(config, [3, 4]));
         Assert.Null((state with { Splits = [new(3, 3, true, true, 0.25)] }).Restore(config, [3, 4]));
         Assert.Null((state with { Splits = [new(3, 4, true, true, double.NaN)] }).Restore(config, [3, 4]));
-        Assert.Null(new LayoutState(LayoutType.Master, [1, 2, 3, 4], Lines: new() { [2] = .8, [3] = .2 }).Restore(config, [1,2,3,4]));
+        Assert.Null(new LayoutState(LayoutType.Master, [1, 2, 3, 4], Lines: new() { [2] = .8, [3] = .2 }).Restore(config, [1, 2, 3, 4]));
     }
 
     [Theory]

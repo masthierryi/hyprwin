@@ -370,7 +370,8 @@ nint Open(string title, uint style, int at, uint exStyle = 0)
     {
         created.SetResult(CreateWindowEx(exStyle, "HyprWinSmoke", title, style | WS_VISIBLE, at, at, 500, 400, 0, 0, GetModuleHandle(0), 0));
         RunMessageLoop();
-    }) { IsBackground = true }.Start();
+    })
+    { IsBackground = true }.Start();
     return created.Task.Result;
 }
 
