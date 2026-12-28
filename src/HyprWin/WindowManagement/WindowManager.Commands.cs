@@ -123,7 +123,7 @@ internal sealed unsafe partial class WindowManager
     }
 
     /// <summary>Commands only ever act on windows we manage, so never on the taskbar, desktop or other shell windows.</summary>
-    private ManagedWindow? Active() => _windows.GetValueOrDefault(GetForegroundWindow()) is { OnScreen: true, Sticky: false } w ? w : null;
+    private ManagedWindow? Active() => _windows.GetValueOrDefault(GetForegroundWindow()) is { OnScreen: true, Sticky: false, NativeFullscreen: false } w ? w : null;
 
     private void MoveFocus(Direction direction)
     {

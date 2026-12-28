@@ -221,6 +221,14 @@ internal static partial class Program
         }
         var left = Window.Frame(a);
         var right = Window.Frame(b);
+        var screen = wm.FocusedOutput()!.Place.Bounds;
+        void PlaceA(Rect r) => SetWindowPos(a, 0, r.X, r.Y, r.Width, r.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        var beforeGame = Window.OuterRect(a);
+        PlaceA(screen);
+        Check("native fullscreen frees slot without moving game", () =>
+            Window.OuterRect(a) == screen && Window.Frame(b).X == left.X && Window.Frame(b).Right == right.Right);
+        PlaceA(beforeGame);
+        Check("leaving native fullscreen restores split", () => Window.Frame(a) == left && Window.Frame(b) == right);
         Drag(a, Center(left), Center(right), false);
         Check("drop swaps both tiles", () => Window.Frame(a) == right && Window.Frame(b) == left);
         Drag(a, Center(right), Center(right.Moved(-50, 0)), true);

@@ -57,6 +57,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public bool OnScreen => Shown && (Sticky || (Workspace.Visible && (Group is null || Group.Active == this)));
 
     /// <summary>We made it cover the monitor. Apps that do so themselves (F11) are detected separately.</summary>
+    public bool NativeFullscreen { get; set; }
     public bool Fullscreen { get; set; }
 
     /// <summary>Where the layout wants the window. Only meaningful while it is tiled or fullscreen.</summary>

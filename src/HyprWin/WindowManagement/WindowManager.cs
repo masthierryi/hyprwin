@@ -330,6 +330,27 @@ internal sealed unsafe partial class WindowManager
             if (w.Hidden && IsWindowVisible(hwnd)) StartSettling();
             return;
         }
+        bool native = shown && IsFullscreen(w);
+        if (w.NativeFullscreen != native)
+        {
+            w.NativeFullscreen = native;
+            w.Motion = null;
+            if (native)
+            {
+                if (_gesture?.Window == w) CancelGesture();
+                w.Fade = null;
+                SetAlpha(w, 1);
+                if (w.Layer is LayerState.Ready or LayerState.Pending) RemoveLayer(w);
+            }
+            else { UpdateLayer(w); UpdateOpacity(w); }
+            if (w.Tiled)
+            {
+                w.Workspace.Suspend(hwnd, native || !shown);
+                _dirty.Add(w.Workspace);
+            }
+            if (hwnd == GetForegroundWindow()) UpdateInputPolicy(hwnd);
+            UpdateBorder(w);
+        }
         if (w.Shown == shown) return;
 
         Log.Debug($"{w} {(shown ? "shown" : "hidden")}");
@@ -349,7 +370,7 @@ internal sealed unsafe partial class WindowManager
         {
             if (w.Tiled)
             {
-                w.Workspace.Suspend(hwnd, false);
+                w.Workspace.Suspend(hwnd, native);
                 _dirty.Add(w.Workspace);
             }
             else if (!w.Floating) Tile(w);
@@ -407,8 +428,19 @@ internal sealed unsafe partial class WindowManager
     private void UpdateInputPolicy(nint hwnd)
     {
         if (_input is null) return;
-        _input.Passthrough = _windows.TryGetValue(hwnd, out var window) ? window.Effects.Passthrough
-            : hwnd != 0 && _config.WindowRules.Any(r => r.Passthrough) && _config.EffectsFor(Window.Info(hwnd)).Passthrough;
+        bool pass = false;
+        if (_windows.TryGetValue(hwnd, out var window))
+            pass = window.Effects.Passthrough || window.NativeFullscreen || window.Sticky;
+        else if (hwnd != 0 && Window.ClassName(hwnd) is not ("WorkerW" or "Progman" or "Shell_TrayWnd"))
+            pass = OutputOf(hwnd)?.Bounds == Window.OuterRect(hwnd)
+                || _restricted(hwnd)
+                || (_config.WindowRules.Any(r => r.Passthrough) && _config.EffectsFor(Window.Info(hwnd)).Passthrough);
+        if (pass && !_input.Passthrough)
+        {
+            EndGesture();
+            _dragged = 0;
+        }
+        _input.Passthrough = pass;
     }
 
     private void OnForeground(nint hwnd)
@@ -433,7 +465,7 @@ internal sealed unsafe partial class WindowManager
             w.Workspace.LastFocused = hwnd;
             _spaces.Focused = w.Workspace.Output!;
         }
-        if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
+        if (w.NativeFullscreen || w.Fullscreen || !Restack(w)) UpdateBorder(w);
         UpdateOpacity(w);
         if (hwnd != previous) _events.Enqueue(new("focus", w.Info with { Title = w.Title }, w.Workspace.Name, hwnd));
     }
@@ -554,7 +586,7 @@ internal sealed unsafe partial class WindowManager
     {
         Sync(w.Hwnd);
         if (_windows.GetValueOrDefault(w.Hwnd) != w) return;
-        if (w.OnScreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged && _gesture?.Window != w && w.Motion is null)
+        if (w.OnScreen && !w.NativeFullscreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged && _gesture?.Window != w && w.Motion is null)
         {
             if (IsZoomed(w.Hwnd)) w.Corrections = 0;
             else if (w.Corrections < MaxCorrections && Window.Frame(w.Hwnd) != w.Target)
@@ -852,7 +884,7 @@ internal sealed unsafe partial class WindowManager
         nint anchor = near != 0 ? near : w.Workspace.LastFocused;
         if (w.Opening && layout is DwindleLayout dwindle) dwindle.Open(w.Hwnd, anchor);
         else layout.Add(w.Hwnd, anchor);
-        if (!w.Shown) w.Workspace.Suspend(w.Hwnd, true);
+        if (!w.Shown || w.NativeFullscreen) w.Workspace.Suspend(w.Hwnd, true);
         _dirty.Add(w.Workspace);
     }
 
@@ -988,7 +1020,7 @@ internal sealed unsafe partial class WindowManager
 
     /// <summary>The app made itself fullscreen (F11, video, game).</summary>
     private bool IsFullscreen(ManagedWindow w) =>
-        OutputOf(w.Hwnd) is { } output && output.Bounds != w.Requested && Window.OuterRect(w.Hwnd) == output.Bounds;
+        !w.Fullscreen && OutputOf(w.Hwnd) is { } output && output.Bounds != w.Requested && Window.OuterRect(w.Hwnd) == output.Bounds;
 
     private static void Restore(ManagedWindow w)
     {

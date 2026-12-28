@@ -274,7 +274,7 @@ internal sealed unsafe partial class WindowManager
     // ---- Opacity ------------------------------------------------------------------------------
 
     private double OpacityOf(ManagedWindow w) =>
-        w.Fullscreen ? 1
+        w.Fullscreen || w.NativeFullscreen ? 1
         : w.Effects.Opacity
             ?? (w.Hwnd == _active ? _config.ActiveOpacity : _config.InactiveOpacity);
 
@@ -288,7 +288,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Gives the window the layered style if any setting needs it, or takes it away again.</summary>
     private void UpdateLayer(ManagedWindow w)
     {
-        if (w.Sticky) return;
+        if (w.Sticky || w.NativeFullscreen) return;
         bool rule = w.Effects.Opacity < 1;
         bool wanted = rule || _config.ActiveOpacity < 1 || _config.InactiveOpacity < 1
             || AnimationFor("fade", w) is not null || AnimationFor("workspaces", w) is not null;
