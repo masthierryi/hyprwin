@@ -11,6 +11,7 @@ public sealed class PointerDrag(Rect frame, int startX, int startY, int threshol
     private int _lastX = startX, _lastY = startY;
 
     public bool Started { get; private set; }
+    public (int X, int Y) Delta => (_lastX - _origin.X, _lastY - _origin.Y);
 
     public bool Advance(int x, int y, out int dx, out int dy)
     {
@@ -23,13 +24,24 @@ public sealed class PointerDrag(Rect frame, int startX, int startY, int threshol
         return true;
     }
 
-    public Rect Position(bool resize, int minimum)
+    public Rect Position(bool resize, int minimum, Rect? bounds = null)
     {
-        int x = _lastX - _origin.X, y = _lastY - _origin.Y;
+        var (x, y) = Delta;
         if (!resize) return frame.Moved(x, y);
-        int width = Math.Max(Math.Min(frame.Width, minimum), frame.Width + (_left ? -x : x));
-        int height = Math.Max(Math.Min(frame.Height, minimum), frame.Height + (_top ? -y : y));
-        return new(_left ? frame.Right - width : frame.X, _top ? frame.Bottom - height : frame.Y, width, height);
+        bool left = _left, top = _top;
+        if (bounds is { } area)
+        {
+            // Mirror Resize's opposite-edge rule without changing the live layout.
+            left = frame.X > area.X && (left || frame.Right >= area.Right);
+            top = frame.Y > area.Y && (top || frame.Bottom >= area.Bottom);
+            if (!left && frame.Right >= area.Right) x = 0;
+            if (!top && frame.Bottom >= area.Bottom) y = 0;
+            x = left ? Math.Max(x, area.X - frame.X) : Math.Min(x, area.Right - frame.Right);
+            y = top ? Math.Max(y, area.Y - frame.Y) : Math.Min(y, area.Bottom - frame.Bottom);
+        }
+        int width = Math.Max(Math.Min(frame.Width, minimum), frame.Width + (left ? -x : x));
+        int height = Math.Max(Math.Min(frame.Height, minimum), frame.Height + (top ? -y : y));
+        return new(left ? frame.Right - width : frame.X, top ? frame.Bottom - height : frame.Y, width, height);
     }
 
     public bool Resize(ILayout layout, nint hwnd, int dx, int dy)

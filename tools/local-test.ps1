@@ -95,6 +95,7 @@ try {
             }
         }
         Invoke-TestStage idle $desktop @('--idle')
+        Invoke-TestStage preview $desktop @('--preview')
         Invoke-TestStage soak $desktop @('--soak', "$SoakSeconds") ($SoakSeconds + 75)
     }
 }

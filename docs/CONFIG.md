@@ -286,7 +286,7 @@ animation("borderangle", { enabled = true, duration = 5000 })
 Each has `enabled`, `duration` in milliseconds and `curve`. The curves are `linear`, `almostLinear`, `easeOutQuint`,
 `easeInOutCubic`, `quick`, and your own: `curve(name, { x1, y1, x2, y2 })` takes the same numbers as `cubic-bezier` in CSS.
 
-Drag updates track the pointer directly. Window animation resumes on drop. When `animations` is unset,
+Win+right drag moves an outline. Releasing the button commits one layout change. When `animations` is unset,
 changes to the Windows animation setting take effect while HyprWin runs.
 
 If a program flickers, turns black or resizes slowly, give it `windowrule("noanimation", ...)`. Without opacity

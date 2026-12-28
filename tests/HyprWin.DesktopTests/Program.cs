@@ -28,6 +28,7 @@ internal static partial class Program
     {
         if (args.Length == 0) return PrivateDesktop.Run();
         if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
+        if (args is ["--preview"]) return PrivateDesktop.Run("--preview");
         if (args is ["--ipc", "still" or "animations"]) return PrivateDesktop.Run($"--{args[1]}");
         if (args is ["--soak", var duration] && int.TryParse(duration, out int seconds) && seconds is >= 1 and <= 7200)
             return PrivateDesktop.Run("--motion", seconds);
@@ -52,6 +53,7 @@ internal static partial class Program
             nint target = CreateWindowEx(0, "HyprWinFixture", "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
             MainThread.Start(target);
             if (args[0] == "--idle") { TestIdle(target); return 0; }
+            if (args[0] == "--preview") { TestPreview(target); return 0; }
             Test(target, args[1]);
             return 0;
         }
@@ -156,6 +158,42 @@ internal static partial class Program
             throw new Exception("oversized request accepted");
         if (!Ask("windows").Contains($"\"groupActive\":{active}") || !Ask("monitors").Contains("\"workArea\""))
             throw new Exception("missing IPC response fields");
+    }
+
+    private static void TestPreview(nint target)
+    {
+        nint a = Open("Preview A", 50), b = Open("Preview B", 100);
+        var config = new Config { Animations = false, FocusFollowsMouse = false, SplitDirection = SplitDirection.Right };
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        Check("two preview tiles", () => Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X);
+        if (Window.Frame(a).X > Window.Frame(b).X) (a, b) = (b, a);
+        var left = Window.Frame(a);
+        var right = Window.Frame(b);
+        int writes = 0;
+        TraceWrite = (name, hwnd) =>
+        {
+            if (name == "SetWindowPos" && (hwnd == a || hwnd == b)) Interlocked.Increment(ref writes);
+        };
+        try
+        {
+            wm.OnPointer(new(a, Center(left), WM_RBUTTONDOWN));
+            for (int i = 1; i <= 32; i++)
+            {
+                wm.TrackGesture(Center(left.Moved(i * 2, 0)));
+                wm.OnTimer(0);
+            }
+            if (writes != 0 || Window.Frame(a) != left || Window.Frame(b) != right)
+                throw new Exception($"Resize wrote to the clients {writes} times before release");
+            wm.OnPointer(new(0, Center(left.Moved(64, 0)), WM_RBUTTONUP));
+            Check("divider commits once per tile", () => writes == 2 && Window.Frame(a).Right == left.Right + 64
+                && Window.Frame(b).X == right.X + 64);
+            wm.OnPointer(new(a, Center(left), WM_RBUTTONDOWN));
+            wm.TrackGesture(Center(left.Moved(-60, 0)));
+            wm.OnPointer(new(0, default, WM_CANCELMODE));
+            Check("cancel discards preview", () => writes == 2 && Window.Frame(a).Right == left.Right + 64);
+        }
+        finally { TraceWrite = null; }
     }
 
     private static void TestIdle(nint target)
@@ -471,11 +509,10 @@ internal static partial class Program
             wm.OnPointer(new(a, Center(size), WM_RBUTTONDOWN));
             wm.TrackGesture(Center(size.Moved(-20, 0)));
             wm.OnTimer(0);
-            // Keep the synthetic cursor fixed. The private desktop has no physical cursor.
-            bool covered = SpinWait.SpinUntil(() => HyprWin.Rendering.Ghost.Count != 0, 500);
-            if (!covered) throw new Exception("resize thumbnail missing");
+            if (HyprWin.Rendering.Ghost.Count != 0 || Window.Frame(a) != size)
+                throw new Exception("resize preview touched the source");
             wm.OnPointer(new(0, Center(size), WM_RBUTTONUP));
-            Check("resize releases cover", () => HyprWin.Rendering.Ghost.Count == 0 && Window.Frame(a) == size);
+            Check("returning the preview to origin is a no-op", () => HyprWin.Rendering.Ghost.Count == 0 && Window.Frame(a) == size);
         }
         var swapFrames = (Window.Frame(a), Window.Frame(b));
         _last = Window.OuterRect(a); // Z-order changes alone also send WM_WINDOWPOSCHANGED.

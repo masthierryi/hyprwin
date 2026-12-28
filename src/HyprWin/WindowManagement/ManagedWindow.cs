@@ -116,8 +116,6 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public Fade? Fade { get; set; }
 
     /// <summary>Hidden as far as we are concerned, but still fading out.</summary>
-    public Ghost? ResizeCover { get; set; }
-    public Rect ResizeTarget { get; set; }
     public bool Leaving { get; set; }
 
     /// <summary>Where a floating window belongs while it slides away.</summary>

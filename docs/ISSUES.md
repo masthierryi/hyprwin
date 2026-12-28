@@ -18,6 +18,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Thumbnail aspect.** The 1920×1080 to 3840×1080 case failed with the full source. The DWM path now centers a 1920×540 crop while expanding to 2× width, then shows the entire repainted client at landing. Narrowing crops the sides instead. This keeps proportions and one real resize, with temporary loss of edge content. Check titles, corners and the transition back to full content on real apps.
 
+**Resize preview.** Before the fix the `--preview` fixture counted 62 client writes for 32 pointer samples before release. The new outline leaves both clients and split ratios alone. The private check passed zero writes until release, a single resize per tile with animations off and no resize on cancellation. With animations enabled, release starts normal motion. Check slow apps, the nearest corner and the opposite inner divider at a screen edge.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

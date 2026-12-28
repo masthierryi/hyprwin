@@ -35,16 +35,7 @@ internal sealed unsafe partial class WindowManager
     private bool MoveToTarget(ManagedWindow w)
     {
         if (w.Leaving) return true;
-        if (_gesture is { Drag.Started: true } gesture && w.Workspace == gesture.Window.Workspace)
-        {
-            if (!gesture.Resize && w == gesture.Window) return true;
-            if (gesture.Resize)
-            {
-                w.Motion = null;
-                if (w.ResizeCover == null) UpdateMargins(w);
-                return CoverResize(w, w.Target) || Position(w);
-            }
-        }
+        if (_gesture is { Drag.Started: true } gesture && w == gesture.Window) return true;
         if (w.Motion?.To == w.Target && AnimationFor("windows", w) is not null) return true;
         bool opening = w.Opening;
         w.Opening = false;
@@ -227,15 +218,6 @@ internal sealed unsafe partial class WindowManager
             else EndGesture();
         }
         bool active = _gesture is not null;
-        if (_gesture?.Resize == true)
-            foreach (var w in _windows.Values)
-                if (w.ResizeCover is { } cover)
-                {
-                    if (cover.Failed) { Request(w, w.ResizeTarget); continue; }
-                    if (cover.Ready) cover.Hide(Byte(w.Alpha));
-                    cover.Publish(w.ResizeTarget, Byte(w.Alpha));
-                    w.Border.Move(w.ResizeTarget, 1);
-                }
         foreach (var w in _windows.Values)
         {
             if (w.Motion is null && w.Fade is null) continue;
@@ -398,7 +380,7 @@ internal sealed unsafe partial class WindowManager
     private static void SetAlpha(ManagedWindow w, double alpha)
     {
         if (w.Layer is LayerState.None or LayerState.Refused) return;
-        if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true && w.ResizeCover?.Hidden != true)
+        if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true)
         {
             byte wanted = Byte(alpha);
             if (wanted != Byte(w.Alpha) || !GetLayeredWindowAttributes(w.Hwnd, out _, out var actual, out var flags)

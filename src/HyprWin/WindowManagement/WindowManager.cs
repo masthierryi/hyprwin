@@ -443,7 +443,6 @@ internal sealed unsafe partial class WindowManager
         Log.Info($"Closed {w}");
         _events.Enqueue(new("window_close", w.Info with { Title = w.Title }, w.Workspace.Name, w.Hwnd));
         Untile(w);
-        w.ResizeCover?.Dispose();
         w.Motion = null;
         w.Border.Dispose();
         _windows.Remove(w.Hwnd);
