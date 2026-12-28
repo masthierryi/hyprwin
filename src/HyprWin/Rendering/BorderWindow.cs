@@ -98,7 +98,7 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
 /// The coloured frame around a window: a click-through window of ours, kept directly beneath it. It has no bitmap of
 /// its own. Windows' compositor draws the shapes on the GPU, and runs the colour animations without our help.
 /// </summary>
-internal sealed unsafe class CompositionBorder : IDisposable
+internal sealed unsafe partial class CompositionBorder : IDisposable
 {
     private const string ClassName = "HyprWinBorder";
     private const int Stops = 13; // every gradient is resampled to this, so that any two can blend into each other
@@ -163,6 +163,25 @@ internal sealed unsafe class CompositionBorder : IDisposable
     /// <summary>The handle while it is on screen, else 0.</summary>
     public nint Hwnd => _visible ? _hwnd : 0;
 
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
+    [LibraryImport("gdi32.dll")]
+    private static partial int CombineRgn(nint result, nint outer, nint inner, int mode);
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowRgn(nint hwnd, nint region, int redraw);
+
+    // A preview sits above the clients. Exclude the entire interior from its HWND.
+    private bool ClipPreview(int width, int height, int size)
+    {
+        nint ring = CreateRectRgn(0, 0, width, height);
+        nint hole = CreateRectRgn(size, size, width - size, height - size);
+        bool applied = ring != 0 && hole != 0 && CombineRgn(ring, ring, hole, 4) != 0
+            && SetWindowRgn(_hwnd, ring, 0) != 0; // Windows owns the ring on success
+        if (!applied && ring != 0) DeleteObject(ring);
+        if (hole != 0) DeleteObject(hole);
+        return applied;
+    }
+
     /// <param name="above">The window directly above the border: normally the one being framed.</param>
     /// <param name="radius">Corner radius of the window being framed.</param>
     /// <param name="change">How to blend into new colours. Null to switch at once.</param>
@@ -172,6 +191,7 @@ internal sealed unsafe class CompositionBorder : IDisposable
         int width = frame.Width + 2 * size, height = frame.Height + 2 * size;
         if (_shape != (width, height, size, radius))
         {
+            if (above == 0 && !ClipPreview(width, height, size)) { Hide(); return; }
             _shape = (width, height, size, radius);
             // One pixel wider, reaching under the window, so that no gap shows at its smoothed corners.
             float thickness = size + 1;

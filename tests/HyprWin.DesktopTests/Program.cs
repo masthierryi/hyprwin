@@ -173,6 +173,13 @@ internal static partial class Program
             throw new Exception("missing IPC response fields");
     }
 
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowRgn(nint hwnd, nint region);
+    [LibraryImport("gdi32.dll")]
+    private static partial int PtInRegion(nint region, int x, int y);
+
     private static void TestPreview(nint target)
     {
         nint a = Open("Preview A", 50), b = Open("Preview B", 100);
@@ -183,6 +190,18 @@ internal static partial class Program
         if (Window.Frame(a).X > Window.Frame(b).X) (a, b) = (b, a);
         var left = Window.Frame(a);
         var right = Window.Frame(b);
+        using (var preview = new HyprWin.Rendering.BorderWindow())
+        {
+            preview.Show(0, left, 3, 0, 1, false, config.ActiveBorder, null, null);
+            Check("preview visible", () => preview.Hwnd != 0);
+            nint region = CreateRectRgn(0, 0, 0, 0);
+            try
+            {
+                Check("preview contains only an outline", () => GetWindowRgn(preview.Hwnd, region) == 3
+                    && PtInRegion(region, 1, 50) != 0 && PtInRegion(region, 50, 50) == 0, 300);
+            }
+            finally { DeleteObject(region); }
+        }
         int writes = 0;
         TraceWrite = (name, hwnd) =>
         {

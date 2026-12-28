@@ -68,7 +68,7 @@ https://github.com/LGUG2Z/komorebi/blob/master/komorebi/src/animation/ghost.rs
   https://github.com/LGUG2Z/komorebi/commit/1a36f398
 - Every ghost lands on its own, with a timeout. None may stay on screen.
   https://github.com/LGUG2Z/komorebi/commit/365d705c
-- Cover windows that repaint badly during a drag resize.
+- Win+move and resize previews have a hollow outline with no dimming or backdrop.
   https://github.com/LGUG2Z/komorebi/commit/2560ee63
 - An interrupted animation continues from its current position and speed.
 - If hiding or thumbnails fail, move the real window as today.
