@@ -164,6 +164,20 @@ internal static partial class Program
             for (int i = 0; i < 2; i++) border.Show(0, new(0, 0, 100, 100), 3, 0, 1, false, config.ActiveBorder, null, null);
             Check("composition failure disables only this visual", () => border.Hwnd == 0 && attempts == 1);
         }
+        // No global input. Simulate raw input after Windows silently dropped one hook.
+        using (var hooks = new HyprWin.Input.InputHook(config, _ => { }, _ => { }))
+        {
+            foreach (bool keyboard in new[] { true, false })
+            {
+                var before = hooks.Handles;
+                if (!UnhookWindowsHookEx(keyboard ? before.Keyboard : before.Mouse)) throw new Exception("unhook failed");
+                hooks.ObserveRaw(keyboard, Environment.TickCount);
+                Check("raw input triggers hook repair", () => hooks.Handles != before && hooks.Handles is (not 0, not 0));
+                var after = hooks.Handles;
+                Thread.Sleep(600);
+                if (hooks.Handles != after) throw new Exception("reinstalled twice at idle");
+            }
+        }
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
         Check("tile real windows", () => Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X);

@@ -73,6 +73,10 @@ internal sealed unsafe partial class WindowManager
     {
         if (Running) return;
         Running = true;
+        var devices = stackalloc RAWINPUTDEVICE[2];
+        devices[0] = new() { Page = 1, Usage = 2, Flags = 0x100, Target = _messageWindow };
+        devices[1] = new() { Page = 1, Usage = 6, Flags = 0x100, Target = _messageWindow };
+        if (RegisterRawInputDevices(devices, 2, sizeof(RAWINPUTDEVICE)) == 0) Log.Warn("Raw input watchdog unavailable");
         _input = new InputHook(_config, _executeBind, OnPointer);
         foreach (var (min, max) in EventRanges)
         {
@@ -436,6 +440,14 @@ internal sealed unsafe partial class WindowManager
             above = w;
         }
         return moved;
+    }
+
+    public void OnRawInput(nint input)
+    {
+        RAWINPUTHEADER header;
+        uint size = (uint)sizeof(RAWINPUTHEADER);
+        if (GetRawInputData(input, 0x10000005, &header, ref size, size) == size && header.Type <= 1)
+            _input?.ObserveRaw(header.Type == 1, GetMessageTime());
     }
 
     public void OnTimer(nint id)

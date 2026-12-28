@@ -144,6 +144,9 @@ internal static class Program
         {
             switch (msg)
             {
+                case 0xFF: // WM_INPUT, DefWindowProc performs cleanup
+                    _manager?.OnRawInput(lParam);
+                    break;
                 case WM_TIMER when wParam == Bar.Timer:
                     _bar?.Tick();
                     return 0;

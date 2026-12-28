@@ -169,6 +169,12 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] public static partial nint MonitorFromPoint(POINT pt, uint flags);
     [LibraryImport("shcore.dll")] public static partial int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
 
+    public struct RAWINPUTDEVICE { public ushort Page, Usage; public uint Flags; public nint Target; }
+    public struct RAWINPUTHEADER { public uint Type, Size; public nint Device, Param; }
+    [LibraryImport("user32.dll")] public static partial int RegisterRawInputDevices(RAWINPUTDEVICE* devices, uint count, int size);
+    [LibraryImport("user32.dll")] public static partial uint GetRawInputData(nint input, uint command, RAWINPUTHEADER* header, ref uint size, uint headerSize);
+    [LibraryImport("user32.dll")] public static partial int GetMessageTime();
+
     // Hooks and input
     [LibraryImport("user32.dll", SetLastError = true)] public static partial nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnhookWinEvent(nint hook);
