@@ -955,9 +955,16 @@ internal sealed unsafe partial class WindowManager
         var monitorRule = _spaces.RuleFor(output);
         bool gaps = !(_config.SmartGaps && boxes.Count == 1);
         int inner = gaps ? Scaled(rule?.GapsIn ?? monitorRule.GapsIn ?? _config.GapsIn, output) : 0, outer = gaps ? Scaled(rule?.GapsOut ?? monitorRule.GapsOut ?? _config.GapsOut, output) : 0;
+        if (layout is DwindleLayout tree && boxes.Any(b => Math.Min(b.Box.Width, b.Box.Height) <= 2 * Math.Max(inner, outer)))
+            boxes = tree.Arrange(area, 2 * Math.Max(inner, outer) + 1);
         foreach (var (hwnd, box) in boxes)
         {
             var w = _windows[hwnd];
+            if (box.Width <= 0 || box.Height <= 0)
+            {
+                yield return (w, default);
+                continue;
+            }
             var target = w.Fullscreen ? output.Bounds : Geometry.ApplyGaps(box, area, inner, outer);
             if (!w.Fullscreen && w.PseudoSize is { } size) target = target.FitCentered(size);
             yield return (w, target);
@@ -982,6 +989,13 @@ internal sealed unsafe partial class WindowManager
     {
         foreach (var (w, target) in Frames(workspace, workspace.Layout))
         {
+            if (target.Width <= 0 || target.Height <= 0)
+            {
+                Untile(w);
+                w.Floating = true;
+                Restore(w);
+                return; // dirty, resplit without the unplaceable leaf
+            }
             if (target != w.Target) w.Corrections = 0;
             w.Target = target;
             if (!MoveToTarget(w)) Refused(w);

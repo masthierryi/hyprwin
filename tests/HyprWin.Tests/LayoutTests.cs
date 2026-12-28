@@ -7,6 +7,20 @@ public class LayoutTests
 {
     private static readonly Rect Area = new(100, 50, 1600, 900);
 
+    [Fact]
+    public void Deep_forced_splits_redistribute_before_rounding_a_leaf_to_zero()
+    {
+        var tree = new DwindleLayout(SplitDirection.Right);
+        for (int i = 1; i <= 40; i++) tree.Add(i, i - 1);
+        var area = new Rect(-1920, -50, 1920, 1080);
+        var boxes = tree.Arrange(area);
+        Assert.Equal(40, boxes.Count);
+        Assert.All(boxes, b => Assert.True(b.Box.Width > 0));
+        var frames = tree.Arrange(area, 31).Select(b => Geometry.ApplyGaps(b.Box, area, 8, 15)).ToArray();
+        Assert.Equal((-1905, -15), (frames[0].X, frames[^1].Right));
+        Assert.All(frames.Zip(frames.Skip(1)), p => Assert.True(p.First.Right + 16 <= p.Second.X));
+    }
+
     private static DwindleLayout With(int count)
     {
         var layout = new DwindleLayout();
