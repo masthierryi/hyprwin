@@ -5,9 +5,10 @@ namespace HyprWin.Tests;
 public class AnimationTests
 {
     [Fact]
-    public void Default_does_not_hold_the_ghost_past_the_half_percent_settling_time()
+    public void Window_and_open_defaults_retime_the_same_spring_to_300_ms()
     {
-        Assert.InRange(Config.DefaultAnimations["windows"].Duration, 469, 470);
+        Assert.Equal(300, Config.DefaultAnimations["windows"].Duration);
+        Assert.Equal(300, Config.DefaultAnimations["open"].Duration);
         Assert.InRange(Spring.Sample(0, 1, 0, .328).Position, 1.0188, 1.0189);
     }
 

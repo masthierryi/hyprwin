@@ -74,7 +74,12 @@ internal static partial class Program
             // Exclude registration, command dispatch and teardown. Count whole tick handlers
             // on each owning thread, including border drawing and thumbnail updates.
             long start = Stopwatch.GetTimestamp();
-            bool Steady() => Stopwatch.GetElapsedTime(start).TotalMilliseconds is >= 80 and <= 400;
+            int steadyEnd = Config.DefaultAnimations["windows"].Duration - 50;
+            bool Steady()
+            {
+                double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                return ms >= 80 && ms <= steadyEnd;
+            }
             _managerBytes = bytes => { if (Steady()) { managerFrames++; managerBytes += bytes; } };
             VisualThread.FrameBytes = bytes => { if (Steady()) { visualFrames++; visualBytes += bytes; } };
             start = Stopwatch.GetTimestamp();

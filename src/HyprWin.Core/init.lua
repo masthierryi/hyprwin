@@ -36,7 +36,8 @@ config = {
     animation_backend = "window", -- "ghost" uses live thumbnails when available
 }
 
--- animation("open", { duration = 470, scale = 0.87 })
+-- animation("open", { duration = 300, scale = 0.87 })
+-- animation("windows", { duration = 300 })
 -- animation("windows", { damping = "underdamped" }) -- opt in to the original bounce
 -- animation("windows", { duration = 250, curve = "easeOutQuint" })
 -- animation("borderangle", { enabled = true }) -- turns the border gradient

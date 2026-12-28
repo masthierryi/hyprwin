@@ -81,7 +81,7 @@ https://github.com/LGUG2Z/komorebi/blob/master/komorebi/src/animation/ghost.rs
 
 ## Default motion (from Hyprland's example config)
 https://github.com/hyprwm/Hyprland/blob/main/example/hyprland.lua
-- Move, resize and open use critical damping with mass 1 and stiffness 238.12.
+- Move, resize and open use a 300 ms critically damped spring, retimed from mass 1 and stiffness 238.12.
   Opening grows from 87%. The old damping 24.21 is opt-in.
 - Workspaces slide one monitor width horizontally over 194 ms with bezier (0.5,0.5)(0.75,1). Fade is optional.
 - Border color: 539 ms, bezier (0.23,1)(0.32,1).
