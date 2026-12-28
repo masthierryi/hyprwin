@@ -384,6 +384,12 @@ void Check(string what, Func<bool> condition)
     Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what} ({clock.ElapsedMilliseconds} ms)");
     if (ok) return;
     failures++;
+    if (failures == 1 && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+    {
+        // Capture the first failing state while the test windows still exist.
+        using var capture = Process.Start(new ProcessStartInfo("pwsh", ["-NoProfile", "-File", "tools/ci-screenshot.ps1"]));
+        capture?.WaitForExit(5000);
+    }
     foreach (nint w in EnumWindowsOfThisProcess()) Console.WriteLine($"       {Window.Info(w).Title}: {Window.Frame(w)}");
 }
 

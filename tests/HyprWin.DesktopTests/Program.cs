@@ -24,10 +24,18 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args.Length == 0) return PrivateDesktop.Run();
+        if (args is ["--ipc", "still" or "animations"]) return PrivateDesktop.Run($"--{args[1]}");
+        if (args is ["--soak", var duration] && int.TryParse(duration, out int seconds) && seconds is >= 1 and <= 3600)
+            return PrivateDesktop.Run("--motion", seconds);
         try
         {
             PrivateDesktop.Verify(args[1]);
             RegisterClass("HyprWinFixture", Proc);
+            if (args[0] is "--still" or "--animations" or "--motion")
+            {
+                TestApplication(args[1], args[0] != "--still", int.Parse(args[2]));
+                return 0;
+            }
             if (args[0] == "--client")
             {
                 _client = true;
@@ -56,6 +64,7 @@ internal static partial class Program
 
     private static nint Message(nint hwnd, uint msg, nint w, nint l)
     {
+        if (msg == 0x47 && hwnd == Volatile.Read(ref _sampleWindow)) RecordPosition(hwnd); // WM_WINDOWPOSCHANGED
         if (_client && msg is WM_CLOSE or WM_TIMER)
         {
             DestroyWindow(hwnd);
