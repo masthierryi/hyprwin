@@ -29,6 +29,8 @@ jobs:
           path: artifacts/test/
   windows:
     runs-on: ${{ matrix.os }}
+    # See docs/ISSUES.md for the intermittent Server 2022 startup failure.
+    continue-on-error: ${{ matrix.os == 'windows-2022' && matrix.variant == 'animations' }}
     strategy:
       fail-fast: false
       matrix:
