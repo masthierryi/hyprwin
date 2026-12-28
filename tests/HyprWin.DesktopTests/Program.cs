@@ -175,13 +175,6 @@ internal static partial class Program
             throw new Exception("missing IPC response fields");
     }
 
-    [LibraryImport("gdi32.dll")]
-    private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
-    [LibraryImport("user32.dll")]
-    private static partial int GetWindowRgn(nint hwnd, nint region);
-    [LibraryImport("gdi32.dll")]
-    private static partial int PtInRegion(nint region, int x, int y);
-
     private static void TestPreview(nint target)
     {
         nint a = Open("Preview A", 50), b = Open("Preview B", 100);
@@ -196,13 +189,12 @@ internal static partial class Program
         {
             preview.Show(0, left, 3, 0, 1, false, config.ActiveBorder, null, null);
             Check("preview visible", () => preview.Hwnd != 0);
-            nint region = CreateRectRgn(0, 0, 0, 0);
-            try
-            {
-                Check("preview contains only an outline", () => GetWindowRgn(preview.Hwnd, region) == 3
-                    && PtInRegion(region, 1, 50) != 0 && PtInRegion(region, 50, 50) == 0, 300);
-            }
-            finally { DeleteObject(region); }
+            Check("no layered preview or interior-sized surface", () =>
+                (GetWindowLong(preview.Hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) == 0
+                && Window.OuterRect(preview.Hwnd).Height == 3, 300);
+            Check("four solid strips leave interior untouched", () => WindowManager.EnumerateWindows()
+                .Where(h => Window.ClassName(h) == "HyprWinPreview" && IsWindowVisible(h))
+                .Count(h => Math.Min(Window.OuterRect(h).Width, Window.OuterRect(h).Height) == 3) == 4);
         }
         int writes = 0;
         TraceWrite = (name, hwnd) =>
@@ -341,7 +333,7 @@ internal static partial class Program
         int attempts = 0;
         using (var border = new HyprWin.Rendering.BorderWindow(() => { attempts++; throw new InvalidOperationException("no compositor"); }))
         {
-            for (int i = 0; i < 2; i++) border.Show(0, new(0, 0, 100, 100), 3, 0, 1, false, config.ActiveBorder, null, null);
+            for (int i = 0; i < 2; i++) border.Show(a, new(0, 0, 100, 100), 3, 0, 1, false, config.ActiveBorder, null, null);
             Check("border compositor runs on the visual thread", () => attempts == 1 && border.OwnerThread != 0
                 && border.OwnerThread != Environment.CurrentManagedThreadId);
             Check("composition failure disables only this visual", () => border.Hwnd == 0 && attempts == 1);

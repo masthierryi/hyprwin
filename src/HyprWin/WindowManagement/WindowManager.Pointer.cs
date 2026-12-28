@@ -105,8 +105,8 @@ internal sealed partial class WindowManager
         if (resize)
         {
             var outline = drag.Position(true, minimum, bounds);
-            if (first) _preview.Show(0, outline, Scaled(2, w.Workspace.Output!), CornerRadius, 0.9f, false, _config.ActiveBorder, null, null);
-            else _preview.Move(outline, 0.9f);
+            if (first) _preview.Show(0, outline, Scaled(2, w.Workspace.Output!), 0, 1, false, _config.ActiveBorder, null, null);
+            else _preview.Move(outline, 1);
         }
         else
         {
@@ -157,7 +157,7 @@ internal sealed partial class WindowManager
         if (copy is DwindleLayout tree && side is { } edge) tree.MoveBeside(w.Hwnd, over.Hwnd, edge);
         else copy.Swap(w.Hwnd, over.Hwnd);
         var destination = Frames(space, copy).FirstOrDefault(pair => pair.Window == w).Frame;
-        _preview.Show(0, destination, Scaled(3, space.Output!), CornerRadius, 0.9f, false, _config.ActiveBorder, null, null);
+        _preview.Show(0, destination, Scaled(3, space.Output!), 0, 1, false, _config.ActiveBorder, null, null);
     }
 
     private void CancelGesture()

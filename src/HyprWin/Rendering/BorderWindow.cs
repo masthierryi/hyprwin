@@ -22,6 +22,7 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
         public volatile nint Hwnd;
         public volatile int Owner;
         private CompositionBorder? _border;
+        private Preview? _preview;
 
         public bool Draw(long now)
         {
@@ -31,7 +32,16 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
                 if (!Disposed)
                 {
                     if (!Slot.Read(out var state)) return true;
-                    if (state.Frame.Width <= 0 || state.Frame.Height <= 0) _border?.Hide();
+                    if (state.Frame.Width <= 0 || state.Frame.Height <= 0)
+                    {
+                        _border?.Hide();
+                        _preview?.Hide();
+                    }
+                    else if (state.Above == 0)
+                    {
+                        _preview ??= new Preview();
+                        _preview.Show(state.Frame, state.Size, state.Colors.Colors[0]);
+                    }
                     else
                     {
                         TraceWrite?.Invoke("Border", state.Above);
@@ -39,14 +49,73 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
                         _border.Show(state.Above, state.Frame, state.Size, state.Radius, state.Opacity,
                             state.Blur, state.Colors, state.Change, state.Turning);
                     }
-                    Hwnd = _border?.Hwnd ?? 0;
+                    Hwnd = _preview?.Hwnd ?? _border?.Hwnd ?? 0;
                     return true;
                 }
             }
             catch (Exception e) { Log.Warn($"Disabling border: {e.GetBaseException().Message}"); }
             Hwnd = 0;
+            _preview?.Dispose();
             _border?.Dispose();
             return false;
+        }
+    }
+
+    // Unlike a composition surface, these four solid strips never cover a client interior.
+    // Only one drag can be active. The visual thread owns the class and its paint colour.
+    private sealed class Preview : IDisposable
+    {
+        private const string Class = "HyprWinPreview";
+        private static readonly WndProc Proc = Paint;
+        private static uint _color;
+        private readonly nint[] _edges = new nint[4];
+        public nint Hwnd { get; private set; }
+
+        static Preview() => RegisterClass(Class, Proc);
+
+        private static nint Paint(nint hwnd, uint msg, nint wp, nint lp)
+        {
+            if (msg == 0x84) return -1; // HTTRANSPARENT
+            if (msg != WM_ERASEBKGND) return DefWindowProc(hwnd, msg, wp, lp);
+            GetWindowRect(hwnd, out var r);
+            var brush = CreateSolidBrush(_color);
+            FillRect(wp, new RECT { Right = r.Right - r.Left, Bottom = r.Bottom - r.Top }, brush);
+            DeleteObject(brush);
+            return 1;
+        }
+
+        public void Show(Rect r, int size, uint rgb)
+        {
+            _color = (rgb & 255) << 16 | (rgb & 0xff00) | (rgb >> 16 & 255);
+            Span<Rect> bars = [
+                new(r.X - size, r.Y - size, r.Width + size * 2, size),
+                new(r.X - size, r.Bottom, r.Width + size * 2, size),
+                new(r.X - size, r.Y, size, r.Height),
+                new(r.Right, r.Y, size, r.Height)];
+            for (int i = 0; i < bars.Length; i++)
+            {
+                if (_edges[i] == 0)
+                    _edges[i] = CreateWindowEx(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
+                        Class, "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
+                var b = bars[i];
+                if (_edges[i] == 0 || !SetWindowPos(_edges[i], 0, b.X, b.Y, b.Width, b.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW))
+                {
+                    Hide();
+                    return;
+                }
+            }
+            Hwnd = _edges[0];
+        }
+
+        public void Hide()
+        {
+            foreach (var edge in _edges) if (edge != 0) ShowWindow(edge, SW_HIDE);
+            Hwnd = 0;
+        }
+
+        public void Dispose()
+        {
+            foreach (var edge in _edges) if (edge != 0) DestroyWindow(edge);
         }
     }
 
@@ -163,25 +232,6 @@ internal sealed unsafe partial class CompositionBorder : IDisposable
     /// <summary>The handle while it is on screen, else 0.</summary>
     public nint Hwnd => _visible ? _hwnd : 0;
 
-    [LibraryImport("gdi32.dll")]
-    private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
-    [LibraryImport("gdi32.dll")]
-    private static partial int CombineRgn(nint result, nint outer, nint inner, int mode);
-    [LibraryImport("user32.dll")]
-    private static partial int SetWindowRgn(nint hwnd, nint region, int redraw);
-
-    // A preview sits above the clients. Exclude the entire interior from its HWND.
-    private bool ClipPreview(int width, int height, int size)
-    {
-        nint ring = CreateRectRgn(0, 0, width, height);
-        nint hole = CreateRectRgn(size, size, width - size, height - size);
-        bool applied = ring != 0 && hole != 0 && CombineRgn(ring, ring, hole, 4) != 0
-            && SetWindowRgn(_hwnd, ring, 0) != 0; // Windows owns the ring on success
-        if (!applied && ring != 0) DeleteObject(ring);
-        if (hole != 0) DeleteObject(hole);
-        return applied;
-    }
-
     /// <param name="above">The window directly above the border: normally the one being framed.</param>
     /// <param name="radius">Corner radius of the window being framed.</param>
     /// <param name="change">How to blend into new colours. Null to switch at once.</param>
@@ -191,7 +241,6 @@ internal sealed unsafe partial class CompositionBorder : IDisposable
         int width = frame.Width + 2 * size, height = frame.Height + 2 * size;
         if (_shape != (width, height, size, radius))
         {
-            if (above == 0 && !ClipPreview(width, height, size)) { Hide(); return; }
             _shape = (width, height, size, radius);
             // One pixel wider, reaching under the window, so that no gap shows at its smoothed corners.
             float thickness = size + 1;
