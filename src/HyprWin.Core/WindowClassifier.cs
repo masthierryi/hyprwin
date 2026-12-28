@@ -44,7 +44,7 @@ public static class WindowClassifier
 
         if (config.WindowRules.LastOrDefault(r => r.Kind is not null && r.Matches(w))?.Kind is { } kind)
             return kind;
-        if (w.HasOwner || w.Class == "#32770" || !Has(WS_THICKFRAME) || HasEx(WS_EX_TOPMOST))
+        if (Has(0x80000000) || w.HasOwner || w.Class == "#32770" || !Has(WS_THICKFRAME) || HasEx(WS_EX_TOPMOST))
             return WindowKind.Float;
         return WindowKind.Tile;
     }

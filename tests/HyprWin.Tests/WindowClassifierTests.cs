@@ -17,6 +17,7 @@ public class WindowClassifierTests
     [InlineData("Picture in picture", "Chrome_WidgetWin_1", "chrome.exe", Normal, Topmost, false, WindowKind.Float)]
     [InlineData("Calculator", "ApplicationFrameWindow", "calculatorapp.exe", Normal, 0u, false, WindowKind.Float)] // rule
     [InlineData("", "Notepad", "notepad.exe", Normal, 0u, false, WindowKind.Ignore)]
+    [InlineData("Tool", "Transient", "app.exe", Popup | 0x40000, 0u, false, WindowKind.Float)]
     [InlineData("Splash", "Splash", "app.exe", Popup, 0u, false, WindowKind.Ignore)]
     [InlineData("Palette", "Palette", "app.exe", Normal, ToolWindow, false, WindowKind.Ignore)]
     [InlineData("On-screen keyboard", "Osk", "osk.exe", Normal, NoActivate, false, WindowKind.Ignore)]
