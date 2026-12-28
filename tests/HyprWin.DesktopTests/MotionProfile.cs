@@ -38,7 +38,7 @@ internal static partial class Program
         }
         int managerFrames = 0, visualFrames = 0, borders = 0, samples = 0;
         long managerBytes = 0, visualBytes = 0;
-        double worstReady = 0;
+        double worstReady = 0, worstMove = 0;
         void Measure(string label, Action action, Func<bool> landed)
         {
             long ready = 0, firstMove = 0, reveal = 0, removed = 0, request = 0;
@@ -83,6 +83,7 @@ internal static partial class Program
             samples++;
             double Ms(long stamp) => Stopwatch.GetElapsedTime(start, stamp).TotalMilliseconds;
             worstReady = Math.Max(worstReady, Ms(ready));
+            worstMove = Math.Max(worstMove, Ms(firstMove));
             string paint = _paint == 0 ? "none" : $"{Ms(_paint) - Ms(reveal):F2}";
             Console.WriteLine($"ms: ready {Ms(ready):F2}, first move {Ms(firstMove):F2}, request {Ms(request):F2}, reveal {Ms(reveal):F2}, removed {Ms(removed):F2}, paint minus reveal {paint}; real moves {_count}");
         }
@@ -118,7 +119,8 @@ internal static partial class Program
             Check("interrupted drag landed", () => Window.Frame(a).Right < expanded.Right && Ghost.Count == 0);
         }
         else Check("native resize landed", () => Window.Frame(a).Right > expanded.Right);
-        Console.WriteLine($"Steady manager {managerFrames} frames, {managerBytes} bytes; visual {visualFrames} frames, {visualBytes} bytes; border draws {borders}; ghosts {samples}; worst ready {worstReady:F2} ms; idle registrations {Ghost.Count}");
+        Console.WriteLine($"Steady manager {managerFrames} frames, {managerBytes} bytes; visual {visualFrames} frames, {visualBytes} bytes; border draws {borders}; ghosts {samples}; worst ready {worstReady:F2} ms; worst first movement {worstMove:F2} ms; idle registrations {Ghost.Count}");
+        if (worstMove > 33) throw new Exception("First moving thumbnail exceeded 33 ms");
         if (managerFrames == 0 || visualFrames == 0 || managerBytes != 0 || visualBytes != 0 || Ghost.Count != 0)
             throw new Exception("Steady frame profile failed");
         if (samples > 0)

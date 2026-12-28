@@ -28,6 +28,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Teardown ordering.** One swap unregistered at 515.79 ms while the reveal finished at 515.88 ms. An independent visual tick during a deliberately delayed alpha restore reproduced the gap. Publish closure only after the source is restored. The visual thread can then remove the thumbnail without racing normal reveal.
 
+**First movement.** One first moving update took 36.34 ms. The visual thread now requests a coalesced frame as soon as registration is ready and startup falls back after a 33 ms budget. The private test still observed 38.27 ms with a sleeping message pump. Waking on posted messages like the real manager eliminated that extra scheduler wait. Three final Release profiles measured worst first movements of 18.48, 18.32 and 16.97 ms across five motions each, including release from a resize preview. All three had zero steady managed allocations on both threads, zero idle registrations, and passed delayed reveal. This is a submission-time check on the private desktop. Real mixed-DPI presentation remains a manual check.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

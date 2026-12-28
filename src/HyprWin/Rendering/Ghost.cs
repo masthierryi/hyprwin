@@ -25,6 +25,7 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
     private readonly nint _source;
     private readonly uint _pid;
     private readonly Rect _screen;
+    private readonly FrameClock? _clock;
     public Rect Screen => _screen;
     private readonly FrameSlot<(Rect Frame, byte Alpha)> _frames = new();
     private nint _thumbnail;
@@ -37,9 +38,10 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
     public bool Failed => _failed;
     public bool Hidden => Volatile.Read(ref _hidden) != 0;
 
-    public Ghost(nint source, uint pid, Rect screen)
+    public Ghost(nint source, uint pid, Rect screen, FrameClock? clock = null)
     {
         (_source, _pid, _screen) = (source, pid, screen);
+        _clock = clock;
         VisualThread.Add(this);
     }
 
@@ -123,9 +125,10 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
             {
                 if (!IsWindowVisible(_host!.Hwnd)) ShowWindow(_host.Hwnd, SW_SHOWNA);
                 TraceWrite?.Invoke("ThumbnailReady", _source);
+                _ready = true;
+                _clock?.RequestFrame();
             }
             else if (Hidden) TraceWrite?.Invoke("ThumbnailFrame", _source);
-            _ready = true;
             return keep = true;
         }
         finally

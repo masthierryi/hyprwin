@@ -236,7 +236,7 @@ internal sealed unsafe partial class WindowManager
     {
         if (_config.AnimationBackend != AnimationBackend.Ghost || motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready || !w.OwnsLayer
             || w.Workspace.Output is not { } output || motion.From == motion.To) return;
-        motion.Ghost = new Ghost(w.Hwnd, w.Pid, output.Bounds);
+        motion.Ghost = new Ghost(w.Hwnd, w.Pid, output.Bounds, _clock);
         motion.Ghost.Publish(motion.From, Byte(w.Alpha));
     }
 
@@ -269,11 +269,12 @@ internal sealed unsafe partial class WindowManager
             return;
         }
 
-        if (_config.AnimationBackend == AnimationBackend.Ghost && w.Layer == LayerState.Pending && elapsed < 90) return;
+        const double startupBudget = 33;
+        if (_config.AnimationBackend == AnimationBackend.Ghost && w.Layer == LayerState.Pending && elapsed < startupBudget) return;
         PrepareGhost(w, motion);
         if (motion.Ghost is { } ghost)
         {
-            if (!ghost.Ready && !ghost.Failed && elapsed < 90) return;
+            if (!ghost.Ready && !ghost.Failed && elapsed < startupBudget) return;
             if (ghost.Hide(Byte(w.Alpha)))
             {
                 ghost.Publish(motion.Sample(now, out _), Byte(w.Alpha));

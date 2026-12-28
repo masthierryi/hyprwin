@@ -15,6 +15,9 @@ internal static partial class Program
     [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
     private static partial int PeekMessage(out MSG message, nint window, uint min, uint max, uint remove);
 
+    [LibraryImport("user32.dll")]
+    private static partial uint MsgWaitForMultipleObjectsEx(uint count, nint handles, uint timeout, uint mask, uint flags);
+
     private static readonly WndProc Proc = Message;
     private static WindowManager? _manager;
     private static readonly ManualResetEventSlim Blocked = new(), Resume = new();
@@ -136,7 +139,9 @@ internal static partial class Program
                 Console.WriteLine($"ok  {label}");
                 return;
             }
-            Thread.Sleep(5);
+            // Sleep can delay a posted frame by a whole scheduler tick. Wake on
+            // messages like the application loop, still polling external state.
+            MsgWaitForMultipleObjectsEx(0, 0, 5, 0x04FF, 4); // QS_ALLINPUT, MWMO_INPUTAVAILABLE
         } while (clock.ElapsedMilliseconds < timeout);
         throw new InvalidOperationException($"Failed: {label}");
     }
