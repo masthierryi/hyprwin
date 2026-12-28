@@ -22,7 +22,25 @@ public sealed record Curve(double X1, double Y1, double X2, double Y2)
 
 /// <param name="Duration">In milliseconds. For borderangle: one full turn.</param>
 /// <param name="Slide">For workspaces: windows also move a little, instead of only fading.</param>
-public sealed record Animation(bool Enabled, int Duration, Curve Curve, bool Slide = true, double StartScale = 1);
+public sealed record Animation(bool Enabled, int Duration, Curve Curve, bool Slide = true, double StartScale = 1, bool Spring = false);
+
+/// <summary>Closed-form unit-mass underdamped spring, with time in seconds.</summary>
+public static class Spring
+{
+    public const int Duration = 540;
+
+    public static (double Position, double Velocity) Sample(double from, double to, double velocity, double seconds)
+    {
+        const double decay = 24.21 / 2;
+        double frequency = Math.Sqrt(238.12 - decay * decay);
+        double offset = from - to;
+        double impulse = (velocity + decay * offset) / frequency;
+        var (sin, cos) = Math.SinCos(frequency * seconds);
+        double envelope = Math.Exp(-decay * seconds);
+        double value = offset * cos + impulse * sin;
+        return (to + envelope * value, envelope * (frequency * (impulse * cos - offset * sin) - decay * value));
+    }
+}
 
 /// <summary>One or more colours (0xRRGGBB) at an angle in degrees, clockwise, where 0 runs from left to right.</summary>
 public sealed record Gradient(double Angle, params uint[] Colors)

@@ -33,7 +33,7 @@ config = {
     animation_speed = 1.0,
 }
 
--- animation("open", { duration = 160, scale = 0.94 })
+-- animation("open", { duration = 540, scale = 0.87 })
 -- animation("windows", { duration = 250, curve = "easeOutQuint" })
 -- animation("borderangle", { enabled = true }) -- turns the border gradient
 

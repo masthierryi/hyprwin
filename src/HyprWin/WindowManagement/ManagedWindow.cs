@@ -10,6 +10,24 @@ internal sealed class Motion
     public required Rect From, To;
     public required Animation Animation;
     public double Start;
+    public (double X, double Y, double Width, double Height) Velocity;
+
+    public Rect Sample(double now, out (double X, double Y, double Width, double Height) velocity)
+    {
+        velocity = default;
+        double t = Math.Clamp((now - Start) / Animation.Duration, 0, 1);
+        if (t == 1) return To;
+        if (!Animation.Spring) return Rect.Glide(From, To, Animation.Curve.At(t));
+        double scale = (double)Spring.Duration / Animation.Duration;
+        double seconds = Spring.Duration * t / 1000;
+        var x = Spring.Sample(From.X, To.X, Velocity.X / scale, seconds);
+        var y = Spring.Sample(From.Y, To.Y, Velocity.Y / scale, seconds);
+        var width = Spring.Sample(From.Width, To.Width, Velocity.Width / scale, seconds);
+        var height = Spring.Sample(From.Height, To.Height, Velocity.Height / scale, seconds);
+        velocity = (x.Velocity * scale, y.Velocity * scale, width.Velocity * scale, height.Velocity * scale);
+        return new((int)Math.Round(x.Position), (int)Math.Round(y.Position),
+            Math.Max(1, (int)Math.Round(width.Position)), Math.Max(1, (int)Math.Round(height.Position)));
+    }
     public Rect? Sent; // the outer rectangle last asked for
     public double SentAt;
     // If a float is immediately tiled again, keep its real saved placement instead of a mid-animation frame.

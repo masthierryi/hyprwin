@@ -61,14 +61,7 @@ internal sealed unsafe partial class WindowManager
         }
         var from = Window.Frame(w.Hwnd);
         // An older asynchronous request can still be in flight, even when we see the new target already.
-        if (from == w.Target)
-        {
-            if (w.Motion is null) return true;
-            w.Motion = null;
-            w.Requested = w.Target;
-            UpdateMargins(w);
-            return Request(w, w.Target);
-        }
+        if (from == w.Target && w.Motion is null) return true;
         UpdateMargins(w);
         StartMotion(w, from, w.Target, animation);
         return Request(w, from); // changes nothing, but finds out whether we may move it
@@ -76,7 +69,10 @@ internal sealed unsafe partial class WindowManager
 
     private void StartMotion(ManagedWindow w, Rect from, Rect to, Animation animation)
     {
-        w.Motion = new Motion { From = from, To = to, Animation = animation, Start = Now };
+        double start = Now;
+        (double, double, double, double) velocity = default;
+        if (w.Motion is { } previous) from = previous.Sample(start, out velocity);
+        w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity };
         w.Requested = to;
         w.Corrections = 0;
         StartFrames();
@@ -242,7 +238,7 @@ internal sealed unsafe partial class WindowManager
         }
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
-        var next = Rect.Glide(motion.From, motion.To, motion.Animation.Curve.At(time));
+        var next = motion.Sample(now, out _);
         (motion.Sent, motion.SentAt) = (Outer(w, next), now);
         Request(w, next);
     }

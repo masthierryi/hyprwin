@@ -323,7 +323,7 @@ public sealed class LuaConfig : IDisposable
                 {
                     case "enabled": animation = animation with { Enabled = Bool(value) }; break;
                     case "duration": animation = animation with { Duration = (int)Number(value, 1, 60000) }; break;
-                    case "curve": animation = animation with { Curve = _curves.GetValueOrDefault(Text(value)) ?? throw new FormatException("the name of a curve: " + string.Join(", ", _curves.Keys)) }; break;
+                    case "curve": animation = animation with { Spring = false, Curve = _curves.GetValueOrDefault(Text(value)) ?? throw new FormatException("the name of a curve: " + string.Join(", ", _curves.Keys)) }; break;
                     case "scale" when text == "open": animation = animation with { StartScale = Number(value, 0.5, 1) }; break;
                     case "style" when text == "workspaces" && value is ("slide" or "fade"): animation = animation with { Slide = value is "slide" }; break;
                     case "style" when text == "workspaces": throw new FormatException("\"slide\" or \"fade\"");

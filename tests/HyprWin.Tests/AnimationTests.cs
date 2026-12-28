@@ -5,6 +5,18 @@ namespace HyprWin.Tests;
 public class AnimationTests
 {
     [Fact]
+    public void Spring_preserves_velocity_and_position_on_reversal()
+    {
+        var before = Spring.Sample(10, 900, 0, .083);
+        var after = Spring.Sample(before.Position, -90, before.Velocity, 0);
+        Assert.Equal(before.Position, after.Position, 8);
+        Assert.Equal(before.Velocity, after.Velocity, 8);
+        Assert.InRange(before.Velocity, 4000, 7000);
+        Assert.Equal(-90, Spring.Sample(before.Position, -90, before.Velocity, 2).Position, 5);
+        Assert.Equal(.87, Config.DefaultAnimations["open"].StartScale);
+    }
+
+    [Fact]
     public void Curves_start_at_0_end_at_1_and_match_known_values()
     {
         foreach (var curve in Config.DefaultCurves.Values) Assert.Equal((0.0, 1.0), (curve.At(0), curve.At(1)));

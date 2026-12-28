@@ -94,8 +94,8 @@ public sealed record Config
 
     public static readonly IReadOnlyDictionary<string, Animation> DefaultAnimations = new Dictionary<string, Animation>
     {
-        ["open"] = new(true, 160, DefaultCurves["easeOutQuint"], StartScale: 0.94),
-        ["windows"] = new(true, 250, DefaultCurves["easeOutQuint"]),       // moving and resizing
+        ["open"] = new(true, Spring.Duration, DefaultCurves["easeOutQuint"], StartScale: 0.87, Spring: true),
+        ["windows"] = new(true, Spring.Duration, DefaultCurves["easeOutQuint"], Spring: true), // moving and resizing
         ["fade"] = new(true, 150, DefaultCurves["almostLinear"]),          // opening, and opacity when the focus changes
         ["workspaces"] = new(true, 200, DefaultCurves["easeOutQuint"]),
         ["border"] = new(true, 250, DefaultCurves["easeOutQuint"]),        // colour when the focus changes
