@@ -172,7 +172,9 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] public static partial nint MonitorFromPoint(POINT pt, uint flags);
     [LibraryImport("shcore.dll")] public static partial int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
 
+    [StructLayout(LayoutKind.Sequential)]
     public struct RAWINPUTDEVICE { public ushort Page, Usage; public uint Flags; public nint Target; }
+    [StructLayout(LayoutKind.Sequential)]
     public struct RAWINPUTHEADER { public uint Type, Size; public nint Device, Param; }
     [LibraryImport("user32.dll")] public static partial int RegisterRawInputDevices(RAWINPUTDEVICE* devices, uint count, int size);
     [LibraryImport("user32.dll")] public static partial uint GetRawInputData(nint input, uint command, RAWINPUTHEADER* header, ref uint size, uint headerSize);
