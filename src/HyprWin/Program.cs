@@ -178,7 +178,9 @@ internal static class Program
                     return 0;
                 case var _ when msg == _taskbarCreated && msg != 0: // Explorer was restarted
                     _tray?.Show(_config.TrayIcon, _manager is not { Running: true }, again: true);
+                    Taskbar.Reset();
                     _bar?.Reopen();
+                    _manager?.OnShellRestart();
                     return 0;
                 case WM_HOTKEY when wParam == HotkeyQuit:
                 case WM_CLOSE:

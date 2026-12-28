@@ -607,6 +607,13 @@ internal sealed unsafe partial class WindowManager
     /// The taskbar checks only once whether a fullscreen window covers the monitor: when it is told about it. So this
     /// must not happen before the window has arrived.
     /// </summary>
+    public void OnShellRestart()
+    {
+        if (!Running) return;
+        foreach (var w in _windows.Values) TellTaskbar(w);
+        OnDisplayChange();
+    }
+
     private static void TellTaskbar(ManagedWindow w)
     {
         if (w.Fullscreen && w.OnScreen && w.Motion is null && Window.Frame(w.Hwnd) == w.Target) Taskbar.MarkFullscreen(w.Hwnd, true);

@@ -190,6 +190,16 @@ internal static partial class Program
                 if (hooks.Handles != after) throw new Exception("reinstalled twice at idle");
             }
         }
+        int creates = 0, marks = 0;
+        var shell = new Taskbar.Connection(() =>
+        {
+            if (++creates == 1) return (_, _) => throw new COMException("Explorer disconnected");
+            return (_, _) => marks++;
+        });
+        shell.Mark(a, true);
+        shell.Reset();
+        shell.Mark(a, false);
+        Check("reconnect and reinitialize taskbar", () => creates == 3 && marks == 2);
         var gate = new WindowManager.DisplayGate();
         var aPanel = new WindowManager.Display(1, "A", "id1", default, new(0, 0, 100, 100), 1);
         var bPanel = aPanel with { Handle = 2, Name = "B", Id = "id2" };
@@ -245,7 +255,7 @@ internal static partial class Program
         Drag(a, Center(right), Center(right.Moved(-50, 0)), true);
         Check("drag resizes split", () => Window.Frame(a).X == right.X - 50 && Window.Frame(b).Right == left.Right - 50);
         var pair = (Window.Frame(a), Window.Frame(b));
-        foreach (string action in new[] { "togglefloating" })
+        foreach (string action in new[] { "togglefloating", "fullscreen" })
         {
             wm.Execute(action, "", b);
             Check($"enter {action}", () => Window.Frame(b) != pair.Item2);
