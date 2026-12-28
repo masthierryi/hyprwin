@@ -86,6 +86,7 @@ internal static class Program
         RegisterClass("HyprWin", Proc);
         _window = CreateWindowEx(WS_EX_TOOLWINDOW, "HyprWin", "HyprWin", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
         MainThread.Start(_window);
+        if (WTSRegisterSessionNotification(_window, 0) == 0) Log.Warn("Session notification registration failed");
         var mainThread = Thread.CurrentThread;
         void Quit(PosixSignalContext signal)
         {
@@ -131,6 +132,7 @@ internal static class Program
         }
         finally
         {
+            WTSUnRegisterSessionNotification(_window);
             _manager.Stop();
             _tray.Show(false, paused: false);
             UiThread.Stop();
@@ -185,6 +187,12 @@ internal static class Program
                 case WM_SETTINGCHANGE when wParam == SPI_SETCLIENTAREAANIMATION:
                     _manager?.OnAnimationSettingChange();
                     return 0;
+                case 0x2B1 when wParam is 7 or 8: // WM_WTSSESSION_CHANGE, lock/unlock
+                    _manager?.OnDisplayChange(locked: wParam == 7);
+                    return 0;
+                case 0x218 when wParam is 4 or 6 or 7 or 18: // WM_POWERBROADCAST, suspend/resume
+                    _manager?.OnDisplayChange(asleep: wParam == 4);
+                    return 1;
                 case WM_DISPLAYCHANGE:
                 case WM_SETTINGCHANGE when wParam == SPI_SETWORKAREA:
                     _manager?.OnDisplayChange();

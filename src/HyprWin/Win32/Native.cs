@@ -5,6 +5,9 @@ namespace HyprWin.Win32;
 /// <summary>Raw Win32 declarations. Names and constants match the Windows SDK headers.</summary>
 internal static unsafe partial class Native
 {
+    [LibraryImport("wtsapi32.dll")] public static partial int WTSRegisterSessionNotification(nint hwnd, uint flags);
+    [LibraryImport("wtsapi32.dll")] public static partial int WTSUnRegisterSessionNotification(nint hwnd);
+
     // Window messages
     public const uint WM_CLOSE = 0x10, WM_CANCELMODE = 0x1F, WM_ERASEBKGND = 0x14, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E,
         WM_QUIT = 0x12, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_RBUTTONDOWN = 0x204, WM_RBUTTONUP = 0x205, WM_MBUTTONDOWN = 0x207, WM_MBUTTONUP = 0x208, WM_MOUSEWHEEL = 0x20A, WM_HOTKEY = 0x312, WM_TIMER = 0x113, WM_APP = 0x8000,

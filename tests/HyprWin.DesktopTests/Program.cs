@@ -178,6 +178,20 @@ internal static partial class Program
                 if (hooks.Handles != after) throw new Exception("reinstalled twice at idle");
             }
         }
+        var gate = new WindowManager.DisplayGate();
+        var aPanel = new WindowManager.Display(1, "A", "id1", default, new(0, 0, 100, 100), 1);
+        var bPanel = aPanel with { Handle = 2, Name = "B", Id = "id2" };
+        gate.Change(0, locked: true, asleep: true);
+        gate.Change(1000, asleep: false);
+        Check("locked and waking ignore topology", () => !gate.Sample(3000, [aPanel]) && !gate.Sample(4000, [aPanel]));
+        gate.Change(5000, locked: false);
+        Check("debounce, verify identities and reject partial wake snapshots", () =>
+            !gate.Sample(5200, [aPanel]) && !gate.Sample(6000, []) && !gate.Sample(6500, [bPanel])
+            && !gate.Sample(7000, [aPanel, bPanel with { Name = "A" }])
+            && !gate.Sample(7500, [aPanel, bPanel]) && gate.Sample(8000, [aPanel, bPanel]));
+        gate.Change(8100);
+        Check("stable removal migrates once", () => !gate.Sample(9000, [aPanel])
+            && gate.Sample(9500, [aPanel]) && !gate.Sample(10000, [aPanel]));
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
         Check("tile real windows", () => Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X);

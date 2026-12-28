@@ -21,7 +21,7 @@ internal sealed unsafe partial class WindowManager
 
     /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
     private const int KeyboardStep = 40;
-    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4;
+    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4, DisplayTimer = 5;
     private const uint MouseTimerInterval = 25, SettleTime = 250;
 
     private static readonly (uint Min, uint Max)[] EventRanges =
@@ -93,6 +93,7 @@ internal sealed unsafe partial class WindowManager
         if (!_session.Windows.Any(e => IsSameWindow(e, (nint)e.Hwnd))) _session = new([], []);
         _spaces = new Workspaces(_config);
         UpdateOutputs();
+        if (_outputs.Count == 0 || _displayGate.Pending) OnDisplayChange();
         foreach (nint hwnd in EnumerateWindows()) Sync(hwnd);
         RestoreLayouts();
         OnForeground(GetForegroundWindow());
@@ -119,6 +120,7 @@ internal sealed unsafe partial class WindowManager
         UpdateMouseTimer();
         KillTimer(_messageWindow, SettleTimer);
         KillTimer(_messageWindow, SessionTimer);
+        KillTimer(_messageWindow, DisplayTimer);
         _settling = false;
         foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
         StopFrames();
@@ -237,7 +239,7 @@ internal sealed unsafe partial class WindowManager
     private void OnWinEvent(nint hook, uint ev, nint hwnd, int idObject, int idChild, uint thread, uint time)
     {
         const int OBJID_WINDOW = 0;
-        if (idObject != OBJID_WINDOW || idChild != 0 || hwnd == 0 || !Running) return;
+        if (_displayGate.Suspended || idObject != OBJID_WINDOW || idChild != 0 || hwnd == 0 || !Running) return;
         try
         {
             _windows.TryGetValue(hwnd, out var known);
@@ -453,6 +455,21 @@ internal sealed unsafe partial class WindowManager
     public void OnTimer(nint id)
     {
         if (!Running) return;
+        if (_displayGate.Suspended) return;
+        if (id == DisplayTimer)
+        {
+            if (!_displayGate.Due(Environment.TickCount64)) return;
+            var displays = ReadDisplays();
+            if (!_displayGate.Sample(Environment.TickCount64, displays)) return;
+            KillTimer(_messageWindow, DisplayTimer);
+            EndGesture();
+            UpdateOutputs(displays);
+            _cursorOutput = null;
+            foreach (var hwnd in _windows.Keys.Union(EnumerateWindows()).ToArray()) Sync(hwnd);
+            OnForeground(GetForegroundWindow());
+            ShowAndHide();
+            UpdateWallpapers();
+        }
         if (id == SessionTimer)
         {
             foreach (var w in _windows.Values)
@@ -479,7 +496,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Sample hover separately from drag input. Never queue a message per pixel of movement.</summary>
     private void OnMouseTimer()
     {
-        if (_input?.Passthrough == true || !GetCursorPos(out var cursor) || (cursor.X, cursor.Y) == (_cursor.X, _cursor.Y)) return;
+        if (_displayGate.Pending || _input?.Passthrough == true || !GetCursorPos(out var cursor) || (cursor.X, cursor.Y) == (_cursor.X, _cursor.Y)) return;
         _cursor = cursor;
         var output = _outputs.GetValueOrDefault(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST));
         if (output is not null && output != _cursorOutput) _spaces.Focused = _cursorOutput = output;
@@ -579,15 +596,54 @@ internal sealed unsafe partial class WindowManager
         if (w.Hwnd == _active) (w.Workspace.LastFocused, _spaces.Focused) = (w.Hwnd, output);
     }
 
-    /// <summary>Monitors were added, removed or resized, or the taskbar moved.</summary>
-    public void OnDisplayChange()
+    internal sealed class DisplayGate
     {
+        private bool _locked, _asleep;
+        private long _due;
+        private Display[]? _candidate;
+        public bool Pending { get; private set; }
+        public bool Suspended => _locked || _asleep;
+        public bool Due(long now) => Pending && !Suspended && now >= _due;
+
+        public void Change(long now, bool? locked = null, bool? asleep = null)
+        {
+            _locked = locked ?? _locked;
+            _asleep = asleep ?? _asleep;
+            _candidate = null;
+            Pending = true;
+            _due = now + 750;
+        }
+
+        public bool Sample(long now, Display[] current)
+        {
+            if (!Due(now)) return false;
+            _due = now + 350;
+            if (!Valid(current)) { _candidate = null; return false; }
+            if (_candidate == null || !_candidate.SequenceEqual(current))
+            {
+                _candidate = current;
+                return false;
+            }
+            Pending = false;
+            _candidate = null;
+            return true;
+        }
+    }
+
+    private readonly DisplayGate _displayGate = new();
+
+    public void OnDisplayChange(bool? locked = null, bool? asleep = null)
+    {
+        _displayGate.Change(Environment.TickCount64, locked, asleep);
         if (!Running) return;
-        EndGesture();
-        UpdateOutputs();
-        ShowAndHide();
-        UpdateWallpapers();
-        Changed?.Invoke();
+        if (locked != null || asleep != null)
+        {
+            _dragged = _hovered = 0;
+            CancelGesture();
+            _input?.Reset();
+        }
+        if (_displayGate.Suspended) KillTimer(_messageWindow, DisplayTimer);
+        else SetTimer(_messageWindow, DisplayTimer, 400, 0);
     }
 
     // ---- Workspaces ---------------------------------------------------------------------------
