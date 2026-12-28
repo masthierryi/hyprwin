@@ -66,7 +66,7 @@ internal sealed partial class WindowManager
         Finish();
     }
 
-    private void TrackGesture(POINT cursor)
+    internal void TrackGesture(POINT cursor)
     {
         if (_gesture is not { } gesture) return;
         var (w, drag, resize, minimum) = gesture;
@@ -103,7 +103,7 @@ internal sealed partial class WindowManager
                 frame = Geometry.Snap(frame, output.WorkArea, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_neighbors), Scaled(_config.SnapDistance, output),
                     2 * Scaled(_config.GapsIn, output));
             }
-            Request(w, frame);
+            if (!resize || !CoverResize(w, frame)) Request(w, frame);
         }
     }
 
@@ -143,8 +143,30 @@ internal sealed partial class WindowManager
         _preview.Show(0, destination, Scaled(3, space.Output!), CornerRadius, 0.9f, false, _config.ActiveBorder, null, null);
     }
 
+    private bool CoverResize(ManagedWindow w, Rect target)
+    {
+        if (w.Layer != LayerState.Ready || w.Workspace.Output is not { } screen || AnimationFor("windows", w) == null) return false;
+        var ghost = w.ResizeCover ??= new Ghost(w.Hwnd, w.Pid, screen.Bounds);
+        w.ResizeTarget = target;
+        ghost.Publish(target, Byte(w.Alpha));
+        if (ghost.Ready) ghost.Hide(Byte(w.Alpha));
+        return !ghost.Failed;
+    }
+
+    private void ClearResize(ManagedWindow w)
+    {
+        if (w.ResizeCover == null) return;
+        w.ResizeCover.Dispose();
+        w.ResizeCover = null;
+        if (!w.StillExists || !w.OnScreen) return;
+        if (w.Tiled) _dirty.Add(w.Workspace);
+        else Request(w, w.ResizeTarget);
+    }
+
     private void CancelGesture()
     {
+        if (_gesture?.Resize == true)
+            foreach (var w in _windows.Values) ClearResize(w);
         _gesture = null;
         _previewDrop = null;
         _preview.Hide();

@@ -41,7 +41,8 @@ internal sealed unsafe partial class WindowManager
             if (gesture.Resize)
             {
                 w.Motion = null;
-                return Position(w);
+                if (w.ResizeCover == null) UpdateMargins(w);
+                return CoverResize(w, w.Target) || Position(w);
             }
         }
         if (w.Motion?.To == w.Target && AnimationFor("windows", w) is not null) return true;
@@ -219,6 +220,15 @@ internal sealed unsafe partial class WindowManager
             else EndGesture();
         }
         bool active = _gesture is not null;
+        if (_gesture?.Resize == true)
+            foreach (var w in _windows.Values)
+                if (w.ResizeCover is { } cover)
+                {
+                    if (cover.Failed) { Request(w, w.ResizeTarget); continue; }
+                    if (cover.Ready) cover.Hide(Byte(w.Alpha));
+                    cover.Publish(w.ResizeTarget, Byte(w.Alpha));
+                    w.Border.Move(w.ResizeTarget, 1);
+                }
         foreach (var w in _windows.Values)
         {
             if (w.Motion is null && w.Fade is null) continue;
@@ -381,7 +391,7 @@ internal sealed unsafe partial class WindowManager
     private static void SetAlpha(ManagedWindow w, double alpha)
     {
         if (w.Layer is LayerState.None or LayerState.Refused) return;
-        if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true) SetLayeredWindowAttributes(w.Hwnd, 0, Byte(alpha), LWA_ALPHA);
+        if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true && w.ResizeCover?.Hidden != true) SetLayeredWindowAttributes(w.Hwnd, 0, Byte(alpha), LWA_ALPHA);
         w.Alpha = alpha;
     }
 

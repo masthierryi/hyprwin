@@ -337,11 +337,13 @@ internal static partial class Program
             missing.Publish(left, 255);
             Check("thumbnail refusal falls back", () => missing.Failed);
         }
+        bool probeAvailable = false;
         using (var probe = new HyprWin.Rendering.Ghost(a, (uint)Environment.ProcessId, screen))
         {
             probe.Publish(left, 255);
             Check("probe registers or reports unavailable compositor", () => probe.Ready || probe.Failed);
-            if (probe.Ready)
+            probeAvailable = probe.Ready;
+            if (probeAvailable)
             {
                 Check("registered ghost hides only its source", () => probe.Hide(255)
                     && GetLayeredWindowAttributes(a, out _, out byte alpha, out _) && alpha == 0);
@@ -361,6 +363,18 @@ internal static partial class Program
         });
         wm.ApplyConfig(config with { Animations = true });
         Check("interrupted reflow returns to its target", () => Window.Frame(a) == start && HyprWin.Rendering.Ghost.Count == 0);
+        if (probeAvailable)
+        {
+            var size = Window.Frame(a);
+            wm.OnPointer(new(a, Center(size), WM_RBUTTONDOWN));
+            wm.TrackGesture(Center(size.Moved(-20, 0)));
+            wm.OnTimer(0);
+            // Keep the synthetic cursor fixed. The private desktop has no physical cursor.
+            bool covered = SpinWait.SpinUntil(() => HyprWin.Rendering.Ghost.Count != 0, 500);
+            if (!covered) throw new Exception("resize thumbnail missing");
+            wm.OnPointer(new(0, Center(size), WM_RBUTTONUP));
+            Check("resize releases cover", () => HyprWin.Rendering.Ghost.Count == 0 && Window.Frame(a) == size);
+        }
         var swapFrames = (Window.Frame(a), Window.Frame(b));
         Volatile.Write(ref _count, 0);
         Volatile.Write(ref _sampleWindow, a);
