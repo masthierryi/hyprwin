@@ -24,6 +24,22 @@ public class WorkspacesTests
         Assert.Same(_spaces["2"].Output, _spaces.Focused);
     }
 
+    [Fact]
+    public void Hidden_home_tracks_monitor_id_across_name_exchange()
+    {
+        var a = new Output("DISPLAY2", "panel-a");
+        var b = new Output("DISPLAY1", "panel-b");
+        _spaces.Add([a, b]);
+        _spaces.RestoreOutput(_spaces["5"], "panel-a");
+        Assert.Same(a, _spaces["5"].Output);
+        Assert.Same(b, _spaces.ResolveOutput("DISPLAY1"));
+        Window(12, "5");
+        _spaces.Remove(a);
+        var replacement = new Output("DISPLAY3", "panel-a");
+        _spaces.Add([replacement]);
+        Assert.Same(replacement, _spaces["5"].Output);
+    }
+
     private void TwoMonitors()
     {
         _spaces.Add([_left, _right]);

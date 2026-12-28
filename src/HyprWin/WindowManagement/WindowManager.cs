@@ -722,8 +722,9 @@ internal sealed unsafe partial class WindowManager
         foreach (var space in _spaces.All)
         {
             if (saved.GetValueOrDefault(space.Name) is not { State: not null } entry) continue;
+            if (entry.Home != null && !_spaces.Outputs.Any(o => o.Id == entry.Home)) space.Home = (entry.Home, entry.WasActive);
             if (!space.Visible && entry.Device is not null)
-                _spaces.RestoreOutput(space, entry.Device);
+                _spaces.RestoreOutput(space, space.Home == null ? entry.Home ?? entry.Device : entry.Device);
             RestoreGroups(space, entry.Groups ?? []);
             if (space.Windows.Contains((nint)entry.Focus)) space.LastFocused = (nint)entry.Focus;
             if (entry.Default == _config.LayoutFor(space.Name) && space.Layout.Windows.All(hwnd =>
@@ -744,9 +745,9 @@ internal sealed unsafe partial class WindowManager
                 .Concat(_session.Windows.Where(e => e.Pending && !_windows.ContainsKey((nint)e.Hwnd) && e.Matches((nint)e.Hwnd))
                     .Select(e => e.Observed()).Where(e => e.Pending)).ToList())
         {
-            Displays = _spaces.Outputs.ToDictionary(o => o.Device, o => o.Active.Name),
+            Displays = _spaces.Outputs.ToDictionary(o => o.Id, o => o.Active.Name),
             Layouts = _spaces.All.Where(s => s.Windows.Count != 0).ToDictionary(s => s.Name, s =>
-                new Session.SavedLayout(_config.LayoutFor(s.Name), s.Layout.Capture(), s.LastFocused, s.Output?.Device, CaptureGroups(s))),
+                new Session.SavedLayout(_config.LayoutFor(s.Name), s.Layout.Capture(), s.LastFocused, s.Output?.Id, CaptureGroups(s), s.Home?.Device, s.Home?.Active ?? false)),
         };
         return session.Save(_sessionPath);
     }
@@ -937,33 +938,61 @@ internal sealed unsafe partial class WindowManager
     private Output? OutputAt(Rect r) =>
         _outputs.GetValueOrDefault(MonitorFromPoint(new POINT { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 }, MONITOR_DEFAULTTONEAREST));
 
-    private void UpdateOutputs()
+    internal readonly record struct Display(nint Handle, string Name, string Id, Rect Bounds, Rect Work, double Scale);
+
+    private static Display[] ReadDisplays()
     {
         List<nint> handles = [];
-        EnumDisplayMonitors(0, 0, (handle, _, _, _) => { handles.Add(handle); return true; }, 0);
-        if (handles.Count == 0) return; // happens briefly while displays are being switched
-
-        Dictionary<nint, Output> current = [];
-        List<Output> added = [];
+        if (!EnumDisplayMonitors(0, 0, (handle, _, _, _) => { handles.Add(handle); return true; }, 0)) return [];
+        List<Display> displays = [];
         foreach (nint handle in handles)
         {
             var info = new MONITORINFO { Size = (uint)sizeof(MONITORINFO) };
-            if (!GetMonitorInfo(handle, ref info)) continue;
-            string device = new(info.Device);
-            var output = _spaces.Outputs.FirstOrDefault(o => o.Device == device);
-            if (output is null) added.Add(output = new Output(device));
-            output.Bounds = Window.ToRect(info.Monitor);
-            output.WorkArea = Window.ToRect(info.Work);
-            output.Scale = GetDpiForMonitor(handle, 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
-            current[handle] = output;
+            if (!GetMonitorInfo(handle, ref info)) return [];
+            string name = new(info.Device);
+            var monitor = new DISPLAY_DEVICE { Size = (uint)sizeof(DISPLAY_DEVICE) };
+            string id = name; // Remote/virtual displays may have no monitor interface.
+            for (uint i = 0; EnumDisplayDevices(name, i, ref monitor, 1) != 0; i++)
+            {
+                if ((monitor.Flags & 1) == 0 || monitor.Id[0] == 0) continue;
+                id = new string(monitor.Id).ToUpperInvariant();
+                break;
+            }
+            double scale = GetDpiForMonitor(handle, 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
+            displays.Add(new(handle, name, id, Window.ToRect(info.Monitor), Window.ToRect(info.Work), scale));
+        }
+        return displays.OrderBy(d => d.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    internal static bool Valid(Display[] displays) => displays.Length > 0
+        && displays.All(d => d.Handle != 0 && d.Name.Length > 0 && d.Id.Length > 0 && d.Work.Width > 0 && d.Work.Height > 0)
+        && displays.DistinctBy(d => d.Id).Count() == displays.Length
+        && displays.DistinctBy(d => d.Name).Count() == displays.Length
+        && displays.DistinctBy(d => d.Handle).Count() == displays.Length;
+
+    private void UpdateOutputs(Display[]? snapshot = null)
+    {
+        var displays = snapshot ?? ReadDisplays();
+        if (!Valid(displays)) return;
+        Dictionary<nint, Output> current = [];
+        List<Output> added = [];
+        foreach (var display in displays)
+        {
+            var output = _spaces.Outputs.FirstOrDefault(o => o.Id == display.Id);
+            if (output is null) added.Add(output = new Output(display.Name, display.Id));
+            output.Device = display.Name;
+            output.Bounds = display.Bounds;
+            output.WorkArea = display.Work;
+            output.Scale = display.Scale;
+            current[display.Handle] = output;
         }
         if (current.Count == 0) return;
         _outputs.Clear();
         foreach (var pair in current) _outputs.Add(pair.Key, pair.Value);
         if (added.Count > 0)
         {
-            var preferred = !_starting ? null : _session.Displays is { Count: > 0 } displays
-                ? added.Select(o => displays.GetValueOrDefault(o.Device, "")).ToList() : _session.Visible;
+            var preferred = !_starting ? null : _session.Displays is { Count: > 0 } savedDisplays
+                ? added.Select(o => savedDisplays.GetValueOrDefault(o.Id, savedDisplays.GetValueOrDefault(o.Device, ""))).ToList() : _session.Visible;
             _spaces.Add(added, preferred);
         }
         foreach (var gone in _spaces.Outputs.Except(_outputs.Values).ToList())

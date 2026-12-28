@@ -175,6 +175,16 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] public static partial uint GetRawInputData(nint input, uint command, RAWINPUTHEADER* header, ref uint size, uint headerSize);
     [LibraryImport("user32.dll")] public static partial int GetMessageTime();
 
+    public struct DISPLAY_DEVICE
+    {
+        public uint Size;
+        public fixed char Name[32], Description[128];
+        public uint Flags;
+        public fixed char Id[128], Key[128];
+    }
+    [LibraryImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int EnumDisplayDevices(string name, uint index, ref DISPLAY_DEVICE device, uint flags);
+
     // Hooks and input
     [LibraryImport("user32.dll", SetLastError = true)] public static partial nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnhookWinEvent(nint hook);

@@ -3,10 +3,11 @@ using HyprWin.Core.Layouts;
 namespace HyprWin.Core;
 
 /// <summary>A monitor. It always shows one numbered workspace.</summary>
-public sealed class Output(string device)
+public sealed class Output(string device, string? id = null)
 {
-    /// <summary>Windows' name for it, which survives unplugging, unlike its handle.</summary>
-    public string Device { get; } = device;
+    /// <summary>GDI display name for rules and IPC. The monitor interface ID survives remapping.</summary>
+    public string Device { get; set; } = device;
+    public string Id { get; } = id ?? device;
     public Rect Bounds { get; set; }
     public Rect WorkArea { get; set; }
     public double Scale { get; set; } = 1;
@@ -43,7 +44,7 @@ public sealed class Workspace(string name, ILayout layout, LayoutType layoutType
     public bool Visible { get; internal set; }
 
     /// <summary>The unplugged monitor it came from, and whether it was showing there.</summary>
-    internal (string Device, bool Active)? Home;
+    public (string Device, bool Active)? Home { get; set; }
 
     public static bool IsName(string name) => name == SpecialName || (int.TryParse(name, out int n) && n is >= 1 and <= 99 && name == n.ToString());
 }
@@ -180,7 +181,7 @@ public sealed class Workspaces(Config config)
 
     private void FillNew(Output output, string? preferred)
     {
-        var returning = _all.Values.Where(w => w.Home?.Device == output.Device).OrderByDescending(w => w.Home!.Value.Active).ToList();
+        var returning = _all.Values.Where(w => w.Home?.Device == output.Id).OrderByDescending(w => w.Home!.Value.Active).ToList();
         foreach (var displaced in returning.Where(w => w.Visible))
         {
             var survivor = displaced.Output!;
@@ -212,7 +213,7 @@ public sealed class Workspaces(Config config)
         {
             workspace.Output = _outputs[0];
             if (workspace.IsSpecial) continue;
-            if (workspace.Windows.Count > 0) workspace.Home ??= (output.Device, workspace.Visible);
+            if (workspace.Windows.Count > 0) workspace.Home ??= (output.Id, workspace.Visible);
             workspace.Visible = false;
         }
     }
@@ -220,7 +221,7 @@ public sealed class Workspaces(Config config)
     public void RestoreOutput(Workspace workspace, string device)
     {
         if (!workspace.Visible && !workspace.IsSpecial)
-            workspace.Output = Bound(workspace.Name) ?? _outputs.Find(o => o.Device == device);
+            workspace.Output = Bound(workspace.Name) ?? _outputs.Find(o => o.Id == device) ?? _outputs.Find(o => o.Device == device);
     }
 
     public void SetLayout(Workspace workspace, LayoutType type)
