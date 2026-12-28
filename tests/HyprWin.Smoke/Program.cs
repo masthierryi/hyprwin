@@ -346,7 +346,31 @@ try
     Check("(with a bar)", () => MonitorInfo().Work.Top == top + 30);
     hyprwin.Kill();
     Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible) && !rest.Any(IsLayered));
-    Check("and the space of the bar is free again", () => MonitorInfo().Work.Top == top);
+    // The shell owns the reservation after the process dies. Keep checking the
+    // actual monitor work area, even when Explorer takes longer than an app move.
+    var recovery = Stopwatch.StartNew();
+    bool queried = false;
+    Check("and the space of the bar is free again", () =>
+    {
+        if (MonitorInfo().Work.Top == top) return true;
+        if (!queried && recovery.ElapsedMilliseconds >= 8000)
+        {
+            queried = true;
+            Console.WriteLine($"Delayed shell cleanup: expected work top {top}, actual {MonitorInfo().Work.Top}");
+            // Read the shell's view independently. Do not reserve, remove or reset any area.
+            _ = Task.Run(() =>
+            {
+                var data = new APPBARDATA
+                {
+                    Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<APPBARDATA>(),
+                    Hwnd = tool, Edge = 1, Rect = monitor.Monitor,
+                };
+                var result = SHAppBarMessage(ABM_QUERYPOS, ref data);
+                Console.WriteLine($"Appbar query returned {result}, proposed top {data.Rect.Top}");
+            });
+        }
+        return false;
+    }, timeoutMs: 65000);
     hyprwin = Launch();
     Check("and a restart puts them back on their workspaces", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
     Press(Ctrl, Alt, Shift, 'Q');
@@ -375,12 +399,12 @@ nint Open(string title, uint style, int at, uint exStyle = 0)
     return created.Task.Result;
 }
 
-void Check(string what, Func<bool> condition)
+void Check(string what, Func<bool> condition, int timeoutMs = 8000)
 {
     var clock = Stopwatch.StartNew();
     bool ok;
     // It must become true and still be true a moment later.
-    while (!(ok = condition() && Settled() && condition()) && clock.ElapsedMilliseconds < 8000) Thread.Sleep(50);
+    while (!(ok = condition() && Settled() && condition()) && clock.ElapsedMilliseconds < timeoutMs) Thread.Sleep(50);
     Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what} ({clock.ElapsedMilliseconds} ms)");
     if (ok) return;
     failures++;

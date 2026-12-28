@@ -82,10 +82,7 @@ jobs:
         if: failure()
         with:
           name: logs-${{ matrix.os }}-${{ matrix.variant }}-${{ matrix.attempt }}
-          path: |
-            artifacts/test/
-            ~/AppData/Local/HyprWin/hyprwin.log*
-            ${{ runner.temp }}/HyprWin-*/hyprwin.log
+          path: artifacts/test/
   installer:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -133,7 +130,6 @@ jobs:
           path: |
             artifacts/test/
             artifacts/installer.log
-            ~/AppData/Local/HyprWin/hyprwin.log*
   # Started by hand with "Publish this version as a release", or by a tag such as v1.2.3.
   # Publishes the setup program that passed the tests above.
   release:
