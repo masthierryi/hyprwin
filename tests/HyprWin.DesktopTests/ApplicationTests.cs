@@ -119,6 +119,24 @@ internal static partial class Program
         Ask("quit");
         Check("clean exit", () => manager.HasExited && manager.ExitCode == 0);
         Check("quit restores both", Restored);
+        if (seconds == 0)
+        {
+            // A momentarily absent mutex does not mean the recovery child has finished.
+            string marker = $"{log}.{manager.Id}.watchdog";
+            Check("first recovery child exited before relaunch", () =>
+            {
+                if (!File.Exists(marker) || !int.TryParse(File.ReadAllText(marker), out int pid)) return false;
+                try { using var child = Process.GetProcessById(pid); return child.HasExited; }
+                catch (ArgumentException) { return true; }
+            });
+            using var crash = Process.Start(start) ?? throw new Exception("Cannot start crash manager");
+            Request(crash, "status").GetAwaiter().GetResult();
+            Check("ready for watchdog recovery", Tiled);
+            Request(crash, "dispatch workspace 98").GetAwaiter().GetResult();
+            Check("hidden before killing manager", () => !IsWindowVisible(a) && !IsWindowVisible(b));
+            crash.Kill();
+            Check("real recovery child restores both clients", Restored);
+        }
         Check("no application errors", () => File.Exists(log) && !File.ReadLines(log).Any(line => line.Contains(" ERROR ")));
     }
 

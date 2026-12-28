@@ -136,6 +136,9 @@ internal static class Program
             _manager.Stop();
             _tray.Show(false, paused: false);
             UiThread.Stop();
+            // A normal close already unregistered the bars. The child cannot reliably
+            // query ExitCode for a process it opened by PID after that process exits.
+            AppBarRecovery.Cleanup(Environment.ProcessId, crashed: false);
         }
         return 0;
     }
