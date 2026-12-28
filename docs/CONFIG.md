@@ -37,6 +37,7 @@ config = {
 | `blur` | `false` | Blur what is behind translucent windows. Experimental, see below |
 | `animations` | not set | `true` or `false`. If not set, the "Animation effects" switch in the Windows settings decides |
 | `animation_speed` | `1.0` | `2.0` is twice as fast |
+| `animation_backend` | `"window"` | `"ghost"` uses a live DWM thumbnail and one real move for eligible clients. Refused thumbnails or hiding fall back to real-window motion. |
 | `layout` | `"dwindle"` | Also `"master"`, `"grid"`, `"columns"`, `"rows"` or `"monocle"` |
 | `workspaces` | `10` | How many have shortcuts and take part in `next` and `prev` |
 | `split_direction` | `"auto"` | Dwindle: where new windows go. `"right"`, `"down"`, or `"auto"` for the longer side |

@@ -70,13 +70,20 @@ internal sealed unsafe partial class WindowManager
         return true;
     }
 
-    private void StartMotion(ManagedWindow w, Rect from, Rect to, Animation animation)
+    private void StartMotion(ManagedWindow w, Rect from, Rect to, Animation animation, bool workspace = false)
     {
         double start = Now;
         (double, double, double, double) velocity = default;
         if (w.Motion is { } previous) from = previous.Sample(start, out velocity);
         var ghost = w.Motion?.Ghost;
+        if (ghost != null && ghost.Screen != w.Workspace.Output?.Bounds)
+        {
+            ghost.Dispose();
+            ghost = null;
+        }
         w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity, Ghost = ghost };
+        // Only workspace slides should be clipped at the monitor boundary.
+        if (!workspace && OutputAt(from) != w.Workspace.Output) w.Motion.Direct = true;
         PrepareGhost(w, w.Motion);
         w.Requested = to;
         w.Corrections = 0;
@@ -120,7 +127,7 @@ internal sealed unsafe partial class WindowManager
             if (movable && Window.Frame(w.Hwnd) != home) Request(w, home);
             ShowWindowAsync(w.Hwnd, SW_SHOWNA);
         }
-        if (movable && from != home) StartMotion(w, from, home, animation);
+        if (movable && from != home) StartMotion(w, from, home, animation, workspace: true);
         else w.Motion = null;
         StartFade(w, OpacityOf(w), animation);
     }
@@ -141,7 +148,7 @@ internal sealed unsafe partial class WindowManager
         {
             if (!w.Tiled) w.Rest = home;
             var (x, y) = SlideDistance(w, animation);
-            if (x != 0 || y != 0) StartMotion(w, Window.Frame(w.Hwnd), home.Moved(-x, -y), animation);
+            if (x != 0 || y != 0) StartMotion(w, Window.Frame(w.Hwnd), home.Moved(-x, -y), animation, workspace: true);
             else w.Motion = null;
         }
         StartFade(w, 0, animation);
@@ -243,9 +250,9 @@ internal sealed unsafe partial class WindowManager
         if (_dirty.Count > 0 || _events.Count > 0 || _tabsChanged) Finish();
     }
 
-    private static void PrepareGhost(ManagedWindow w, Motion motion)
+    private void PrepareGhost(ManagedWindow w, Motion motion)
     {
-        if (motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready || !w.OwnsLayer
+        if (_config.AnimationBackend != AnimationBackend.Ghost || motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready || !w.OwnsLayer
             || w.Workspace.Output is not { } output || motion.From == motion.To) return;
         motion.Ghost = new Ghost(w.Hwnd, w.Pid, output.Bounds);
         motion.Ghost.Publish(motion.From, Byte(w.Alpha));
@@ -278,7 +285,7 @@ internal sealed unsafe partial class WindowManager
             return;
         }
 
-        if (w.Layer == LayerState.Pending && elapsed < 90) return;
+        if (_config.AnimationBackend == AnimationBackend.Ghost && w.Layer == LayerState.Pending && elapsed < 90) return;
         PrepareGhost(w, motion);
         if (motion.Ghost is { } ghost)
         {

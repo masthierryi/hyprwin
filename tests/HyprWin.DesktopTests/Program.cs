@@ -431,7 +431,8 @@ internal static partial class Program
         Drag(f, Center(position), Center(position.Moved(45, 30)), true);
         Check("resize floating window", () => Window.Frame(f) == position with { Width = position.Width + 45, Height = position.Height + 30 });
 
-        wm.ApplyConfig(config with { Animations = true });
+        var ghostConfig = config with { Animations = true, AnimationBackend = AnimationBackend.Ghost };
+        wm.ApplyConfig(ghostConfig);
         Check("journal only our layers", () => Session.Load(Journal).Windows.Count(w => w.Layered) == 2 && AppAlpha());
         using (var missing = new HyprWin.Rendering.Ghost(0, 0, screen))
         {
@@ -455,14 +456,14 @@ internal static partial class Program
         Check("idle registered thumbnails zero", () => HyprWin.Rendering.Ghost.Count == 0);
         var start = Window.Frame(a);
         var positions = new HashSet<Rect>();
-        wm.ApplyConfig(config with { Animations = true, GapsOut = 80 });
+        wm.ApplyConfig(ghostConfig with { GapsOut = 80 });
         Check("animated reflow has intermediate frames", () =>
         {
             var frame = Window.Frame(a);
             positions.Add(frame);
             return HyprWin.Rendering.Ghost.Count > 0 || (positions.Count >= 3 && frame.Y > start.Y);
         });
-        wm.ApplyConfig(config with { Animations = true });
+        wm.ApplyConfig(ghostConfig);
         Check("interrupted reflow returns to its target", () => Window.Frame(a) == start && HyprWin.Rendering.Ghost.Count == 0);
         if (probeAvailable)
         {

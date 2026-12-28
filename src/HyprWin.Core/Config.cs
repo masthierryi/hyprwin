@@ -6,6 +6,7 @@ namespace HyprWin.Core;
 public enum Modifiers { None = 0, Super = 1, Alt = 2, Ctrl = 4, Shift = 8 }
 
 public enum LayoutType { Dwindle, Master, Columns, Rows, Grid, Monocle }
+public enum AnimationBackend { Window, Ghost }
 
 /// <summary>Where dwindle puts a new window. Auto: across the longer side.</summary>
 public enum SplitDirection { Auto, Right, Down }
@@ -80,6 +81,7 @@ public sealed record Config
 
     /// <summary>Null follows the "Animation effects" switch in the Windows settings.</summary>
     public bool? Animations { get; init; }
+    public AnimationBackend AnimationBackend { get; init; } = AnimationBackend.Window;
     public double AnimationSpeed { get; init; } = 1;
 
     public static readonly IReadOnlyDictionary<string, Curve> DefaultCurves = new Dictionary<string, Curve>

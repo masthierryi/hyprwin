@@ -145,7 +145,7 @@ internal sealed partial class WindowManager
 
     private bool CoverResize(ManagedWindow w, Rect target)
     {
-        if (w.Layer != LayerState.Ready || w.Workspace.Output is not { } screen || AnimationFor("windows", w) == null) return false;
+        if (_config.AnimationBackend != AnimationBackend.Ghost || w.Layer != LayerState.Ready || w.Workspace.Output is not { } screen || AnimationFor("windows", w) == null) return false;
         var ghost = w.ResizeCover ??= new Ghost(w.Hwnd, w.Pid, screen.Bounds);
         w.ResizeTarget = target;
         ghost.Publish(target, Byte(w.Alpha));

@@ -32,6 +32,7 @@ config = {
 
     -- animations = false, -- without this, the "Animation effects" switch of Windows decides
     animation_speed = 1.0,
+    animation_backend = "window", -- "ghost" uses live thumbnails when available
 }
 
 -- animation("open", { duration = 540, scale = 0.87 })

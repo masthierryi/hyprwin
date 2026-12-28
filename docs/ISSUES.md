@@ -14,6 +14,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Elevated terminals, Contract 11.** With a non-elevated manager, elevated cmd and Terminal remain unmanaged and float under Windows UIPI. This is expected. Alt+Tab and normal dragging should work, with no reserved tile, hidden window or stuck modifier. The private restricted-client simulation passed. Actual elevation was not attempted.
 
+**Backend audit.** Task 2 automatically tried a ghost for every eligible motion. `animation_backend` now defaults to `"window"`. Use `"ghost"` explicitly in the private single-move test and during visual review. A real move across monitor boundaries falls back to window frames to avoid clipping to one host. Workspace slides remain clipped.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

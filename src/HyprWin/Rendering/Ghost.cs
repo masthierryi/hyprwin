@@ -25,6 +25,7 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
     private readonly nint _source;
     private readonly uint _pid;
     private readonly Rect _screen;
+    public Rect Screen => _screen;
     private readonly FrameSlot<(Rect Frame, byte Alpha)> _frames = new();
     private nint _thumbnail;
     private Host? _host;

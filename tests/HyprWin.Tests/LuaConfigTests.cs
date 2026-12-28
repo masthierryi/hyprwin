@@ -39,6 +39,14 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Ghost_requires_explicit_opt_in()
+    {
+        Assert.Equal(AnimationBackend.Window, Load(LuaConfig.DefaultText).Config.AnimationBackend);
+        Assert.Equal(AnimationBackend.Ghost, Load("config = { animation_backend = 'ghost' }").Config.AnimationBackend);
+        Assert.Contains("window", Error("config = { animation_backend = 'other' }"));
+    }
+
+    [Fact]
     public void Cursor_follows_keyboard_by_default_and_respects_existing_opt_out()
     {
         Assert.True(Load(LuaConfig.DefaultText).Config.CursorWarping);

@@ -48,6 +48,7 @@ internal static partial class Program
         Console.WriteLine($"Private application logs: {folder}");
         File.WriteAllText(config, $$"""
             config = { animations = {{(animations ? "true" : "false")}}, tray_icon = false,
+                       animation_backend = "{{(seconds > 0 ? "ghost" : "window")}}",
                        focus_follows_mouse = false, split_direction = "right" }
             windowrule('ignore', { title = '' })
             windowrule('tile', { class = 'HyprWinFixture' })

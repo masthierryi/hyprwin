@@ -52,6 +52,7 @@ public sealed class LuaConfig : IDisposable
         ["blur"] = (c, v) => c with { Blur = Bool(v) },
         ["rounding"] = (c, v) => c with { Rounding = Size(v) },
         ["animations"] = (c, v) => c with { Animations = Bool(v) },
+        ["animation_backend"] = (c, v) => c with { AnimationBackend = OneOf<AnimationBackend>(v) },
         ["animation_speed"] = (c, v) => c with { AnimationSpeed = Number(v, 0.1, 10) },
     };
 
