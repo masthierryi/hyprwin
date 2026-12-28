@@ -15,7 +15,8 @@ internal static partial class Program
     private static void ProfileMotion(nint target)
     {
         var resize = new Motion { From = new(0, 0, 500, 500), To = new(0, 0, 950, 500), Animation = Config.DefaultAnimations["windows"] };
-        if (resize.CanReveal(0, true) || !resize.CanReveal(16, true) || !resize.CanReveal(120, false))
+        if (resize.CanReveal(0, true) || resize.CanReveal(16, true, paintPending: true)
+            || resize.CanReveal(32, true) || !resize.CanReveal(48, true) || !resize.CanReveal(120, false, paintPending: true))
             throw new Exception("A resized source needs one repaint frame after acknowledgement, bounded by 120 ms");
         nint a = Open("Profile A", 50), b = Open("Profile B", 100);
         var config = new Config
@@ -125,6 +126,29 @@ internal static partial class Program
             throw new Exception("Steady frame profile failed");
         if (samples > 0)
         {
+            nint opening = Open("Opening", 150);
+            int requests = 0;
+            bool hidden = false, frameBeforePlacement = false;
+            TraceWrite = (name, hwnd) =>
+            {
+                if (hwnd != opening) return;
+                if (name == "SetWindowPos")
+                {
+                    hidden = GetLayeredWindowAttributes(opening, out _, out var opacity, out _) && opacity == 0;
+                    Interlocked.Increment(ref requests);
+                }
+                if (name == "ThumbnailFrame" && Volatile.Read(ref requests) == 0) frameBeforePlacement = true;
+            };
+            try
+            {
+                wm.ApplyConfig(config);
+                Check("open landed opaque", () => Volatile.Read(ref requests) != 0 && Ghost.Count == 0
+                    && GetLayeredWindowAttributes(opening, out _, out var alpha, out _) && alpha == 255);
+            }
+            finally { TraceWrite = null; }
+            if (!hidden || requests != 1 || frameBeforePlacement)
+                throw new Exception($"Open: hidden={hidden}, requests={requests}, moving before placement={frameBeforePlacement}");
+
             using var probe = new Ghost(a, (uint)Environment.ProcessId, wm.FocusedOutput()!.Place.Bounds);
             probe.Publish(Window.Frame(a), 255);
             Check("cover for delayed reveal", () => probe.Hide(255));

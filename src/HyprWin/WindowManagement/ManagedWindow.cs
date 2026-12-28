@@ -33,13 +33,13 @@ internal sealed class Motion
     public double SentAt;
     public Ghost? Ghost;
     public bool Landing, Direct;
-    public bool WorkspaceSlide;
+    public bool WorkspaceSlide, Opening;
     private bool _acknowledged;
 
-    public bool CanReveal(double now, bool atTarget)
+    public bool CanReveal(double now, bool atTarget, bool paintPending = false)
     {
         if (now - SentAt >= 120) return true;
-        if (!atTarget)
+        if (!atTarget || paintPending)
         {
             _acknowledged = false;
             return false;
@@ -112,7 +112,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public int Negotiations { get; set; }
     public int Corrections { get; set; }
 
-    /// <summary>Placement from before we tiled the window; restored when it floats or HyprWin stops.</summary>
+    /// <summary>Placement from before we tiled the window; restored on an explicit return to floating.</summary>
     public Native.WINDOWPLACEMENT? Original { get; set; }
 
     /// <summary>The invisible resize border around the frame, as offsets of the outer rectangle. Cannot be asked for hidden windows.</summary>

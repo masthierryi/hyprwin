@@ -20,6 +20,8 @@ The four Win+mouse release orders passed on screen. The 15-minute stop was the r
 
 **2g1 / AFK.** An invisible helper caused a Border draw at 1148 ms and SetWindowPos/Z at 1149 ms. The same 10 s idle test now has zero writes and thumbnails. Sweep repairs only a reversal or a crossing with another client. Run `pwsh -NoProfile -File tools/task3-review.ps1 -TraceIdle` and stay idle for 35 s. The timestamped `artifacts/task3-review/idle-*.log` includes 5 s startup, 30 s idle, WinEvents, sweeps and native writes. Ghost hiding uses alpha, not DWM cloak. Live desktop blink still needs confirmation.
 
+**2a3 / Explorer.** A private opening moved its thumbnail before placement. Openings now register at zero opacity, place the hidden source once and wait for paint. Resizes keep the live cover while the client has an update region and through the next frame, bounded at 120 ms. The backing DIB is transparent and reveal precedes teardown. This checks Win32 sequencing only. Explorer and GPU presentation still need visual confirmation.
+
 ## Task 3 on Windows 10 19045
 
 **Start on Win release, pending physical verification.** The paired Ctrl build still opened Start on Win-first left and right drags. A temporary hook trace with injected input recorded Win down at 20589265, left down and both tagged Ctrl events at 20589359, Win up at 20589640 and left up at 20589671 ms. Mouse-first gave 20588390, 20588500, 20588781 and 20588812 ms respectively. Keyboard flags were 0x10 down and 0x90 up, mouse 0x01. The normal synthetic cases retained foreground. A same-tick burst lost foreground to Explorer despite the mask. These traces cannot establish the shell's treatment of physical input.

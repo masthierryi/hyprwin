@@ -173,6 +173,7 @@ internal static unsafe partial class Native
         TraceWrite?.Invoke(alpha == 0 ? "Alpha/Hide" : alpha == 255 ? "Alpha/Opaque" : nameof(SetLayeredWindowAttributes), hwnd);
         return NativeSetLayeredWindowAttributes(hwnd, key, alpha, flags);
     }
+    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetUpdateRect(nint hwnd, nint rect, int erase);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool InvalidateRect(nint hwnd, nint rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
     [LibraryImport("user32.dll")] public static partial int FillRect(nint hdc, in RECT rect, nint brush);
     [LibraryImport("user32.dll")] public static partial nint GetDC(nint hwnd);
