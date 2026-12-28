@@ -67,6 +67,8 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public Rect Requested { get; set; }
 
     /// <summary>How often we re-applied the current target after the app moved itself.</summary>
+    public double VerifyAt { get; set; }
+    public int Negotiations { get; set; }
     public int Corrections { get; set; }
 
     /// <summary>Placement from before we tiled the window; restored when it floats or HyprWin stops.</summary>

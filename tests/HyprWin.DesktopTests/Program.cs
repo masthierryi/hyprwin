@@ -18,6 +18,8 @@ internal static partial class Program
     private static readonly WndProc Proc = Message;
     private static WindowManager? _manager;
     private static readonly ManualResetEventSlim Blocked = new(), Resume = new();
+    private static nint _constrained;
+    private static int _minimum, _sizeRequests;
     private static bool _closeRequested, _client;
     private static readonly string Journal = Path.Combine(Path.GetTempPath(), $"hyprwin-tests-{Guid.NewGuid():N}.json");
 
@@ -63,8 +65,17 @@ internal static partial class Program
         }
     }
 
-    private static nint Message(nint hwnd, uint msg, nint w, nint l)
+    private static unsafe nint Message(nint hwnd, uint msg, nint w, nint l)
     {
+        if (msg == 0x46 && hwnd == Volatile.Read(ref _constrained)) // WM_WINDOWPOSCHANGING
+        {
+            int* position = (int*)(l + 2 * nint.Size);
+            if ((position[4] & SWP_NOSIZE) == 0)
+            {
+                Interlocked.Increment(ref _sizeRequests);
+                position[2] = Math.Max(position[2], _minimum);
+            }
+        }
         if (msg == 0x47 && hwnd == Volatile.Read(ref _sampleWindow)) RecordPosition(hwnd); // WM_WINDOWPOSCHANGED
         if (_client && msg is WM_CLOSE or WM_TIMER)
         {
@@ -407,6 +418,21 @@ internal static partial class Program
         Check("readopts tray exactly once", () => Session.Load(Journal).Windows.Count(e => e.Hwnd == tray) == 1);
         PostMessage(tray, WM_APP + 72, 0, 0);
         Check("drops readopted client", () => !Tracked(tray));
+        var smaller = Window.Frame(a).Width < Window.Frame(b).Width ? a : b;
+        var other = smaller == a ? b : a;
+        _minimum = Window.OuterRect(smaller).Width + 110;
+        Volatile.Write(ref _constrained, smaller);
+        wm.Execute("resize", "right", smaller);
+        Check("app enforces native minimum", () => Window.OuterRect(smaller).Width >= _minimum);
+        Check("post-placement verification redistributes minimum", () =>
+            Window.Frame(other).Width + Window.Frame(smaller).Width <= right.Right - left.X - 2 * config.GapsIn
+            && (Window.Frame(other).Right < Window.Frame(smaller).X || Window.Frame(smaller).Right < Window.Frame(other).X));
+        _minimum = screen.Width + 100;
+        wm.Execute("resize", "left", smaller);
+        Check("impossible minimum floats and releases slot", () => Session.Load(Journal).Windows.Any(e => e.Hwnd == smaller && e.Floating)
+            && Window.Frame(other).Width >= right.Right - left.X);
+        Check("bounded size negotiation", () => _sizeRequests <= 10);
+        Volatile.Write(ref _constrained, 0);
         int callbacks = 0, depth = 0, maxDepth = 0;
         void Loop(ManagerEvent e)
         {

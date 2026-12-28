@@ -21,7 +21,7 @@ internal sealed unsafe partial class WindowManager
 
     /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
     private const int KeyboardStep = 40;
-    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4, DisplayTimer = 5, SweepTimer = 6;
+    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4, DisplayTimer = 5, SweepTimer = 6, VerifyTimer = 7;
     private const uint MouseTimerInterval = 25, SettleTime = 250;
 
     private static readonly (uint Min, uint Max)[] EventRanges =
@@ -126,6 +126,8 @@ internal sealed unsafe partial class WindowManager
         KillTimer(_messageWindow, SessionTimer);
         KillTimer(_messageWindow, DisplayTimer);
         KillTimer(_messageWindow, SweepTimer);
+        KillTimer(_messageWindow, VerifyTimer);
+        _verifying = false;
         _settling = false;
         foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
         StopFrames();
@@ -515,6 +517,11 @@ internal sealed unsafe partial class WindowManager
     {
         if (!Running) return;
         if (_displayGate.Suspended) return;
+        if (id == VerifyTimer)
+        {
+            VerifyPlacements();
+            if (_dirty.Count == 0) return;
+        }
         if (id == SweepTimer)
         {
             if (_displayGate.Pending || _settling) return;
@@ -589,11 +596,8 @@ internal sealed unsafe partial class WindowManager
         if (w.OnScreen && !w.NativeFullscreen && (w.Tiled || w.Fullscreen) && w.Hwnd != _dragged && _gesture?.Window != w && w.Motion is null)
         {
             if (IsZoomed(w.Hwnd)) w.Corrections = 0;
-            else if (w.Corrections < MaxCorrections && Window.Frame(w.Hwnd) != w.Target)
-            {
-                w.Corrections++;
-                Position(w);
-            }
+            else if (w.VerifyAt == 0 && w.Corrections < MaxCorrections && Window.Frame(w.Hwnd) != w.Target)
+                VerifyLater(w);
         }
         TellTaskbar(w);
         UpdateBorder(w);
@@ -879,6 +883,7 @@ internal sealed unsafe partial class WindowManager
     {
         PrepareToMove(w);
         w.Tiled = true;
+        w.Negotiations = 0;
         w.Corrections = 0;
         var layout = w.Workspace.Layout;
         nint anchor = near != 0 ? near : w.Workspace.LastFocused;
@@ -985,6 +990,61 @@ internal sealed unsafe partial class WindowManager
         _input?.SetTarget(w.Hwnd, false);
     }
 
+    private bool _verifying;
+
+    private void VerifyLater(ManagedWindow w)
+    {
+        w.VerifyAt = Now + 180;
+        if (_verifying) return;
+        _verifying = true;
+        SetTimer(_messageWindow, VerifyTimer, 100, 0);
+    }
+
+    private void VerifyPlacements()
+    {
+        var now = Now;
+        foreach (var w in _windows.Values)
+        {
+            if (w.VerifyAt == 0 || now < w.VerifyAt) continue;
+            if (w.Motion != null || _gesture != null || _dragged != 0 || _displayGate.Pending) continue;
+            w.VerifyAt = 0;
+            if (!w.OnScreen || !w.StillExists || !Window.IsShown(w.Hwnd) || IsZoomed(w.Hwnd)
+                || IsFullscreen(w) || !w.Tiled && !w.Fullscreen) continue;
+            var actual = Window.Frame(w.Hwnd);
+            if (actual == w.Target)
+            {
+                w.Negotiations = w.Corrections = 0;
+                continue;
+            }
+            int dx = actual.Width - w.Target.Width, dy = actual.Height - w.Target.Height;
+            if (w.Tiled && !w.Fullscreen && (dx > 0 || dy > 0))
+            {
+                var layout = w.Workspace.Layout;
+                var area = w.Workspace.Output!.WorkArea;
+                if (w.Negotiations++ < 2 && actual.Width <= area.Width && actual.Height <= area.Height
+                    && (dx <= 0 || layout.MoveEdge(w.Hwnd, Direction.Right, dx) || layout.MoveEdge(w.Hwnd, Direction.Left, -dx))
+                    && (dy <= 0 || layout.MoveEdge(w.Hwnd, Direction.Down, dy) || layout.MoveEdge(w.Hwnd, Direction.Up, -dy)))
+                    _dirty.Add(w.Workspace);
+                else
+                {
+                    Untile(w);
+                    w.Floating = true;
+                    w.Original = null;
+                    w.Motion = null;
+                    UpdateBorder(w);
+                }
+            }
+            else if (w.Corrections++ < MaxCorrections)
+            {
+                if (!Position(w)) Refused(w);
+                else VerifyLater(w);
+            }
+        }
+        if (_windows.Values.Any(w => w.VerifyAt != 0)) return;
+        KillTimer(_messageWindow, VerifyTimer);
+        _verifying = false;
+    }
+
     private void Arrange(Workspace workspace)
     {
         foreach (var (w, target) in Frames(workspace, workspace.Layout))
@@ -999,6 +1059,7 @@ internal sealed unsafe partial class WindowManager
             if (target != w.Target) w.Corrections = 0;
             w.Target = target;
             if (!MoveToTarget(w)) Refused(w);
+            else VerifyLater(w);
             UpdateBorder(w);
         }
     }
