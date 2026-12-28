@@ -172,10 +172,12 @@ try
     (l, r) = LeftAndRightNeighbours(a, b, c, d);
     (fl, fr) = (Window.Frame(l), Window.Frame(r));
     int beforeDrag = Volatile.Read(ref buttons);
-    ModDrag(fl.X + fl.Width / 2, fl.Y + fl.Height / 2, fr.X + fr.Width / 2, fr.Y + fr.Height / 2, false);
+    ModDrag(fl.X + fl.Width / 2, fl.Y + fl.Height / 2, fr.X + fr.Width / 2, fr.Y + fr.Height / 2, false, mouseFirst: true);
     Check("SUPER+left drag swaps tiles from the client area", () => Window.Frame(l) == fr && Window.Frame(r) == fl);
     ModDrag(fl.Right - 45, fl.Y + fl.Height / 2, fl.Right - 5, fl.Y + fl.Height / 2, true);
     Check("SUPER+right drag changes the split", () => Tiled(a, b, c, d) && Math.Abs(Window.Frame(r).Right - fl.Right - 40) <= 1);
+    ModDrag(fl.Right - 5, fl.Y + fl.Height / 2, fl.Right - 45, fl.Y + fl.Height / 2, true, mouseFirst: true);
+    Check("right drag with button released first restores the split", () => Window.Frame(l) == fr && Window.Frame(r) == fl);
 
     Focus(r);
     Press(Win, 'V');
@@ -593,7 +595,7 @@ static void Drag(int x1, int y1, int x2, int y2)
     Mouse(x2, y2, Up);
 }
 
-static void ModDrag(int x1, int y1, int x2, int y2, bool resize)
+void ModDrag(int x1, int y1, int x2, int y2, bool resize, bool mouseFirst = false)
 {
     Mouse(x1, y1, 0);
     SendKeys(0, (Win, false));
@@ -604,9 +606,18 @@ static void ModDrag(int x1, int y1, int x2, int y2, bool resize)
     }
     finally
     {
+        if (mouseFirst) Mouse(x2, y2, resize ? 16u : 4u);
         SendKeys(0, (Win, true));
-        Mouse(x2, y2, resize ? 16u : 4u);
+        if (!mouseFirst) Mouse(x2, y2, resize ? 16u : 4u);
     }
+    bool start = false;
+    for (int i = 0; i < 20; i++)
+    {
+        Thread.Sleep(20);
+        start |= Window.Info(GetForegroundWindow()).Process is "StartMenuExperienceHost.exe" or "ShellExperienceHost.exe";
+    }
+    Check($"no Start or stuck keys after drag (resize={resize}, mouseFirst={mouseFirst})",
+        () => !start && GetAsyncKeyState(Win) >= 0 && GetAsyncKeyState(Ctrl) >= 0);
 }
 
 static void Press(params ushort[] keys)

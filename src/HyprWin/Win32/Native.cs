@@ -284,7 +284,7 @@ internal static unsafe partial class Native
         }
     }
 
-    public static void SendKeys(nint extraInfo, params ReadOnlySpan<(ushort Vk, bool Up)> keys)
+    public static uint SendKeys(nint extraInfo, params ReadOnlySpan<(ushort Vk, bool Up)> keys)
     {
         var inputs = stackalloc INPUT[keys.Length];
         for (int i = 0; i < keys.Length; i++)
@@ -292,7 +292,7 @@ internal static unsafe partial class Native
             inputs[i].Type = 1;
             inputs[i].U.Keyboard = new KEYBDINPUT { Vk = keys[i].Vk, Flags = keys[i].Up ? KEYEVENTF_KEYUP : 0, ExtraInfo = extraInfo };
         }
-        SendInput((uint)keys.Length, inputs, sizeof(INPUT));
+        return SendInput((uint)keys.Length, inputs, sizeof(INPUT));
     }
 
     /// <summary>Runs the calling thread's message loop until WM_QUIT.</summary>
