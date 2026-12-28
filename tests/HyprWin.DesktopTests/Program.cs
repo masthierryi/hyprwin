@@ -332,6 +332,24 @@ internal static partial class Program
 
         wm.ApplyConfig(config with { Animations = true });
         Check("journal only our layers", () => Session.Load(Journal).Windows.Count(w => w.Layered) == 2 && AppAlpha());
+        using (var missing = new HyprWin.Rendering.Ghost(0, 0, screen))
+        {
+            missing.Publish(left, 255);
+            Check("thumbnail refusal falls back", () => missing.Failed);
+        }
+        using (var probe = new HyprWin.Rendering.Ghost(a, (uint)Environment.ProcessId, screen))
+        {
+            probe.Publish(left, 255);
+            Check("probe registers or reports unavailable compositor", () => probe.Ready || probe.Failed);
+            if (probe.Ready)
+            {
+                Check("registered ghost hides only its source", () => probe.Hide(255)
+                    && GetLayeredWindowAttributes(a, out _, out byte alpha, out _) && alpha == 0);
+                Check("lost frames expire independently and restore source", () => probe.Failed
+                    && GetLayeredWindowAttributes(a, out _, out byte alpha, out _) && alpha == 255);
+            }
+        }
+        Check("idle registered thumbnails zero", () => HyprWin.Rendering.Ghost.Count == 0);
         var start = Window.Frame(a);
         var positions = new HashSet<Rect>();
         wm.ApplyConfig(config with { Animations = true, GapsOut = 80 });
@@ -339,10 +357,21 @@ internal static partial class Program
         {
             var frame = Window.Frame(a);
             positions.Add(frame);
-            return positions.Count >= 3 && frame.Y > start.Y;
+            return HyprWin.Rendering.Ghost.Count > 0 || (positions.Count >= 3 && frame.Y > start.Y);
         });
         wm.ApplyConfig(config with { Animations = true });
-        Check("interrupted reflow returns to its target", () => Window.Frame(a) == start);
+        Check("interrupted reflow returns to its target", () => Window.Frame(a) == start && HyprWin.Rendering.Ghost.Count == 0);
+        var swapFrames = (Window.Frame(a), Window.Frame(b));
+        Volatile.Write(ref _count, 0);
+        Volatile.Write(ref _sampleWindow, a);
+        wm.Execute("swapsplit", "", a);
+        Check("swap has live thumbnail or direct fallback", () => HyprWin.Rendering.Ghost.Count != 0 || Volatile.Read(ref _count) > 0);
+        bool live = HyprWin.Rendering.Ghost.Count > 0;
+        Check("swap landed without ghosts", () => Window.Frame(a).X == swapFrames.Item2.X && HyprWin.Rendering.Ghost.Count == 0);
+        Volatile.Write(ref _sampleWindow, 0);
+        if (live) Check("live swap moves real client just once", () => Volatile.Read(ref _count) == 1);
+        wm.Execute("swapsplit", "", a);
+        Check("swap back", () => Window.Frame(a) == swapFrames.Item1 && HyprWin.Rendering.Ghost.Count == 0);
         wm.OnPointer(new(a, Center(Window.Frame(a)), WM_MOUSEWHEEL, -1));
         Check("wheel switches and hides windows", () => !IsWindowVisible(a) && !IsWindowVisible(b));
         wm.OnPointer(new(0, default, WM_MOUSEWHEEL, 1));
@@ -426,7 +455,7 @@ internal static partial class Program
         Check("layers ready for float transition", () => Session.Load(Journal).Windows.Count(e => e.Layered) == 2);
         var tiledBeforeFloat = Window.OuterRect(a);
         wm.Execute("togglefloating", "", a);
-        Check("floating animates through an intermediate frame", () => Window.OuterRect(a) != tiledBeforeFloat && Window.OuterRect(a) != original.Item1);
+        Check("floating animates through an intermediate frame", () => HyprWin.Rendering.Ghost.Count > 0 || Window.OuterRect(a) != tiledBeforeFloat && Window.OuterRect(a) != original.Item1);
         wm.ApplyConfig(config with { Animations = true });
         Check("float return retains recovery placement", () => Session.Load(Journal).Windows.Single(e => e.Hwnd == a).Original != null);
         wm.Execute("togglefloating", "", a);

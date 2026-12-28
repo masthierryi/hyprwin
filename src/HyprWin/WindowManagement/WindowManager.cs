@@ -431,6 +431,7 @@ internal sealed unsafe partial class WindowManager
         Log.Info($"Closed {w}");
         _events.Enqueue(new("window_close", w.Info with { Title = w.Title }, w.Workspace.Name, w.Hwnd));
         Untile(w);
+        w.Motion = null;
         w.Border.Dispose();
         _windows.Remove(w.Hwnd);
         w.Workspace.Windows.Remove(w.Hwnd);

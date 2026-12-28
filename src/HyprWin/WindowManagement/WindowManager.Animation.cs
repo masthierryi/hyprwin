@@ -1,5 +1,6 @@
 using HyprWin.Core;
 using HyprWin.Logging;
+using HyprWin.Rendering;
 using HyprWin.Win32;
 using static HyprWin.Win32.Native;
 
@@ -58,14 +59,14 @@ internal sealed unsafe partial class WindowManager
             if (initial == w.Target) return Position(w);
             UpdateMargins(w);
             StartMotion(w, initial, w.Target, animation);
-            return Request(w, initial);
+            return true;
         }
         var from = Window.Frame(w.Hwnd);
         // An older asynchronous request can still be in flight, even when we see the new target already.
         if (from == w.Target && w.Motion is null) return true;
         UpdateMargins(w);
         StartMotion(w, from, w.Target, animation);
-        return Request(w, from); // changes nothing, but finds out whether we may move it
+        return true;
     }
 
     private void StartMotion(ManagedWindow w, Rect from, Rect to, Animation animation)
@@ -73,7 +74,9 @@ internal sealed unsafe partial class WindowManager
         double start = Now;
         (double, double, double, double) velocity = default;
         if (w.Motion is { } previous) from = previous.Sample(start, out velocity);
-        w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity };
+        var ghost = w.Motion?.Ghost;
+        w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity, Ghost = ghost };
+        PrepareGhost(w, w.Motion);
         w.Requested = to;
         w.Corrections = 0;
         StartFrames();
@@ -228,21 +231,60 @@ internal sealed unsafe partial class WindowManager
         if (_dirty.Count > 0 || _events.Count > 0 || _tabsChanged) Finish();
     }
 
-    private static void StepMotion(ManagedWindow w, Motion motion, double now)
+    private static void PrepareGhost(ManagedWindow w, Motion motion)
     {
-        double time = (now - motion.Start) / motion.Animation.Duration;
-        if (time >= 1)
+        if (motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready || !w.OwnsLayer
+            || w.Workspace.Output is not { } output || motion.From == motion.To) return;
+        motion.Ghost = new Ghost(w.Hwnd, w.Pid, output.Bounds);
+        motion.Ghost.Publish(motion.From, Byte(w.Alpha));
+    }
+
+    private void StepMotion(ManagedWindow w, Motion motion, double now)
+    {
+        double elapsed = now - motion.Start;
+        if (!w.StillExists) { w.Motion = null; return; }
+        if (elapsed >= motion.Animation.Duration)
         {
+            if (!motion.Landing)
+            {
+                motion.Landing = true;
+                motion.SentAt = now;
+                if (!w.Leaving && !Request(w, motion.To))
+                {
+                    Refused(w);
+                    return;
+                }
+                if (motion.Ghost is { Hidden: true } cover && !w.Leaving)
+                    cover.Publish(motion.To, Byte(w.Alpha));
+            }
+            if (!w.Leaving && motion.Ghost?.Hidden == true && now - motion.SentAt < 120
+                && Window.OuterRect(w.Hwnd) != Outer(w, motion.To)) return;
             w.Motion = null;
-            Request(w, motion.To);
+            SetAlpha(w, w.Alpha);
+            if (motion.ReturningFromTile != null) ScheduleSave();
             TellTaskbar(w);
             return;
         }
+
+        if (w.Layer == LayerState.Pending && elapsed < 90) return;
+        PrepareGhost(w, motion);
+        if (motion.Ghost is { } ghost)
+        {
+            if (!ghost.Ready && !ghost.Failed && elapsed < 90) return;
+            if (ghost.Hide(Byte(w.Alpha)))
+            {
+                ghost.Publish(motion.Sample(now, out _), Byte(w.Alpha));
+                return;
+            }
+            ghost.Dispose();
+            motion.Ghost = null;
+        }
+        motion.Direct = true;
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
         var next = motion.Sample(now, out _);
         (motion.Sent, motion.SentAt) = (Outer(w, next), now);
-        Request(w, next);
+        if (!Request(w, next)) Refused(w);
     }
 
     private void StepFade(ManagedWindow w, Fade fade, double now)
@@ -289,6 +331,7 @@ internal sealed unsafe partial class WindowManager
         if (w.Sticky || w.NativeFullscreen) return;
         bool rule = w.Effects.Opacity < 1;
         bool wanted = rule || _config.ActiveOpacity < 1 || _config.InactiveOpacity < 1
+            || AnimationFor("windows", w) is not null || AnimationFor("open", w) is not null
             || AnimationFor("fade", w) is not null || AnimationFor("workspaces", w) is not null;
         if (wanted && w.Layer == LayerState.None)
         {
@@ -334,7 +377,7 @@ internal sealed unsafe partial class WindowManager
     private static void SetAlpha(ManagedWindow w, double alpha)
     {
         if (w.Layer is LayerState.None or LayerState.Refused) return;
-        if (w.Layer == LayerState.Ready) SetLayeredWindowAttributes(w.Hwnd, 0, Byte(alpha), LWA_ALPHA);
+        if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true) SetLayeredWindowAttributes(w.Hwnd, 0, Byte(alpha), LWA_ALPHA);
         w.Alpha = alpha;
     }
 

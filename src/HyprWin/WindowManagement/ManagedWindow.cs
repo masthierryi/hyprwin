@@ -30,6 +30,8 @@ internal sealed class Motion
     }
     public Rect? Sent; // the outer rectangle last asked for
     public double SentAt;
+    public Ghost? Ghost;
+    public bool Landing, Direct;
     // If a float is immediately tiled again, keep its real saved placement instead of a mid-animation frame.
     public Native.WINDOWPLACEMENT? ReturningFromTile;
 }
@@ -102,7 +104,15 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
 
     /// <summary>It was just opened, so it goes straight to its place and fades in there.</summary>
     public bool Opening { get; set; }
-    public Motion? Motion { get; set; }
+    public Motion? Motion
+    {
+        get;
+        set
+        {
+            if (field?.Ghost != value?.Ghost) field?.Ghost?.Dispose();
+            field = value;
+        }
+    }
     public Fade? Fade { get; set; }
 
     /// <summary>Hidden as far as we are concerned, but still fading out.</summary>
