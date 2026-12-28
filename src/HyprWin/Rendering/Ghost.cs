@@ -101,16 +101,24 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
             }
             if (DwmQueryThumbnailSourceSize(_thumbnail, out var size) != 0 || size.X <= 0 || size.Y <= 0) return false;
             var frame = sample.Frame.Moved(-_screen.X, -_screen.Y);
+            // DWM reports source pixels, independent of host DPI. Re-query at
+            // landing because the hidden source may already have its new size.
+            var crop = new Rect(0, 0, size.X, size.Y).CropToAspect(frame);
+            if (crop == default) return false;
             var props = new ThumbnailProperties
             {
                 Flags = 1 | 2 | 4 | 8,
                 Destination = new RECT { Left = frame.X, Top = frame.Y, Right = frame.Right, Bottom = frame.Bottom },
-                Source = new RECT { Right = size.X, Bottom = size.Y },
+                Source = new RECT { Left = crop.X, Top = crop.Y, Right = crop.Right, Bottom = crop.Bottom },
                 Alpha = sample.Alpha,
                 Visible = 1,
             };
             if (DwmUpdateThumbnailProperties(_thumbnail, props) != 0) return false;
-            if (!_ready) ShowWindow(_host!.Hwnd, SW_SHOWNA);
+            if (!_ready)
+            {
+                if (!IsWindowVisible(_host!.Hwnd)) ShowWindow(_host.Hwnd, SW_SHOWNA);
+                TraceWrite?.Invoke("ThumbnailReady", _source);
+            }
             _ready = true;
             return keep = true;
         }
@@ -123,6 +131,7 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
                 if (_thumbnail != 0)
                 {
                     DwmUnregisterThumbnail(_thumbnail);
+                    TraceWrite?.Invoke("ThumbnailRemoved", _source);
                     Interlocked.Decrement(ref _count);
                 }
                 if (_host != null && --_host.Users == 0)

@@ -4,6 +4,18 @@ namespace HyprWin.Tests;
 
 public class AnimationTests
 {
+    [Theory]
+    [InlineData(3840, 1080, 1920, 1080, 960, 0, 1920, 1080)]
+    [InlineData(1920, 1080, 3840, 1080, 0, 270, 1920, 540)]
+    [InlineData(2400, 1350, 2880, 1620, 0, 0, 2400, 1350)]
+    [InlineData(1501, 1000, 750, 1000, 375, 0, 750, 1000)]
+    public void Thumbnail_preserves_aspect_during_split(int sw, int sh, int dw, int dh, int x, int y, int width, int height)
+    {
+        var source = new Rect(0, 0, sw, sh);
+        var destination = new Rect(-1920, 100, dw, dh);
+        Assert.Equal(new Rect(x, y, width, height), source.CropToAspect(destination));
+    }
+
     [Fact]
     public void Default_workspace_fades_and_border_color_follow_the_configured_curves()
     {

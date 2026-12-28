@@ -16,6 +16,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Backend audit.** Task 2 automatically tried a ghost for every eligible motion. `animation_backend` now defaults to `"window"`. Use `"ghost"` explicitly in the private single-move test and during visual review. A real move across monitor boundaries falls back to window frames to avoid clipping to one host. Workspace slides remain clipped.
 
+**Thumbnail aspect.** The 1920×1080 to 3840×1080 case failed with the full source. The DWM path now centers a 1920×540 crop while expanding to 2× width, then shows the entire repainted client at landing. Narrowing crops the sides instead. This keeps proportions and one real resize, with temporary loss of edge content. Check titles, corners and the transition back to full content on real apps.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.
