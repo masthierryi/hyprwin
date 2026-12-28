@@ -590,9 +590,11 @@ internal sealed unsafe partial class WindowManager
                     continue;
                 }
 
-                // Palettes are anchors only. Never tile, move or activate them.
+                // Explorer owns both folder windows and the desktop. The desktop must
+                // never become a palette anchor that moves every tile behind it.
                 if ((style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)) != WS_EX_TOOLWINDOW
-                    || !Window.IsShown(hwnd) || OutputOf(hwnd) != output || GetWindowThreadProcessId(hwnd, out uint pid) == 0) continue;
+                    || !Window.IsShown(hwnd) || OutputOf(hwnd) != output || GetWindowThreadProcessId(hwnd, out uint pid) == 0
+                    || WindowClassifier.IsShellClass(Window.ClassName(hwnd))) continue;
                 nint owner = GetWindow(hwnd, GW_OWNER);
                 if (owner == 0)
                 {
@@ -882,7 +884,8 @@ internal sealed unsafe partial class WindowManager
         {
             if (_windows.ContainsKey(hwnd) || (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0
                 || !Window.IsShown(hwnd) || !_windows.TryGetValue(GetWindow(hwnd, GW_OWNER), out var owner)
-                || owner.OnScreen || !owner.Shown || GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != owner.Pid) continue;
+                || owner.OnScreen || !owner.Shown || GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != owner.Pid
+                || WindowClassifier.IsShellClass(Window.ClassName(hwnd))) continue;
             _palettes[hwnd] = (owner.Hwnd, new(hwnd, pid, owner.Workspace.Name, true, true, false, Class: Window.ClassName(hwnd)));
             hide.Add(hwnd);
         }

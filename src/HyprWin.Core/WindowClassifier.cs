@@ -29,12 +29,14 @@ public static class WindowClassifier
         "winlogon.exe", "csrss.exe", "dwm.exe",
     };
 
+    public static bool IsShellClass(string name) => ShellClasses.Contains(name);
+
     public static WindowKind Classify(WindowInfo w, Config config)
     {
         bool Has(uint flag) => (w.Style & flag) == flag;
         bool HasEx(uint flag) => (w.ExStyle & flag) != 0;
 
-        if (Has(WS_CHILD) || ShellClasses.Contains(w.Class) || ShellProcesses.Contains(w.Process))
+        if (Has(WS_CHILD) || IsShellClass(w.Class) || ShellProcesses.Contains(w.Process))
             return WindowKind.Ignore;
         if (HasEx(WS_EX_NOACTIVATE) || (HasEx(WS_EX_TOOLWINDOW) && !HasEx(WS_EX_APPWINDOW)))
             return WindowKind.Ignore;

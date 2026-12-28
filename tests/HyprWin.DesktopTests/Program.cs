@@ -350,11 +350,28 @@ internal static partial class Program
             "HyprWinFixture", "Overlay", WS_POPUP, 10, 10, 32, 32, 0, 0, GetModuleHandle(0), 0);
         SetWindowPos(overlay, a, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         Check("transparent overlay between client and border", () => GetWindow(a, 2 /* GW_HWNDNEXT */) == overlay);
+        // Explorer shares a process with WS_EX_TOOLWINDOW desktop surfaces.
+        // A desktop surface behind the tiles is not an application palette.
+        RegisterClass("WorkerW", Proc);
+        RegisterClass("Progman", Proc);
+        foreach (string cls in new[] { "WorkerW", "Progman" })
+        {
+            var shell = CreateWindowEx(WS_EX_TOOLWINDOW, cls, "Desktop fixture", WS_POPUP,
+                0, 0, 800, 600, 0, 0, GetModuleHandle(0), 0);
+            SetWindowPos(shell, 1 /* HWND_BOTTOM */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            Check($"{cls} is behind both clients", () =>
+            {
+                var order = WindowManager.EnumerateWindows();
+                return Window.IsShown(shell) && order.IndexOf(shell) > Math.Max(order.IndexOf(a), order.IndexOf(b));
+            });
+        }
         var writes = new System.Collections.Concurrent.ConcurrentQueue<string>();
         TraceWrite = (name, hwnd) => writes.Enqueue($"{timer.ElapsedMilliseconds} ms {name} {hwnd:X}");
         try
         {
             timer.Restart();
+            wm.OnTimer(6);
+            if (!writes.IsEmpty) throw new Exception($"Shell surface caused a restack: {string.Join(", ", writes)}");
             Check("10 seconds without input", () => timer.ElapsedMilliseconds >= 10000, 12000);
             Console.WriteLine($"Idle writes: {writes.Count}, thumbnails: {HyprWin.Rendering.Ghost.Count}");
             wm.ApplyConfig(config);
