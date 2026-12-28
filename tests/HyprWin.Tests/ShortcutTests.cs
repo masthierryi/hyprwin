@@ -26,4 +26,47 @@ public class ShortcutTests
         state.Key(0xA2, up: false);
         Assert.NotEqual(0xA2, state.MouseMenuMask);
     }
+
+    [Theory]
+    [InlineData(0x0D)] // terminal
+    [InlineData('Q')] // close
+    [InlineData('2')] // switch workspace
+    public void Lost_Win_up_in_passthrough_does_not_turn_typing_into_a_command(int vk)
+    {
+        var state = new ShortcutState();
+        state.BeginInput();
+        state.Key(0x5B, up: false);
+        state.Passthrough = true;
+        // No hook callbacks while the elevated window has focus, including Win-up.
+        state.Passthrough = false;
+        state.BeginInput();
+        state.Key((uint)vk, up: false);
+        var bindings = new Config().Keybinds;
+        Assert.DoesNotContain(bindings, b => b.Mods == state.Pressed && b.Key == vk);
+        state.Key((uint)vk, up: true);
+        state.Key(0x5B, up: false);
+        Assert.Contains(bindings, b => b.Mods == state.Pressed && b.Key == vk);
+    }
+
+    [Fact]
+    public void Returning_from_passthrough_does_not_revive_queued_commands()
+    {
+        var state = new ShortcutState();
+        int queued = state.BeginInput();
+        state.Swallowed.Add('Q');
+        state.Passthrough = true;
+        Assert.False(state.Accepts(queued));
+        state.Passthrough = false;
+        Assert.False(state.Accepts(queued));
+        Assert.True(state.Accepts(state.BeginInput()));
+        Assert.Empty(state.Swallowed);
+    }
+
+    [Fact]
+    public void Hook_reinstall_preserves_passthrough()
+    {
+        var state = new ShortcutState { Passthrough = true };
+        state.Invalidate();
+        Assert.False(state.Accepts(state.BeginInput()));
+    }
 }

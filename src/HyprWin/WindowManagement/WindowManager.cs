@@ -82,7 +82,7 @@ internal sealed unsafe partial class WindowManager
         devices[0] = new() { Page = 1, Usage = 2, Flags = 0x100, Target = _messageWindow };
         devices[1] = new() { Page = 1, Usage = 6, Flags = 0x100, Target = _messageWindow };
         if (RegisterRawInputDevices(devices, 2, sizeof(RAWINPUTDEVICE)) == 0) Log.Warn("Raw input watchdog unavailable");
-        _input = new InputHook(_config, _executeBind, OnPointer);
+        _input = new InputHook(_config, ExecuteShortcut, OnPointer);
         foreach (var (min, max) in EventRanges)
         {
             nint hook = SetWinEventHook(min, max, 0, _onWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
@@ -449,6 +449,14 @@ internal sealed unsafe partial class WindowManager
             if (_active == w.Hwnd && !w.StillExists && previous is { OnScreen: true, Hidden: false })
                 Focus(previous);
         }
+    }
+
+    private void ExecuteShortcut(Keybind bind)
+    {
+        // A queued keystroke can beat EVENT_SYSTEM_FOREGROUND to the manager.
+        nint foreground = GetForegroundWindow();
+        if (foreground != _active) UpdateInputPolicy(foreground);
+        if (_input is { Passthrough: false }) _executeBind(bind);
     }
 
     private void UpdateInputPolicy(nint hwnd)
