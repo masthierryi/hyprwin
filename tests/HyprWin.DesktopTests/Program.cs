@@ -492,7 +492,23 @@ internal static partial class Program
                         GetWindowThreadProcessId(h, out uint pid) != 0 && pid == process.Id && Window.Title(h) == "Client");
                     return client != 0 && Session.Load(Journal).Windows.Any(e => e.Hwnd == client) && Window.Frame(client).Width != 420;
                 });
+                string Tree()
+                {
+                    wm.OnTimer(4); // flush the debounced session save
+                    return System.Text.Json.JsonSerializer.Serialize(Session.Load(Journal).Layouts!["1"].State);
+                }
+                var initialTree = Tree();
+                var initialFrame = Window.Frame(a);
+                wm.Execute("resize", "right", a);
+                Check("resize among three tiles", () => Window.Frame(a) != initialFrame && Tree() != initialTree);
+                var tree = Tree();
                 var beforeMinimize = (Window.Frame(a), Window.Frame(b), Window.Frame(client));
+                wm.Execute("togglefloating", "", a);
+                Check("float releases space among three tiles", () => (Window.Frame(b), Window.Frame(client)) != (beforeMinimize.Item2, beforeMinimize.Item3));
+                wm.Execute("focuswindow", client.ToString());
+                wm.Execute("togglefloating", "", a);
+                Check("three tiles restore every frame and split after refocus", () =>
+                    (Window.Frame(a), Window.Frame(b), Window.Frame(client)) == beforeMinimize && Tree() == tree);
                 ShowWindowAsync(client, SW_SHOWMINNOACTIVE);
                 Check("native minimize event releases space", () => IsIconic(client) && (Window.Frame(a), Window.Frame(b)) != (beforeMinimize.Item1, beforeMinimize.Item2));
                 ShowWindowAsync(client, SW_SHOWNOACTIVATE);

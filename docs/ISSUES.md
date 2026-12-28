@@ -24,6 +24,10 @@ The [hosted run for 3aef7c3](https://github.com/masthierryi/hyprwin/actions/runs
 
 Master stack proportions are **Fixed** with `Master_preserves_resized_stack_shares_through_open_and_close`.
 
+## Part B verification
+
+Contracts 2 and 7 already have focus history and suspended layout leaves. The private desktop checks previous-client eligibility and exact resized frames. `three tiles restore every frame and split after refocus` also compares the serialized tree after changing the focus target. The interactive SUPER+Q smoke check verifies actual foreground restoration.
+
 ## Original audit
 
 Reviewed the implementation at `4a33af7` against the twelve contracts and eight lessons in AGENTS.md.
