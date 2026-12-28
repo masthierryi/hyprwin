@@ -224,7 +224,7 @@ internal sealed unsafe partial class WindowManager
             if (w.Motion is not null) StepMotion(w, w.Motion, start);
             if (w.Fade is not null) StepFade(w, w.Fade, start);
             if (w.Motion == null && w.Fade == null) UpdateBorder(w);
-            else w.Border.Move(w.Motion?.Sample(start, out _) ?? Window.Frame(w.Hwnd), (float)Math.Min(1, w.Alpha / OpacityOf(w)));
+            else w.Border.Move(w.Motion?.Published ?? Window.Frame(w.Hwnd), (float)Math.Min(1, w.Alpha / OpacityOf(w)));
             active |= w.Motion is not null || w.Fade is not null;
         }
         if (!active) StopFrames();
@@ -238,6 +238,7 @@ internal sealed unsafe partial class WindowManager
             || w.Workspace.Output is not { } output || motion.From == motion.To) return;
         motion.Ghost = new Ghost(w.Hwnd, w.Pid, output.Bounds, _clock);
         motion.Ghost.Publish(motion.From, Byte(w.Alpha));
+        motion.Published = motion.From;
     }
 
     private void StepMotion(ManagedWindow w, Motion motion, double now)
@@ -249,6 +250,7 @@ internal sealed unsafe partial class WindowManager
             if (!motion.Landing)
             {
                 motion.Landing = true;
+                motion.Published = motion.To;
                 motion.SentAt = now;
                 if (!w.Leaving && !Request(w, motion.To))
                 {
@@ -277,7 +279,9 @@ internal sealed unsafe partial class WindowManager
             if (!ghost.Ready && !ghost.Failed && elapsed < startupBudget) return;
             if (ghost.Hide(Byte(w.Alpha)))
             {
-                ghost.Publish(motion.Sample(now, out _), Byte(w.Alpha));
+                var frame = motion.Sample(now, out _);
+                motion.Published = frame;
+                ghost.Publish(frame, Byte(w.Alpha));
                 return;
             }
             ghost.Dispose();
@@ -289,6 +293,7 @@ internal sealed unsafe partial class WindowManager
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
         var next = motion.Sample(now, out _);
+        motion.Published = next;
         (motion.Sent, motion.SentAt) = (Outer(w, next), now);
         if (!Request(w, next)) Refused(w);
     }

@@ -1315,7 +1315,7 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         bool active = w.Hwnd == _active;
-        w.Border.Show(w.Hwnd, Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), (int)Math.Round(CornerRadius * output.Scale),
+        w.Border.Show(w.Hwnd, w.Motion?.Published ?? Window.Frame(w.Hwnd), Scaled(_config.BorderSize, output), (int)Math.Round(CornerRadius * output.Scale),
             (float)Math.Min(1, w.Alpha / opacity), blur, active ? _config.ActiveBorder : _config.InactiveBorder,
             AnimationFor("border", w), active ? AnimationFor("borderangle", w) : null);
     }

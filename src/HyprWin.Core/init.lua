@@ -36,7 +36,7 @@ config = {
 }
 
 -- animation("open", { duration = 470, scale = 0.87 })
--- animation("windows", { damping = "critical" }) -- no overshoot
+-- animation("windows", { damping = "underdamped" }) -- opt in to the original bounce
 -- animation("windows", { duration = 250, curve = "easeOutQuint" })
 -- animation("borderangle", { enabled = true }) -- turns the border gradient
 

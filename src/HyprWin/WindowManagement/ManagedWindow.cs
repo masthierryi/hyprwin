@@ -29,6 +29,7 @@ internal sealed class Motion
             Math.Max(1, (int)Math.Round(width.Position)), Math.Max(1, (int)Math.Round(height.Position)));
     }
     public Rect? Sent; // the outer rectangle last asked for
+    public Rect? Published; // last frame actually submitted to the thumbnail or client
     public double SentAt;
     public Ghost? Ghost;
     public bool Landing, Direct;

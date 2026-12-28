@@ -327,10 +327,10 @@ public sealed class LuaConfig : IDisposable
                     case "enabled": animation = animation with { Enabled = Bool(value) }; break;
                     case "duration": animation = animation with { Duration = (int)Number(value, 1, 60000) }; break;
                     case "damping" when text is "open" or "windows":
-                        if (value is not ("default" or "critical")) throw new FormatException("\"default\" or \"critical\"");
+                        if (value is not ("default" or "underdamped" or "critical")) throw new FormatException("\"underdamped\" or \"critical\"");
                         animation = animation with { Critical = value is "critical" };
                         break;
-                    case "curve": animation = animation with { Spring = false, Curve = _curves.GetValueOrDefault(Text(value)) ?? throw new FormatException("the name of a curve: " + string.Join(", ", _curves.Keys)) }; break;
+                    case "curve": animation = animation with { Spring = false, Critical = false, Curve = _curves.GetValueOrDefault(Text(value)) ?? throw new FormatException("the name of a curve: " + string.Join(", ", _curves.Keys)) }; break;
                     case "scale" when text == "open": animation = animation with { StartScale = Number(value, 0.5, 1) }; break;
                     case "style" when text == "workspaces" && value is ("slide" or "fade"): animation = animation with { Slide = value is "slide" }; break;
                     case "style" when text == "workspaces": throw new FormatException("\"slide\" or \"fade\"");

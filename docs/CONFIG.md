@@ -283,8 +283,9 @@ animation("borderangle", { enabled = true, duration = 5000 })
 | `border` | 539 ms, `easeOutQuint` | Colour changes with the focus |
 | `borderangle` | off, 5000 ms, `linear` | Turns the gradient of the active border. The duration is one full turn |
 
-For a spring without overshoot, use `animation("windows", { damping = "critical" })`.
-The same setting works for `open`. The default uses unit mass, stiffness 238.12 and damping 24.21.
+Windows and opening use critical damping with unit mass and stiffness 238.12.
+Use `animation("windows", { damping = "underdamped" })` for the original 24.21 damping.
+The same setting works for `open`. The legacy spelling `"default"` still selects the original spring.
 Choosing a `curve` replaces the spring. Each animation accepts `enabled` and `duration` in milliseconds.
 The curves are `linear`, `almostLinear`, `easeOutQuint`,
 `easeInOutCubic`, `quick`, and your own: `curve(name, { x1, y1, x2, y2 })` takes the same numbers as `cubic-bezier` in CSS.
