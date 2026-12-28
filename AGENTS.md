@@ -64,7 +64,7 @@ https://github.com/LGUG2Z/komorebi/blob/master/komorebi/src/animation/ghost.rs
   https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist2-markfullscreenwindow
 - One thread owns hosts and borders; no locks shared with the window manager.
   https://github.com/LGUG2Z/komorebi/commit/aa353a71
-- Stretched thumbnails can be cropped on scaled displays: verify by screen recording.
+- Stretch the full thumbnail to the destination. Verify all four edges on scaled displays.
   https://github.com/LGUG2Z/komorebi/commit/1a36f398
 - Every ghost lands on its own, with a timeout. None may stay on screen.
   https://github.com/LGUG2Z/komorebi/commit/365d705c

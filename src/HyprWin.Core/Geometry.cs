@@ -24,19 +24,6 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
         return new(X + (Width - width) / 2, Y + (Height - height) / 2, width, height);
     }
 
-    /// <summary>Largest centered source crop that fills the destination without stretching.</summary>
-    public Rect CropToAspect(Rect destination)
-    {
-        if (Width <= 0 || Height <= 0 || destination.Width <= 0 || destination.Height <= 0) return default;
-        if ((long)Width * destination.Height > (long)Height * destination.Width)
-        {
-            int width = Math.Max(1, (int)Math.Round((double)Height * destination.Width / destination.Height));
-            return new(X + (Width - width) / 2, Y, width, Height);
-        }
-        int height = Math.Max(1, (int)Math.Round((double)Width * destination.Height / destination.Width));
-        return new(X, Y + (Height - height) / 2, Width, height);
-    }
-
     /// <summary>Keep a usable strip of the title bar on the work area, even for oversized apps.</summary>
     public Rect Reachable(Rect area)
     {

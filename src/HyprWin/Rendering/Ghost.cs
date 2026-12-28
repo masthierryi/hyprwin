@@ -106,17 +106,12 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
                 _thumbnail = thumbnail;
                 Interlocked.Increment(ref _count);
             }
-            if (DwmQueryThumbnailSourceSize(_thumbnail, out var size) != 0 || size.X <= 0 || size.Y <= 0) return false;
             var frame = sample.Frame.Moved(-_screen.X, -_screen.Y);
-            // DWM reports source pixels, independent of host DPI. Re-query at
-            // landing because the hidden source may already have its new size.
-            var crop = new Rect(0, 0, size.X, size.Y).CropToAspect(frame);
-            if (crop == default) return false;
+            if (frame.Width <= 0 || frame.Height <= 0) return false;
             var props = new ThumbnailProperties
             {
-                Flags = 1 | 2 | 4 | 8,
+                Flags = 1 | 4 | 8, // omit RECTSOURCE so DWM stretches the full live source
                 Destination = new RECT { Left = frame.X, Top = frame.Y, Right = frame.Right, Bottom = frame.Bottom },
-                Source = new RECT { Left = crop.X, Top = crop.Y, Right = crop.Right, Bottom = crop.Bottom },
                 Alpha = sample.Alpha,
                 Visible = 1,
             };
@@ -210,7 +205,6 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
     [LibraryImport("gdi32.dll")] private static partial int DeleteDC(nint dc);
     [LibraryImport("gdi32.dll")] private static partial nint CreateDIBSection(nint dc, in BitmapInfo header, uint mode, out nint bits, nint section, uint offset);
     [LibraryImport("dwmapi.dll")] private static partial int DwmRegisterThumbnail(nint destination, nint source, out nint handle);
-    [LibraryImport("dwmapi.dll")] private static partial int DwmQueryThumbnailSourceSize(nint handle, out POINT size);
     [LibraryImport("dwmapi.dll")] private static partial int DwmUpdateThumbnailProperties(nint handle, in ThumbnailProperties properties);
     [LibraryImport("dwmapi.dll")] private static partial int DwmUnregisterThumbnail(nint handle);
 }
