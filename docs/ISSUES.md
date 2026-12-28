@@ -30,6 +30,8 @@ Master stack proportions are **Fixed** with `Master_preserves_resized_stack_shar
 
 ## Part B verification
 
+Contracts 2 and 7 already have focus history and suspended layout leaves. The private desktop checks previous-client eligibility and exact resized frames. `three tiles restore every frame and split after refocus` also compares the serialized tree after changing the focus target. The interactive SUPER+Q smoke check verifies actual foreground restoration.
+
 ### Task 2B follow-up on Windows 10 22H2 (19045.0)
 
 **Contract 6.** The original run leaked no app clicks but opened Start on every Win+left move and Win+right resize, in either release order. Both button events are consumed. The shell had only a posted, unassigned key (0xE8) to distinguish this from tapping Win. There is no trace of how the shell handled that key. The hook now queues a tagged left Ctrl tap for Win-only mouse gestures and always passes the physical Win release through. Both Win keys failed the mask test before the change. All three shortcut tests now pass. Interactive verification remains open. Try each button with each release order, check for Start and stuck modifiers, then click normally and tap Win alone.
@@ -40,7 +42,7 @@ Master stack proportions are **Fixed** with `Master_preserves_resized_stack_shar
 
 Four tests reproduced risks in the old passthrough path. A missed Win release could turn ordinary Enter, Q or 2 into launch, close or workspace commands. Work already queued could also outlive the focus transition. A close command targets one foreground client. Entering or leaving passthrough now invalidates queued work and clears cached key state on the hook thread. Dispatch rechecks changed foreground policy. For an authorized retest on disposable windows, capture `--debug` output and workspace membership before and after elevating Terminal. Release Win while elevated, return, then type Enter, Q and 2 without Win. Expect no HyprWin command and verify the next real shortcut works.
 
-Contracts 2 and 7 already have focus history and suspended layout leaves. The private desktop checks previous-client eligibility and exact resized frames. `three tiles restore every frame and split after refocus` also compares the serialized tree after changing the focus target. The interactive SUPER+Q smoke check verifies actual foreground restoration.
+**Default layout.** Fresh workspaces use **Dwindle** with automatic split direction. Both the generated config and the tested local config specify Dwindle. A workspace rule can override it. Win+T toggles the current workspace between Dwindle and Master. Restarting with matching clients and an unchanged configured default can restore a previously toggled Master layout from `session.json`. The final workspace 1 snapshot was Dwindle. Stacking on one side alone cannot identify the earlier layout.
 
 ## Original audit
 

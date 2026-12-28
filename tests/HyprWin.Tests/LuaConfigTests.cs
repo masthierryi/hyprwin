@@ -39,6 +39,27 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Fresh_workspace_defaults_to_dwindle_but_can_restore_a_saved_master_layout()
+    {
+        var config = Load(LuaConfig.DefaultText).Config;
+        var spaces = new Workspaces(config);
+        var workspace = spaces["1"];
+        Assert.Equal(LayoutType.Dwindle, workspace.LayoutType);
+        workspace.Layout.Add(1, 0);
+        workspace.Layout.Add(2, 1);
+        spaces.SetLayout(workspace, LayoutType.Master);
+        var saved = workspace.Layout.Capture();
+
+        var restarted = new Workspaces(config);
+        var restored = restarted["1"];
+        restored.Layout.Add(1, 0);
+        restored.Layout.Add(2, 1);
+        Assert.True(restarted.RestoreLayout(restored, saved));
+        Assert.Equal(LayoutType.Master, restored.LayoutType);
+        Assert.Equal(LayoutType.Dwindle, restarted["2"].LayoutType);
+    }
+
+    [Fact]
     public void The_example_from_the_project_brief_loads()
     {
         var config = Load("""
