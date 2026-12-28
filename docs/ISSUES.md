@@ -24,6 +24,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Release timing.** On the separate Release build all five first moving updates were within 26.38 ms. Manager/visual samples were 103/170, both zero bytes, with zero registrations at idle. Resize paint arrived 1.66 ms *after* reveal on this run, exposing a race when the async resize was acknowledged on the same tick.
 
+**Resize reveal.** A deterministic same-tick acknowledgement test failed before the change. A size-changing ghost now covers the first confirmed frame and republishes the final bounds, with the same 120 ms limit. Moves without size changes need no extra frame. The Release rerun recorded paint 28.21 ms before reveal, removal 0.25 ms after reveal and one real resize. The slowest first moving thumbnail update was 31.21 ms.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

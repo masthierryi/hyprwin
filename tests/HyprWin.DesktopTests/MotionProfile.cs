@@ -14,6 +14,9 @@ internal static partial class Program
 
     private static void ProfileMotion(nint target)
     {
+        var resize = new Motion { From = new(0, 0, 500, 500), To = new(0, 0, 950, 500), Animation = Config.DefaultAnimations["windows"] };
+        if (resize.CanReveal(0, true) || !resize.CanReveal(16, true) || !resize.CanReveal(120, false))
+            throw new Exception("A resized source needs one repaint frame after acknowledgement, bounded by 120 ms");
         nint a = Open("Profile A", 50), b = Open("Profile B", 100);
         var config = new Config
         {

@@ -255,11 +255,13 @@ internal sealed unsafe partial class WindowManager
                     Refused(w);
                     return;
                 }
-                if (motion.Ghost is { Hidden: true } cover && !w.Leaving)
-                    cover.Publish(motion.To, Byte(w.Alpha));
             }
-            if (!w.Leaving && motion.Ghost?.Hidden == true && now - motion.SentAt < 120
-                && Window.OuterRect(w.Hwnd) != Outer(w, motion.To)) return;
+            if (!w.Leaving && motion.Ghost is { Hidden: true } landing
+                && !motion.CanReveal(now, Window.OuterRect(w.Hwnd) == Outer(w, motion.To)))
+            {
+                landing.Publish(motion.To, Byte(w.Alpha));
+                return;
+            }
             w.Motion = null;
             SetAlpha(w, w.Alpha);
             if (motion.ReturningFromTile != null) ScheduleSave();

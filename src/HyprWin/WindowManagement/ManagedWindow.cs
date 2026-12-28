@@ -32,6 +32,22 @@ internal sealed class Motion
     public double SentAt;
     public Ghost? Ghost;
     public bool Landing, Direct;
+    private bool _acknowledged;
+
+    public bool CanReveal(double now, bool atTarget)
+    {
+        if (now - SentAt >= 120) return true;
+        if (!atTarget)
+        {
+            _acknowledged = false;
+            return false;
+        }
+        // WM_WINDOWPOSCHANGED can precede WM_PAINT. Keep a changed size
+        // covered through the next frame, without delaying ordinary moves.
+        if (_acknowledged || (From.Width, From.Height) == (To.Width, To.Height)) return true;
+        _acknowledged = true;
+        return false;
+    }
     // If a float is immediately tiled again, keep its real saved placement instead of a mid-animation frame.
     public Native.WINDOWPLACEMENT? ReturningFromTile;
 }
