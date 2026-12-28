@@ -75,11 +75,14 @@ and [animation](../src/HyprWin/WindowManagement/WindowManager.Animation.cs).
 **Medium, observed on Server 2022 build 20348**. For contract 12, enable a 30 px bar,
 force-terminate the fixture manager and sample the work-area top. All ten runs restored
 the hidden clients but missed the original 8 s deadline for reclaiming the strip. The
-second run confirmed that waiting 65 s was insufficient. The appbar query proposed top 0 while
-the work area still reported 30. The stale work area remains an open issue. Only on build 20348
-the test checks the shell's proposed top both with the live bar and after its death, warns on the
-known stale 30 px inset, and requires exactly one reservation after restart and full restoration
-on quit. Other builds retain the immediate work-area assertion. To close the issue, require the
+second run confirmed that waiting 65 s was insufficient. A [diagnostic run](https://github.com/masthierryi/hyprwin/actions/runs/52199494445)
+failed the added live-bar control in 10/10 Server 2022 jobs. An unregistered appbar query
+returned 0 even while the bar was present, so it was discarded. The stale work area remains
+an open issue. Only on build 20348, retaining exactly the previous reserved area immediately
+after a kill is a CI warning. All builds require the actual bar to disappear, each recovered
+window to move into the former strip and back, one correctly sized bar at the original edge
+on restart and the exact original work area on quit. Other builds also require the original
+work area before restart. To close the issue, require the
 original work-area top before relaunch on 20348 as well. Check the same sequence on Windows 10
 before attributing the discrepancy to client Windows.
 

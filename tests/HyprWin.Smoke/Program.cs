@@ -344,29 +344,35 @@ try
     Check("resuming keeps each window on its workspace", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
     Configure("bar = {}");
     Check("(with a bar)", () => MonitorInfo().Work.Top == top + 30);
-    bool server2022 = Environment.OSVersion.Version.Build == 20348;
-    if (server2022) Check("shell reports the live bar reservation", () => ProposedTop(tool) == top + 30);
+    var reserved = Window.ToRect(MonitorInfo().Work);
+    var originalArea = Window.ToRect(monitor.Work);
     hyprwin.Kill();
     Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible) && !rest.Any(IsLayered));
-    if (server2022)
+    Check("crashed bar is gone", () => hyprwin.HasExited && FindWindowEx(0, 0, null, "HyprWin bar") == 0);
+    if (Environment.OSVersion.Version.Build == 20348 && Window.ToRect(MonitorInfo().Work) == reserved)
     {
-        // On build 20348 the shell releases the appbar slot but GetMonitorInfo
-        // can retain the old work area until the next reservation (docs/ISSUES.md).
-        Check("shell releases the crashed bar's slot", () => hyprwin.HasExited
-            && FindWindowEx(0, 0, null, "HyprWin bar") == 0 && ProposedTop(tool) == top);
-        int actual = MonitorInfo().Work.Top;
-        if (actual == top + 30)
-            Console.WriteLine($"::warning::Server 2022 still reports work top {actual} after appbar release, expected {top}");
-        else Check("and the space of the bar is free again", () => MonitorInfo().Work.Top == top);
+        // Known Server 2022 failure, docs/ISSUES.md. Keep this visible in CI.
+        Console.WriteLine($"::warning::Server 2022 retained the crashed bar inset ({reserved.Y} instead of {top})");
     }
-    else Check("and the space of the bar is free again", () => MonitorInfo().Work.Top == top);
+    else Check("and the space of the bar is free again", () => Window.ToRect(MonitorInfo().Work) == originalArea);
+    // A stale work area must not prevent any of the recovered clients moving.
+    foreach (nint hwnd in rest)
+    {
+        var start = Window.OuterRect(hwnd);
+        const uint flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS;
+        SetWindowPos(hwnd, 0, start.X, top, 0, 0, flags);
+        Check("recovered window can move into the former bar strip", () => Window.OuterRect(hwnd).Y == top);
+        SetWindowPos(hwnd, 0, start.X, start.Y, 0, 0, flags);
+        Check("and back", () => Window.OuterRect(hwnd) == start);
+    }
     hyprwin = Launch();
     Check("and a restart puts them back on their workspaces", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
-    Check("restart reserves exactly one bar", () => IsWindowVisible(FindWindowEx(0, 0, null, "HyprWin bar"))
-        && MonitorInfo().Work.Top == top + 30);
+    Check("restart reserves exactly one bar", () => (bar = FindWindowEx(0, 0, null, "HyprWin bar")) != 0
+        && IsWindowVisible(bar) && Window.OuterRect(bar) == new Rect(0, top, monitor.Monitor.Right, 30)
+        && Window.ToRect(MonitorInfo().Work) == reserved);
     Press(Ctrl, Alt, Shift, 'Q');
     Check("(quit)", () => hyprwin.HasExited && rest.All(IsWindowVisible) && !rest.Any(IsLayered));
-    Check("work area fully restored after quit", () => MonitorInfo().Work.Top == top);
+    Check("work area fully restored after quit", () => Window.ToRect(MonitorInfo().Work) == originalArea);
     Check("(no errors in the log)", () => LogErrors().Length == 0);
 }
 finally
@@ -503,19 +509,6 @@ static MONITORINFO MonitorInfo()
     GetMonitorInfo(MonitorFromPoint(default, MONITOR_DEFAULTTONEAREST), ref info);
     return info;
 }
-
-// Ask where another bar could go. Never register one or alter the work area.
-static int ProposedTop(nint probe) => Task.Run(() =>
-{
-    var data = new APPBARDATA
-    {
-        Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<APPBARDATA>(),
-        Hwnd = probe, Edge = 1, Rect = MonitorInfo().Monitor,
-    };
-    if (SHAppBarMessage(ABM_QUERYPOS, ref data) == 0) throw new InvalidOperationException("Appbar query failed");
-    Console.WriteLine($"Appbar proposed top {data.Rect.Top}, work top {MonitorInfo().Work.Top}");
-    return data.Rect.Top;
-}).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
 
 static unsafe void Mouse(int x, int y, uint button, int wheel = 0)
 {
