@@ -24,6 +24,8 @@ The four Win+mouse release orders passed on screen. The 15-minute stop was the r
 
 **2e1, 2b1, 2h1.** Select the client under the stationary cursor after layout when hover is enabled. Queued keyboard reversals reuse the published frame and request a tick immediately. A managed drag skips focus over an unmanaged topmost or elevated foreground. Private checks cover focus selection, immediate reversal and simulated privilege. Physical Z-order still needs review.
 
+**3:57 PM launcher.** The manager log in `%LOCALAPPDATA%/HyprWin` recorded launcher closure at 16:01:36, Explorer closure at 16:01:38 and stop at 16:24:18. All ten initial terminals were classified as tiles. The old optional trace produced no file until completion. Review now always creates `artifacts/task3-review/idle-*.log` at startup and flushes twice a second for five minutes. Compare the first 35 idle seconds to 30 s after closing only the launcher. Reconcile includes foreground and client count. The independent timeout survives console closure. The old log lacks per-frame data to identify the flicker source.
+
 ## Task 3 on Windows 10 19045
 
 **Start on Win release, verified on both buttons in both orders.** The paired Ctrl build still opened Start on Win-first left and right drags. A temporary hook trace with injected input recorded Win down at 20589265, left down and both tagged Ctrl events at 20589359, Win up at 20589640 and left up at 20589671 ms. Mouse-first gave 20588390, 20588500, 20588781 and 20588812 ms respectively. Keyboard flags were 0x10 down and 0x90 up, mouse 0x01. The normal synthetic cases retained foreground. A same-tick burst lost foreground to Explorer despite the mask. These traces cannot establish the shell's treatment of physical input.

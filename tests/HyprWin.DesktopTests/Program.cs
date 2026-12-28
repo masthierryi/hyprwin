@@ -272,6 +272,7 @@ internal static partial class Program
         try
         {
             var capture = HyprWin.Logging.IdleTrace.Capture(trace, 1800);
+            Check("trace immediately visible while recording", () => File.Exists(trace) && new FileInfo(trace).Length > 0, 400);
             Check("review trace saved", () => capture.IsCompletedSuccessfully && File.Exists(trace));
             var lines = File.ReadAllLines(trace);
             foreach (var line in lines) Console.WriteLine(line);

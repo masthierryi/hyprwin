@@ -12,31 +12,33 @@ internal static class IdleTrace
 
     public static void Event(string name, nint hwnd = 0, uint detail = 0) => _event?.Invoke(name, hwnd, detail);
 
-    public static async Task Capture(string path, int milliseconds = 35000)
+    public static async Task Capture(string path, int milliseconds = 300000)
     {
-        var entries = new Entry[65536];
-        int count = 0;
+        var entries = System.Threading.Channels.Channel.CreateBounded<Entry>(8192);
+        int dropped = 0;
         long start = Stopwatch.GetTimestamp();
         void Record(string name, nint hwnd, uint detail)
         {
-            int index = Interlocked.Increment(ref count) - 1;
-            if (index < entries.Length)
-                entries[index] = new(Stopwatch.GetTimestamp(), Environment.CurrentManagedThreadId, name, hwnd, detail);
+            if (!entries.Writer.TryWrite(new(Stopwatch.GetTimestamp(), Environment.CurrentManagedThreadId, name, hwnd, detail)))
+                Interlocked.Increment(ref dropped);
         }
-        _event = Record;
-        Native.TraceWrite = (name, hwnd) => Record(name, hwnd, 0);
-        await Task.Delay(milliseconds).ConfigureAwait(false);
-        Native.TraceWrite = null;
-        _event = null;
         try
         {
-            using var writer = new StreamWriter(File.Open(path, FileMode.CreateNew, FileAccess.Write));
+            using var writer = new StreamWriter(File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
             writer.WriteLine("elapsed_ms thread operation hwnd_hex detail");
-            foreach (var entry in entries)
-                if (entry.Name != null)
+            writer.Flush();
+            _event = Record;
+            Native.TraceWrite = (name, hwnd) => Record(name, hwnd, 0);
+            do
+            {
+                await Task.Delay(Math.Min(500, milliseconds)).ConfigureAwait(false);
+                while (entries.Reader.TryRead(out var entry))
                     writer.WriteLine(FormattableString.Invariant($"{Stopwatch.GetElapsedTime(start, entry.Time).TotalMilliseconds:F2} {entry.Thread} {entry.Name} {entry.Window:X} {entry.Detail}"));
-            writer.WriteLine($"# thumbnails={Ghost.Count} dropped={Math.Max(0, count - entries.Length)}");
+                writer.Flush();
+            } while (Stopwatch.GetElapsedTime(start).TotalMilliseconds < milliseconds);
+            writer.WriteLine($"# thumbnails={Ghost.Count} dropped={dropped}");
         }
         catch (Exception e) { Log.Warn($"Could not save review trace: {e.Message}"); }
+        finally { Native.TraceWrite = null; _event = null; }
     }
 }

@@ -1,6 +1,13 @@
 #Requires -Version 7.2
 [CmdletBinding()]
-param([switch]$Critical, [switch]$TraceIdle, [switch]$ValidateOnly)
+param([switch]$Critical, [switch]$TraceIdle, [switch]$ValidateOnly, [int]$GuardPid, [long]$GuardStart)
+if ($GuardPid) {
+    $process = Get-Process -Id $GuardPid -ErrorAction SilentlyContinue
+    if ($process -and $process.StartTime.ToFileTimeUtc() -eq $GuardStart -and !$process.WaitForExit(898000)) {
+        $process.Kill()
+    }
+    return
+}
 $ErrorActionPreference='Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'
@@ -26,10 +33,9 @@ $info.ArgumentList.Add($config)
 $trace = Join-Path $review.FullName ("idle-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 if (!$ValidateOnly) {
     Write-Host 'Timed ghost review on your desktop for up to 15 minutes. Press Ctrl+Alt+Shift+Q to quit or Ctrl+Alt+Shift+P to pause.'
-    if ($TraceIdle) {
-        $info.Environment['HYPRWIN_IDLE_TRACE'] = $trace
-        Write-Host "Leave the desktop idle for 35 seconds (5 seconds startup plus 30 idle). Trace goes to $trace"
-    }
+    if (Get-Process -Name glazewm -ErrorAction SilentlyContinue) { throw 'Close GlazeWM before the review.' }
+    $info.Environment['HYPRWIN_IDLE_TRACE'] = $trace
+    Write-Host "First 5 minutes traced to $trace. Leave the first 35 seconds idle."
 }
 $app = [Diagnostics.Process]::Start($info)
 try {
@@ -39,6 +45,11 @@ try {
         return
     }
     if ($app.WaitForExit(1200)) { throw 'Manager exited during startup' }
+    # Keep the time limit even if the user closes the launcher console while tracing.
+    Start-Process -WindowStyle Hidden -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList @(
+        '-NoProfile', '-File', ('"' + $PSCommandPath + '"'), '-GuardPid', $app.Id, '-GuardStart', $app.StartTime.ToFileTimeUtc()
+    )
+    if (!(Test-Path -LiteralPath $trace)) { Write-Warning "Trace missing. Check $env:LOCALAPPDATA\HyprWin\hyprwin.log" }
     if (!$app.WaitForExit(898000)) { Write-Warning 'Review time limit reached. Stopping the test manager.' }
 } finally {
     if (!$app.HasExited) { $app.Kill(); [void]$app.WaitForExit(3000) }

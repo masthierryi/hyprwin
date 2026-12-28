@@ -329,6 +329,7 @@ internal sealed unsafe partial class WindowManager
             if (!w.Floating && saved is null && effects.Pseudo) w.PseudoSize = w.NaturalSize;
             if (!w.Floating && saved?.PseudoSize is { Width: > 0 and <= 65535, Height: > 0 and <= 65535 } size) w.PseudoSize = size;
             if (w.Floating && (saved?.Pinned ?? effects.Pin) && !w.Workspace.IsSpecial) w.Pin = OutputOf(hwnd);
+            IdleTrace.Event(info.Class == "CabinetWClass" ? "Explorer" : info.Process.Equals("WindowsTerminal.exe", StringComparison.OrdinalIgnoreCase) ? "Terminal" : "Manage", hwnd, pid);
             _spaces.Assign(hwnd, w.Workspace);
             Log.Info($"New window {w}: {(w.Floating ? "float" : "tile")} on workspace {w.Workspace.Name}");
             _events.Enqueue(new("window_open", info, w.Workspace.Name, hwnd));
@@ -400,7 +401,7 @@ internal sealed unsafe partial class WindowManager
 
     private void Reconcile()
     {
-        IdleTrace.Event("Reconcile");
+        IdleTrace.Event("Reconcile", GetForegroundWindow(), (uint)_windows.Count);
         var order = EnumerateWindows();
         foreach (var hwnd in _windows.Keys.Union(order).ToArray())
         {
@@ -452,6 +453,7 @@ internal sealed unsafe partial class WindowManager
         if (_gesture?.Window == w) CancelGesture();
         if (_dragged == w.Hwnd) _dragged = 0;
         _input?.SetTarget(w.Hwnd, false);
+        IdleTrace.Event("Forget", w.Hwnd);
         Log.Info($"Closed {w}");
         _events.Enqueue(new("window_close", w.Info with { Title = w.Title }, w.Workspace.Name, w.Hwnd));
         Untile(w);
@@ -1299,6 +1301,8 @@ internal sealed unsafe partial class WindowManager
     private static bool Request(ManagedWindow w, Rect frame)
     {
         var wanted = Outer(w, frame);
+        IdleTrace.Event("Width", w.Hwnd, (uint)frame.Width);
+        IdleTrace.Event("Height", w.Hwnd, (uint)frame.Height);
         // Async, so that a hung application cannot hang us.
         return SetWindowPos(w.Hwnd, 0, wanted.X, wanted.Y, wanted.Width, wanted.Height,
             SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
