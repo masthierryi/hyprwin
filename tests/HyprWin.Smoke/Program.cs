@@ -350,12 +350,7 @@ try
     hyprwin.Kill();
     Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible) && !rest.Any(IsLayered));
     Check("crashed bar is gone", () => hyprwin.HasExited && FindWindowEx(0, 0, null, "HyprWin bar") == 0);
-    if (Environment.OSVersion.Version.Build == 20348 && Window.ToRect(MonitorInfo().Work) == reserved)
-    {
-        // Known Server 2022 failure, docs/ISSUES.md. Keep this visible in CI.
-        Console.WriteLine($"::warning::Server 2022 retained the crashed bar inset ({reserved.Y} instead of {top})");
-    }
-    else Check("and the space of the bar is free again", () => Window.ToRect(MonitorInfo().Work) == originalArea);
+    Check("and the space of the bar is free again", () => Window.ToRect(MonitorInfo().Work) == originalArea);
     // A stale work area must not prevent any of the recovered clients moving.
     foreach (nint hwnd in rest)
     {

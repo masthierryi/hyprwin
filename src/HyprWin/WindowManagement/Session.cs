@@ -171,15 +171,18 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
 
     public static int RunWatchdog(int pid)
     {
+        bool crashed = true;
         try
         {
             using var main = Process.GetProcessById(pid);
             main.WaitForExit();
+            crashed = main.ExitCode != 0;
         }
         catch (ArgumentException) { } // it is gone already
         // If HyprWin was started again in the meantime, it has taken care of them.
         using var mutex = new Mutex(true, Program.MutexName, out bool first);
         if (first) Repair();
+        AppBarRecovery.Cleanup(pid, first && crashed);
         return 0;
     }
 }
