@@ -9,7 +9,13 @@ const ushort Shift = 0x10, Ctrl = 0x11, Alt = 0x12, Win = 0x5B, Left = 0x25, Rig
 const uint WS_OVERLAPPEDWINDOW = 0xCF0000, WS_VISIBLE = 0x10000000, WS_CAPTION = 0xC00000, WS_SYSMENU = 0x80000;
 
 int failures = 0;
-WndProc proc = (hwnd, msg, w, l) => DefWindowProc(hwnd, msg, w, l);
+int buttons = 0;
+WndProc proc = (hwnd, msg, w, l) =>
+{
+    if (msg is WM_LBUTTONDOWN or WM_LBUTTONUP or WM_RBUTTONDOWN or WM_RBUTTONUP)
+        Interlocked.Increment(ref buttons);
+    return DefWindowProc(hwnd, msg, w, l);
+};
 RegisterClass("HyprWinSmoke", proc);
 
 // This test sends global keyboard and mouse input. Only run on a disposable interactive desktop.
@@ -150,6 +156,7 @@ try
     // Start inside the client area, not on Windows' native title bar or resize handles.
     (l, r) = LeftAndRightNeighbours(a, b, c, d);
     (fl, fr) = (Window.Frame(l), Window.Frame(r));
+    int beforeDrag = Volatile.Read(ref buttons);
     ModDrag(fl.X + fl.Width / 2, fl.Y + fl.Height / 2, fr.X + fr.Width / 2, fr.Y + fr.Height / 2, false);
     Check("SUPER+left drag swaps tiles from the client area", () => Window.Frame(l) == fr && Window.Frame(r) == fl);
     ModDrag(fl.Right - 45, fl.Y + fl.Height / 2, fl.Right - 5, fl.Y + fl.Height / 2, true);
@@ -163,6 +170,11 @@ try
     Check("modifier release before button up finishes the floating move", () => Window.Frame(r) == floatFrame.Moved(35, 20));
     ModDrag(floatFrame.X + 85, floatFrame.Y + 75, floatFrame.X + 50, floatFrame.Y + 55, false);
     Check("return floating window", () => Unmoved(r));
+    Check("modifier drags leak no client clicks or Start activation", () =>
+        Volatile.Read(ref buttons) == beforeDrag && GetForegroundWindow() == r);
+    Mouse(floatFrame.X + 55, floatFrame.Y + 65, 2);
+    Mouse(floatFrame.X + 55, floatFrame.Y + 65, 4);
+    Check("next ordinary click delivers exactly one pair", () => Volatile.Read(ref buttons) == beforeDrag + 2);
     Press(Win, 'V');
     Check("retile after dragging", () => Tiled(a, b, c, d));
     var wheelTarget = Window.Frame(r);
