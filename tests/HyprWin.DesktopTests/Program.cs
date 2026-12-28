@@ -228,6 +228,9 @@ internal static partial class Program
         Check("close skips minimized client", () => IsIconic(b) && WindowManager.Previous([older, recent, denied], focusSpace) == older);
         ShowWindowAsync(b, SW_SHOWNOACTIVATE);
         Check("reset focus candidates", () => Window.IsShown(b));
+        Check("a departing client cannot retake its workspace", () =>
+            !WindowManager.FollowActivation(recent, b) && WindowManager.FollowActivation(recent, b, activatedAfterHide: true)
+            && !WindowManager.FollowActivation(recent, a, activatedAfterHide: true));
         var restricted = new WindowManager(config, target, _ => { }, Journal, h => h == a);
         restricted.Start();
         try

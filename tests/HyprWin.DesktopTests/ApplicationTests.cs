@@ -98,6 +98,15 @@ internal static partial class Program
             Check("IPC resizes both tiles", () => Tiled() && Window.Frame(a) != pair.Item2 && Window.Frame(b) != pair.Item1);
             Ask($"dispatchwindow {a} movetoworkspacesilent 99");
             Check("silent transfer hides only A", () => !IsWindowVisible(a) && Window.IsShown(b));
+            for (int i = 0; i < 6; i++)
+            {
+                Ask("dispatch workspace 99");
+                Ask($"dispatch workspace {home}");
+            }
+            ShowWindowAsync(a, SW_SHOWNA);
+            Thread.Sleep(700);
+            Check("late unactivated show never reverses rapid transfer", () => !IsWindowVisible(a) && Window.IsShown(b)
+                && Ask("windows").EnumerateArray().Single(w => w.GetProperty("visible").GetBoolean()).GetProperty("hwnd").GetInt64() == b);
             Ask("dispatch workspace 99");
             Check("only A shows on 99", () => Window.IsShown(a) && !IsWindowVisible(b));
             Ask("pause");

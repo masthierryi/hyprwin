@@ -49,6 +49,8 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public bool Shown { get; set; }
 
     /// <summary>We hid it, because its workspace or tab is not visible.</summary>
+    public bool HideObserved { get; set; }
+    public bool ActivatedAfterHide { get; set; }
     public bool Hidden { get; set; }
 
     /// <summary>Windows does not let us control it (it runs as administrator), so it stays on screen on every workspace.</summary>

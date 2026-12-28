@@ -143,6 +143,7 @@ internal sealed unsafe partial class WindowManager
         _dirty.Clear();
         _dragged = _active = _hovered = 0;
         _cursorOutput = null;
+        _focusIntent = null;
         _events.Clear();
         Log.Info("Stopped, windows restored");
         Changed?.Invoke();
@@ -327,6 +328,7 @@ internal sealed unsafe partial class WindowManager
             UpdateCorners(w);
         }
         // Showing and hiding takes the app a moment. Until then, being invisible does not mean that the app hid itself.
+        if (w.Hidden && !w.Leaving && !IsWindowVisible(hwnd)) w.HideObserved = true;
         if (w.Hidden || (_settling && !IsWindowVisible(hwnd)))
         {
             if (w.Hidden && IsWindowVisible(hwnd)) StartSettling();
@@ -474,6 +476,7 @@ internal sealed unsafe partial class WindowManager
         if (!_windows.TryGetValue(hwnd, out var w)) return;
         if (!w.OnScreen)
         {
+            w.ActivatedAfterHide = !w.Hidden || w.HideObserved && !w.Leaving;
             StartSettling();
             return;
         }
@@ -772,13 +775,18 @@ internal sealed unsafe partial class WindowManager
         foreach (var w in _windows.Values.Where(w => w.Hidden && w.OnScreen)) Appear(w);
 
         // Move the focus before hiding, or Windows picks some window to focus by itself.
-        if (focus is not null) FocusWorkspace(focus);
+        if (focus is not null)
+        {
+            _focusIntent = focus;
+            FocusWorkspace(focus);
+        }
 
         var hide = _windows.Values.Where(w => w.Shown && !w.OnScreen && !w.Hidden).ToList();
         foreach (var w in hide)
         {
             UpdateMargins(w);
             w.Hidden = true;
+            w.HideObserved = w.ActivatedAfterHide = false;
         }
         if (!SaveSession() && hide.Count > 0)
         {
@@ -800,6 +808,11 @@ internal sealed unsafe partial class WindowManager
         SetTimer(_messageWindow, SettleTimer, SettleTime, 0);
     }
 
+    internal static bool FollowActivation(ManagedWindow w, nint foreground, bool activatedAfterHide = false) =>
+        activatedAfterHide && !w.Sticky && w.Hwnd == foreground && IsWindowEnabled(foreground);
+
+    private Workspace? _focusIntent;
+
     private void Settle()
     {
         KillTimer(_messageWindow, SettleTimer);
@@ -808,7 +821,13 @@ internal sealed unsafe partial class WindowManager
         foreach (var w in _windows.Values.Where(w => w.OnScreen && w.Fade is null)) SetAlpha(w, OpacityOf(w)); // never leave one faded
 
         var strays = _windows.Values.Where(w => w.Shown && !w.OnScreen && !w.Leaving && IsWindowVisible(w.Hwnd)).ToList();
-        if (strays.Find(w => w.Hwnd == GetForegroundWindow()) is { } activated)
+        var foreground = GetForegroundWindow();
+        if (_focusIntent is { Visible: true } intended
+            && (foreground == 0 || strays.Any(w => w.Hwnd == foreground)
+                || foreground == GetShellWindow() || !_windows.ContainsKey(foreground) && Window.ClassName(foreground) == "WorkerW"))
+            FocusWorkspace(intended);
+        _focusIntent = null;
+        if (strays.Find(w => FollowActivation(w, GetForegroundWindow(), w.ActivatedAfterHide)) is { } activated)
         {
             // For example a link that opened in a browser on another workspace.
             SelectTab(activated);
@@ -817,7 +836,11 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         // Those that we already hid either came back by themselves or their app hangs. Once more, but do not wait for it.
-        foreach (var w in strays.Where(w => w.Hidden)) ShowWindowAsync(w.Hwnd, SW_HIDE);
+        foreach (var w in strays.Where(w => w.Hidden))
+        {
+            w.ActivatedAfterHide = false;
+            if (!ShowWindowAsync(w.Hwnd, SW_HIDE)) Refused(w);
+        }
         KillTimer(_messageWindow, SettleTimer);
         _settling = false;
         if (strays.Exists(w => !w.Hidden)) ShowAndHide();
@@ -826,7 +849,7 @@ internal sealed unsafe partial class WindowManager
     private void FocusWorkspace(Workspace workspace)
     {
         if (Active() is { OnScreen: true } active && active.Workspace == workspace && active.Hwnd == workspace.LastFocused) return;
-        var windows = _windows.Values.Where(w => w.OnScreen && w.Workspace == workspace && IsWindowEnabled(w.Hwnd))
+        var windows = _windows.Values.Where(w => w.OnScreen && !w.Sticky && w.StillExists && !IsIconic(w.Hwnd) && w.Workspace == workspace && IsWindowEnabled(w.Hwnd))
             .OrderByDescending(w => w.FocusOrder).ToList();
         var next = windows.Find(w => w.Hwnd == workspace.LastFocused) ?? windows.Find(w => w.Tiled) ?? windows.FirstOrDefault();
         if (next is not null)
