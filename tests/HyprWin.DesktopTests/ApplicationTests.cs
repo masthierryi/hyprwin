@@ -97,6 +97,17 @@ internal static partial class Program
             Ask($"dispatchwindow {a} resize right");
             Check("IPC resizes both tiles", () => Tiled() && Window.Frame(a) != pair.Item2 && Window.Frame(b) != pair.Item1);
             Ask($"dispatchwindow {a} movetoworkspacesilent 99");
+            bool OnlyVisible(nint expected)
+            {
+                var clients = Ask("windows").EnumerateArray().ToDictionary(w => (nint)w.GetProperty("hwnd").GetInt64());
+                return clients.Count == 2 && clients.ContainsKey(a) && clients.ContainsKey(b)
+                    && clients[a].GetProperty("workspace").GetString() == "99"
+                    && clients[b].GetProperty("workspace").GetString() == home
+                    && clients.All(pair => pair.Value.GetProperty("visible").GetBoolean() == (pair.Key == expected)
+                        && IsWindowVisible(pair.Key) == (pair.Key == expected))
+                    && Window.IsShown(expected)
+                    && (!GetLayeredWindowAttributes(expected, out _, out byte alpha, out uint flags) || (flags & LWA_ALPHA) == 0 || alpha == 255);
+            }
             Check("silent transfer hides only A", () => !IsWindowVisible(a) && Window.IsShown(b));
             for (int i = 0; i < 6; i++)
             {
@@ -105,14 +116,13 @@ internal static partial class Program
             }
             ShowWindowAsync(a, SW_SHOWNA);
             Thread.Sleep(700);
-            Check("late unactivated show never reverses rapid transfer", () => !IsWindowVisible(a) && Window.IsShown(b)
-                && Ask("windows").EnumerateArray().Single(w => w.GetProperty("visible").GetBoolean()).GetProperty("hwnd").GetInt64() == b);
+            Check("late unactivated show never reverses rapid transfer", () => OnlyVisible(b));
             Ask("dispatch workspace 99");
-            Check("only A shows on 99", () => Window.IsShown(a) && !IsWindowVisible(b));
+            Check("only A shows on 99", () => OnlyVisible(a));
             Ask("pause");
             Check("pause restores both", Restored);
             Ask("resume");
-            Check("resume preserves ownership", () => Window.IsShown(a) && !IsWindowVisible(b));
+            Check("resume preserves ownership", () => OnlyVisible(a));
             Ask($"dispatchwindow {a} movetoworkspace {home}");
             Check("return to original workspace", Tiled);
         }
