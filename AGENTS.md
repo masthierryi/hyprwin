@@ -78,7 +78,7 @@ https://github.com/LGUG2Z/komorebi/blob/master/komorebi/src/animation/ghost.rs
 https://github.com/hyprwm/Hyprland/blob/main/example/hyprland.lua
 - Move, resize and open use critical damping with mass 1 and stiffness 238.12.
   Opening grows from 87%. The old damping 24.21 is opt-in.
-- Workspaces: 194 ms, bezier (0.5,0.5)(0.75,1), fade; full-width slide as an option.
+- Workspaces slide one monitor width horizontally over 194 ms with bezier (0.5,0.5)(0.75,1). Fade is optional.
 - Border color: 539 ms, bezier (0.23,1)(0.32,1).
 
 ## Safety

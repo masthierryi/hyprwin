@@ -32,10 +32,10 @@ public class AnimationTests
     }
 
     [Fact]
-    public void Default_workspace_fades_and_border_color_follow_the_configured_curves()
+    public void Default_workspace_slide_and_border_color_follow_the_configured_curves()
     {
         var workspace = Config.DefaultAnimations["workspaces"];
-        Assert.False(workspace.Slide);
+        Assert.True(workspace.Slide);
         Assert.Equal((194, new Curve(.5, .5, .75, 1)), (workspace.Duration, workspace.Curve));
         var border = Config.DefaultAnimations["border"];
         Assert.Equal((539, new Curve(.23, 1, .32, 1)), (border.Duration, border.Curve));

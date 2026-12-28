@@ -48,6 +48,7 @@ bool animations = args.Contains("animations");
 bool ghost = animations && args.Contains("ghost");
 void Configure(string lua) => File.WriteAllText(configPath, $"config = {{ animations = {(animations ? "true" : "false")}, animation_backend = '{(ghost ? "ghost" : "window")}' }}\n"
     + "windowrule('ignore', { title = '' })\n"
+    + "animation('workspaces', { style = 'fade' })\n"
     + "windowrule('tile', { class = 'HyprWinSmoke' })\n"
     + "windowrule('float', { class = 'HyprWinSmoke', title = 'Dialog' })\n" + lua);
 nint Banner() => FindWindowEx(0, 0, "HyprWinBanner", null);

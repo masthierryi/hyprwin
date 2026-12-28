@@ -33,6 +33,7 @@ internal sealed class Motion
     public double SentAt;
     public Ghost? Ghost;
     public bool Landing, Direct;
+    public bool WorkspaceSlide;
     private bool _acknowledged;
 
     public bool CanReveal(double now, bool atTarget)

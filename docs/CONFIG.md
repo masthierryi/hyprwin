@@ -279,7 +279,7 @@ animation("borderangle", { enabled = true, duration = 5000 })
 | `open` | 470 ms, spring | New tiles grow from the center. `scale` sets the starting fraction from 0.5 to 1, default 0.87 |
 | `windows` | 470 ms, spring | Moving and resizing |
 | `fade` | 150 ms, `almostLinear` | A window opens, or its opacity changes with the focus |
-| `workspaces` | 194 ms, `almostLinear` | `style` is `"fade"` or `"slide"` (one monitor width when thumbnail clipping is available) |
+| `workspaces` | 194 ms, `almostLinear`, `"slide"` | Slide one monitor width using clipped thumbnails independently of the window backend. Use `style = "fade"` for opacity only. Unavailable thumbnails fall back to a fade. |
 | `border` | 539 ms, `easeOutQuint` | Colour changes with the focus |
 | `borderangle` | off, 5000 ms, `linear` | Turns the gradient of the active border. The duration is one full turn |
 

@@ -100,7 +100,7 @@ public sealed record Config
         ["open"] = new(true, Spring.Duration, DefaultCurves["easeOutQuint"], StartScale: 0.87, Spring: true, Critical: true),
         ["windows"] = new(true, Spring.Duration, DefaultCurves["easeOutQuint"], Spring: true, Critical: true),
         ["fade"] = new(true, 150, DefaultCurves["almostLinear"]),          // opening, and opacity when the focus changes
-        ["workspaces"] = new(true, 194, DefaultCurves["almostLinear"], Slide: false),
+        ["workspaces"] = new(true, 194, DefaultCurves["almostLinear"], Slide: true),
         ["border"] = new(true, 539, DefaultCurves["easeOutQuint"]),        // colour when the focus changes
         ["borderangle"] = new(false, 5000, DefaultCurves["linear"]),       // turns the gradient forever
     };

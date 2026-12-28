@@ -72,7 +72,7 @@ internal sealed unsafe partial class WindowManager
             ghost.Dispose();
             ghost = null;
         }
-        w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity, Ghost = ghost };
+        w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity, Ghost = ghost, WorkspaceSlide = workspace };
         // Only workspace slides should be clipped at the monitor boundary.
         if (!workspace && OutputAt(from) != w.Workspace.Output) w.Motion.Direct = true;
         PrepareGhost(w, w.Motion);
@@ -234,7 +234,7 @@ internal sealed unsafe partial class WindowManager
 
     private void PrepareGhost(ManagedWindow w, Motion motion)
     {
-        if (_config.AnimationBackend != AnimationBackend.Ghost || motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready || !w.OwnsLayer
+        if ((!motion.WorkspaceSlide && _config.AnimationBackend != AnimationBackend.Ghost) || motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready || !w.OwnsLayer
             || w.Workspace.Output is not { } output || motion.From == motion.To) return;
         motion.Ghost = new Ghost(w.Hwnd, w.Pid, output.Bounds, _clock);
         motion.Ghost.Publish(motion.From, Byte(w.Alpha));
@@ -252,7 +252,7 @@ internal sealed unsafe partial class WindowManager
                 motion.Landing = true;
                 motion.Published = motion.To;
                 motion.SentAt = now;
-                if (!w.Leaving && !Request(w, motion.To))
+                if (!w.Leaving && !motion.WorkspaceSlide && !Request(w, motion.To))
                 {
                     Refused(w);
                     return;
@@ -264,6 +264,7 @@ internal sealed unsafe partial class WindowManager
                 landing.Publish(motion.To, Byte(w.Alpha));
                 return;
             }
+            if (motion.WorkspaceSlide) w.Alpha = w.Leaving ? 0 : OpacityOf(w);
             w.Motion = null;
             SetAlpha(w, w.Alpha);
             if (motion.ReturningFromTile != null) ScheduleSave();
@@ -277,18 +278,19 @@ internal sealed unsafe partial class WindowManager
         if (motion.Ghost is { } ghost)
         {
             if (!ghost.Ready && !ghost.Failed && elapsed < startupBudget) return;
-            if (ghost.Hide(Byte(w.Alpha)))
+            byte opacity = Byte(motion.WorkspaceSlide ? OpacityOf(w) : w.Alpha);
+            if (ghost.Hide(motion.WorkspaceSlide && w.Leaving ? (byte)0 : opacity))
             {
                 var frame = motion.Sample(now, out _);
                 motion.Published = frame;
-                ghost.Publish(frame, Byte(w.Alpha));
+                ghost.Publish(frame, opacity);
                 return;
             }
             ghost.Dispose();
             motion.Ghost = null;
         }
         // Without clipping, degrade workspace slides to a fade on the current monitor.
-        if (w.Leaving || w.Fade?.Animation == motion.Animation) return;
+        if (motion.WorkspaceSlide) return;
         motion.Direct = true;
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
@@ -312,7 +314,8 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         double time = (now - fade.Start) / fade.Animation.Duration;
-        SetAlpha(w, Math.Clamp(double.Lerp(fade.From, fade.To, fade.Animation.Curve.At(time)), 0, 1));
+        if (w.Motion is not { WorkspaceSlide: true, Ghost: not null })
+            SetAlpha(w, Math.Clamp(double.Lerp(fade.From, fade.To, fade.Animation.Curve.At(time)), 0, 1));
         if (time < 1) return;
         w.Fade = null;
         if (!w.Leaving) return;

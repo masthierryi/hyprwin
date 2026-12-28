@@ -188,7 +188,7 @@ internal sealed unsafe partial class WindowManager
         _dirty.Add(_spaces.Special);
         foreach (var w in _windows.Values)
         {
-            if (config.AnimationBackend == AnimationBackend.Window && w.Motion is { Ghost: { } ghost } moving)
+            if (config.AnimationBackend == AnimationBackend.Window && w.Motion is { WorkspaceSlide: false, Ghost: { } ghost } moving)
             {
                 ghost.Dispose();
                 moving.Ghost = null;
