@@ -814,7 +814,8 @@ internal sealed unsafe partial class WindowManager
             FocusWorkspace(focus);
         }
 
-        var hide = _windows.Values.Where(w => w.Shown && !w.OnScreen && !w.Hidden).ToList();
+        // A missed tray withdrawal is not ours to undo when this workspace returns.
+        var hide = _windows.Values.Where(w => w.Shown && !w.OnScreen && !w.Hidden && IsWindowVisible(w.Hwnd)).ToList();
         foreach (var w in hide)
         {
             UpdateMargins(w);

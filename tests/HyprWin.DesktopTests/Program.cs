@@ -536,6 +536,12 @@ internal static partial class Program
         ShowWindowAsync(a, SW_SHOWNOACTIVATE);
         ShowWindowAsync(tray, SW_SHOWNOACTIVATE);
         Check("readopts tray exactly once", () => Session.Load(Journal).Windows.Count(e => e.Hwnd == tray) == 1);
+        ShowWindowAsync(tray, SW_HIDE);
+        Check("tray withdraws before switch", () => !IsWindowVisible(tray));
+        wm.Execute("workspace", "2");
+        wm.Execute("workspace", "1");
+        Check("rapid switch never claims a missed withdrawal", () => Window.IsShown(a) && Window.IsShown(b)
+            && !IsWindowVisible(tray) && !Tracked(tray));
         PostMessage(tray, WM_APP + 72, 0, 0);
         Check("drops readopted client", () => !Tracked(tray));
         var smaller = Window.Frame(a).Width < Window.Frame(b).Width ? a : b;
