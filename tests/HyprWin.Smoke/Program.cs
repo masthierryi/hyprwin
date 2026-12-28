@@ -1,6 +1,8 @@
 // End-to-end test: opens real windows, runs the real hyprwin.exe, presses real keys, and checks where
 // the windows end up. Usage: HyprWin.Smoke <path to hyprwin.exe> [animations]. Do not touch the keyboard meanwhile.
 using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text.Json;
 using HyprWin.Core;
 using HyprWin.Win32;
 using static HyprWin.Win32.Native;
@@ -51,6 +53,19 @@ Process Launch() => Process.Start(new ProcessStartInfo(args[0], $"--debug --conf
 var hyprwin = Launch();
 try
 {
+    // A cold hosted runner can spend the entire geometry timeout in Start().
+    // IPC starts after initial enumeration. Require a main-thread reply before timing placement.
+    using (var pipe = new NamedPipeClientStream(".", $"hyprwin-{Environment.UserName}", PipeDirection.InOut,
+        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        pipe.ConnectAsync(deadline.Token).GetAwaiter().GetResult();
+        pipe.WriteAsync("status\n"u8.ToArray(), deadline.Token).GetAwaiter().GetResult();
+        using var reader = new StreamReader(pipe);
+        var reply = reader.ReadLineAsync(deadline.Token).AsTask().GetAwaiter().GetResult();
+        using var status = JsonDocument.Parse(reply ?? throw new IOException("Missing startup status"));
+        Check("manager ready before startup layout check", () => status.RootElement.GetProperty("running").GetBoolean());
+    }
     Check("open windows are tiled", () => Tiled(a, b, c));
     Check("dialogs and tool windows are left alone", () => Unmoved(dialog, tool));
 

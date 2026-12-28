@@ -47,6 +47,24 @@ public class LayoutTests
     private static Dictionary<nint, Rect> Boxes(ILayout layout) => layout.Arrange(Area).ToDictionary(p => p.Window, p => p.Box);
 
     [Fact]
+    public void Refocusing_an_older_leaf_splits_only_that_leaf_on_its_long_axis()
+    {
+        var layout = With(2);
+        var other = Boxes(layout)[2];
+        layout.Add(3, 1);
+        var tall = Boxes(layout);
+        Assert.Equal(other, tall[2]);
+        Assert.Equal(new Rect(100, 50, 800, 450), tall[1]);
+        Assert.Equal(new Rect(100, 500, 800, 450), tall[3]);
+        layout.Add(4, 1);
+        var wide = Boxes(layout);
+        Assert.Equal(other, wide[2]);
+        Assert.Equal(tall[3], wide[3]);
+        Assert.Equal(new Rect(100, 50, 400, 450), wide[1]);
+        Assert.Equal(new Rect(500, 50, 400, 450), wide[4]);
+    }
+
+    [Fact]
     public void Splits_alternate_and_shrink_towards_the_newest_window()
     {
         var boxes = Boxes(With(4));
