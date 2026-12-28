@@ -10,8 +10,13 @@ internal static unsafe class Window
     public static bool IsShown(nint hwnd)
     {
         if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+        return !IsCloaked(hwnd);
+    }
+
+    public static bool IsCloaked(nint hwnd)
+    {
         int cloaked = 0;
-        return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(int)) != 0 || cloaked == 0;
+        return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(int)) == 0 && cloaked != 0;
     }
 
     public static Rect OuterRect(nint hwnd) => GetWindowRect(hwnd, out var r) ? ToRect(r) : default;

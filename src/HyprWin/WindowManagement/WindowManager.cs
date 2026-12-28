@@ -21,7 +21,7 @@ internal sealed unsafe partial class WindowManager
 
     /// <summary>How far one key press moves or resizes, at 100% scaling.</summary>
     private const int KeyboardStep = 40;
-    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4, DisplayTimer = 5;
+    private const nint MouseTimer = 1, SettleTimer = 2, FrameTimer = 3, SessionTimer = 4, DisplayTimer = 5, SweepTimer = 6;
     private const uint MouseTimerInterval = 25, SettleTime = 250;
 
     private static readonly (uint Min, uint Max)[] EventRanges =
@@ -85,6 +85,7 @@ internal sealed unsafe partial class WindowManager
             _eventHooks.Add(hook);
         }
         UpdateMouseTimer();
+        SetTimer(_messageWindow, SweepTimer, 1500, 0);
         _systemAnimations = SystemAnimationsEnabled();
         _starting = true;
         Session.Recover(_sessionPath);
@@ -121,6 +122,7 @@ internal sealed unsafe partial class WindowManager
         KillTimer(_messageWindow, SettleTimer);
         KillTimer(_messageWindow, SessionTimer);
         KillTimer(_messageWindow, DisplayTimer);
+        KillTimer(_messageWindow, SweepTimer);
         _settling = false;
         foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
         StopFrames();
@@ -350,6 +352,23 @@ internal sealed unsafe partial class WindowManager
         UpdateBorder(w);
     }
 
+    private void Reconcile()
+    {
+        foreach (var hwnd in _windows.Keys.Union(EnumerateWindows()).ToArray())
+        {
+            Sync(hwnd);
+            if (!_windows.TryGetValue(hwnd, out var w) || w.Hidden || w.Leaving || IsWindowVisible(hwnd) || IsIconic(hwnd)) continue;
+            // A client that withdrew its window (e.g. close to tray) gives back
+            // its slot. A cloaked or minimized client still owns its place.
+            if (Window.IsCloaked(hwnd)) continue;
+            Release(w);
+            Forget(w);
+        }
+        var foreground = GetForegroundWindow();
+        if (foreground != _active) OnForeground(foreground);
+        else UpdateInputPolicy(foreground);
+    }
+
     private static bool IsSameWindow(Session.Entry e, nint hwnd) => e.Matches(hwnd);
 
     private Workspace ChooseWorkspace(nint hwnd, WindowRule effects, Session.Entry? saved)
@@ -456,6 +475,13 @@ internal sealed unsafe partial class WindowManager
     {
         if (!Running) return;
         if (_displayGate.Suspended) return;
+        if (id == SweepTimer)
+        {
+            if (_displayGate.Pending || _settling) return;
+            Reconcile();
+            if (_dirty.Count == 0 && _events.Count == 0 && !_tabsChanged) return;
+            ScheduleSave();
+        }
         if (id == DisplayTimer)
         {
             if (!_displayGate.Due(Environment.TickCount64)) return;
@@ -465,8 +491,7 @@ internal sealed unsafe partial class WindowManager
             EndGesture();
             UpdateOutputs(displays);
             _cursorOutput = null;
-            foreach (var hwnd in _windows.Keys.Union(EnumerateWindows()).ToArray()) Sync(hwnd);
-            OnForeground(GetForegroundWindow());
+            Reconcile();
             ShowAndHide();
             UpdateWallpapers();
         }

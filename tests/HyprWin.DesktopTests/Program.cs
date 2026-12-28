@@ -72,6 +72,7 @@ internal static partial class Program
             PostQuitMessage(0);
             return 0;
         }
+        if (msg == WM_APP + 72) { DestroyWindow(hwnd); PostQuitMessage(0); return 0; }
         if (msg == WM_APP + 71)
         {
             Blocked.Set();
@@ -372,6 +373,19 @@ internal static partial class Program
             }
             finally { if (!process.HasExited) process.Kill(); }
         }
+        // Same-process clients generate no WinEvents for this manager.
+        nint missed = Open("Missed", 200), tray = Open("Tray", 220);
+        bool Tracked(nint h) => Session.Load(Journal).Windows.Any(e => e.Hwnd == h);
+        Check("sweep adopts both missed clients", () => Tracked(missed) && Tracked(tray));
+        PostMessage(missed, WM_APP + 72, 0, 0);
+        ShowWindowAsync(tray, SW_HIDE);
+        ShowWindowAsync(a, SW_SHOWMINNOACTIVE);
+        Check("sweep drops dead and tray but preserves minimized", () => !Tracked(missed) && !Tracked(tray) && Tracked(a));
+        ShowWindowAsync(a, SW_SHOWNOACTIVATE);
+        ShowWindowAsync(tray, SW_SHOWNOACTIVATE);
+        Check("readopts tray exactly once", () => Session.Load(Journal).Windows.Count(e => e.Hwnd == tray) == 1);
+        PostMessage(tray, WM_APP + 72, 0, 0);
+        Check("drops readopted client", () => !Tracked(tray));
         int callbacks = 0, depth = 0, maxDepth = 0;
         void Loop(ManagerEvent e)
         {
