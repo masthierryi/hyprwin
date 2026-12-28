@@ -236,10 +236,57 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Readme_keys_match_the_default_bindings()
+    {
+        var bindings = new Config().Keybinds.ToDictionary(b => (b.Mods, b.Key));
+        const Modifiers win = Modifiers.Super, alt = win | Modifiers.Alt, shift = win | Modifiers.Shift;
+        void Expect(Modifiers mods, int key, string command, string arg = "")
+        {
+            Assert.True(bindings.Remove((mods, key), out var actual));
+            Assert.Equal((command, arg), (actual.Command, actual.Arg));
+        }
+        foreach (var (letter, arrow, dir) in new[] { ('H', 37, "left"), ('K', 38, "up"), ('L', 39, "right"), ('J', 40, "down") })
+            foreach (int key in new[] { letter, arrow })
+            {
+                if (key != 'L') Expect(win, key, "movefocus", dir);
+                Expect(shift, key, "movewindow", dir);
+                Expect(alt, key, "resize", dir);
+            }
+        for (int i = 1; i <= 10; i++)
+        {
+            Expect(win, '0' + i % 10, "workspace", i.ToString());
+            Expect(shift, '0' + i % 10, "movetoworkspace", i.ToString());
+        }
+        foreach (var (key, arg) in new[] { (0xBC, "prev"), (0xBE, "next") })
+        {
+            Expect(win, key, "cycle", arg);
+            Expect(alt, key, "changegroupactive", arg);
+        }
+        Expect(win, 8, "workspace", "previous");
+        Expect(win, 13, "exec", "wt.exe");
+        Expect(win, 'T', "layout", "toggle");
+        Expect(win, 'S', "togglespecialworkspace");
+        Expect(alt, 'S', "movetoworkspace", "special");
+        Expect(win, 'R', "launcher");
+        Expect(win, 'V', "togglefloating");
+        Expect(win, 'F', "fullscreen");
+        Expect(win, 'Q', "close");
+        Expect(shift, 'T', "togglesplit");
+        Expect(shift, 'R', "reload");
+        Expect(alt, 'G', "togglegroup");
+        Expect(alt, 'C', "centerwindow");
+        Expect(alt, 'V', "pseudo");
+        Expect(alt, 'T', "swapsplit");
+        Expect(alt, 'P', "pin");
+        Assert.Empty(bindings);
+        Assert.Contains("Win+L", Error("bind('SUPER', 'L', 'close')"));
+    }
+
+    [Fact]
     public void Default_shortcuts_work_with_any_modkey()
     {
         foreach (string mod in new[] { "SUPER", "ALT", "CTRL" })
-            Assert.Equal(new Config().Keybinds.Count, Load($"config = {{ modkey = '{mod}' }}").Config.Keybinds.Count);
+            Assert.Equal(new Config().Keybinds.Count + (mod == "SUPER" ? 0 : 1), Load($"config = {{ modkey = '{mod}' }}").Config.Keybinds.Count);
         // Must not take the emergency shortcut for quitting.
         var all = Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift;
         Assert.Null(Find(Load("config = { modkey = 'CTRL ALT SHIFT' }"), all, 'Q'));

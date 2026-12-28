@@ -191,7 +191,7 @@ public sealed record Config
         {
             foreach (int k in new[] { key, arrow })
             {
-                binds.Add(new(mod, k, "movefocus", direction));
+                if (mod != Modifiers.Super || k != 'L') binds.Add(new(mod, k, "movefocus", direction));
                 binds.Add(new(mod | Modifiers.Shift, k, "movewindow", direction));
                 binds.Add(new(alternate, k, "resize", direction));
             }

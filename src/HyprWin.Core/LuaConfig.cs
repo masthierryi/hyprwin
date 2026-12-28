@@ -157,6 +157,7 @@ public sealed class LuaConfig : IDisposable
     private string? Bind(string where, object? mods, object? key, object? command, object? arg)
     {
         if (ParseChord(mods, key, out var chord) is { } problem) return problem;
+        if (chord == (Modifiers.Super, 'L')) return "Win+L is reserved for Windows lock";
         if (IsReserved(chord))
             return "this shortcut is reserved for pausing and quitting HyprWin";
 
