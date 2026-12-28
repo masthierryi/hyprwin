@@ -21,6 +21,22 @@ public class LayoutTests
         Assert.All(frames.Zip(frames.Skip(1)), p => Assert.True(p.First.Right + 16 <= p.Second.X));
     }
 
+    [Fact]
+    public void Master_preserves_resized_stack_shares_through_open_and_close()
+    {
+        var layout = new MasterLayout(.5, 1);
+        for (int i = 1; i <= 3; i++) layout.Add(i, 0);
+        Boxes(layout);
+        layout.MoveEdge(1, Direction.Right, 120);
+        layout.MoveEdge(2, Direction.Down, 90);
+        var before = Boxes(layout);
+        layout.Add(4, 3);
+        var during = Boxes(layout);
+        Assert.Equal(3 * during[3].Height, 2 * during[2].Height);
+        layout.Remove(4);
+        Assert.Equal(before, Boxes(layout));
+    }
+
     private static DwindleLayout With(int count)
     {
         var layout = new DwindleLayout();

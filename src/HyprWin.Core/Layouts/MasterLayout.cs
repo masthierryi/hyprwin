@@ -11,10 +11,33 @@ public sealed class MasterLayout(double ratio, int masterCount) : OrderedLayout
     private readonly Dictionary<int, double> _temporary = [];
     private Dictionary<int, double> Lines => HasSuspended ? _temporary : _lines;
     protected override void VisibilityChanged() => _temporary.Clear();
-    protected override void SlotsChanged()
+    protected override void SlotsChanged(int index, bool added)
     {
-        _lines.Clear();
         _temporary.Clear();
+        if (_lines.Count == 0) return;
+        int count = Windows.Count();
+        int old = count + (added ? -1 : 1);
+        // Normalize surviving shares independently in each column. A newly
+        // appended or promoted slot gets the old average weight.
+        var saved = new Dictionary<int, double>(_lines);
+        _lines.Clear();
+        Rebuild(0, Math.Min(old, masterCount), Math.Min(count, masterCount));
+        Rebuild(masterCount, old - masterCount, count - masterCount);
+
+        void Rebuild(int first, int before, int after)
+        {
+            if (after < 2 || before < 1) return;
+            double At(int i) => saved.GetValueOrDefault(first + i, (double)i / before);
+            double[] weights = new double[after];
+            for (int i = 0; i < after; i++)
+            {
+                int source = !added && first + i >= index ? i + 1 : i;
+                weights[i] = source < before ? At(source + 1) - At(source) : 1.0 / before;
+            }
+            double total = weights.Sum(), cumulative = 0;
+            for (int i = 1; i < after; i++)
+                _lines[first + i] = (cumulative += weights[i - 1]) / total;
+        }
     }
 
     public override LayoutState Capture() =>
@@ -45,8 +68,8 @@ public sealed class MasterLayout(double ratio, int masterCount) : OrderedLayout
             int count = (first == 0 ? Math.Min(windows.Count, masterCount) : windows.Count - masterCount);
             int line = index - first + (edge == Direction.Down ? 1 : 0);
             if (line <= 0 || line >= count) return false;
-            double min = Math.Min(0.1, 0.5 / count);
             double At(int i) => Line(first, count, i);
+            double min = Math.Min(Math.Min(0.1, 0.5 / count), (At(line + 1) - At(line - 1)) / 2);
             Lines[first + line] = Math.Clamp(At(line) + (double)delta / _height,
                 At(line - 1) + min, Math.Max(At(line - 1) + min, At(line + 1) - min));
             return true;
