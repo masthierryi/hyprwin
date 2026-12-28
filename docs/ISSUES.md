@@ -12,6 +12,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Idle blink, visual retest pending.** The private `--idle` fixture traced position, stacking, show/hide, alpha, border and thumbnail writes. Ten idle seconds had zero writes and zero registrations even before the fix. Reapplying identical settings caused four border paints, four restacks and two alpha writes. One border still showed the penultimate frame (1–2 px off). Deduplicate identical states, repair only displaced borders, verify final frames and check actual opacity before restoring it. The rerun had zero writes including unchanged refresh and simulated unlock/shell notifications. Those notifications reconcile displays and reset hooks or shell COM state. They do not select a different backend. No evidence ties the reported improvement to a host reset. A physical lock and Explorer restart were not performed.
 
+**Elevated terminals, Contract 11.** With a non-elevated manager, elevated cmd and Terminal remain unmanaged and float under Windows UIPI. This is expected. Alt+Tab and normal dragging should work, with no reserved tile, hidden window or stuck modifier. The private restricted-client simulation passed. Actual elevation was not attempted.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.
