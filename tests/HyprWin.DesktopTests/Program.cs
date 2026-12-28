@@ -214,6 +214,20 @@ internal static partial class Program
         gate.Change(8100);
         Check("stable removal migrates once", () => !gate.Sample(9000, [aPanel])
             && gate.Sample(9500, [aPanel]) && !gate.Sample(10000, [aPanel]));
+        var focusSpaces = new Workspaces(config);
+        focusSpaces.Add([new Output("A")]);
+        var focusSpace = focusSpaces.Focused.Active;
+        ManagedWindow Candidate(nint h, int order) => new(h, (uint)Environment.ProcessId, Window.Info(h), focusSpace)
+        { FocusOrder = order, Shown = true, Effects = config.EffectsFor(Window.Info(h)) };
+        var older = Candidate(a, 1);
+        var recent = Candidate(b, 2);
+        var denied = Candidate(f, 3);
+        denied.Sticky = true;
+        Check("close selects last focusable client", () => WindowManager.Previous([older, recent, denied], focusSpace) == recent);
+        ShowWindowAsync(b, SW_SHOWMINNOACTIVE);
+        Check("close skips minimized client", () => IsIconic(b) && WindowManager.Previous([older, recent, denied], focusSpace) == older);
+        ShowWindowAsync(b, SW_SHOWNOACTIVATE);
+        Check("reset focus candidates", () => Window.IsShown(b));
         var restricted = new WindowManager(config, target, _ => { }, Journal, h => h == a);
         restricted.Start();
         try

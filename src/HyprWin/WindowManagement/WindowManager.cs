@@ -412,6 +412,11 @@ internal sealed unsafe partial class WindowManager
         return fromSpecial ? _spaces.Special : output.Active;
     }
 
+    internal static ManagedWindow? Previous(IEnumerable<ManagedWindow> windows, Workspace workspace) =>
+        windows.Where(o => o.Workspace == workspace && !o.Sticky && o.Shown && o.StillExists
+            && !IsIconic(o.Hwnd) && IsWindowEnabled(o.Hwnd) && (o.Hidden || Window.IsShown(o.Hwnd))
+            && (o.Group == null || o.Group.Active == o)).MaxBy(o => o.FocusOrder);
+
     private void Forget(ManagedWindow w)
     {
         if (_gesture?.Window == w) CancelGesture();
@@ -424,7 +429,12 @@ internal sealed unsafe partial class WindowManager
         _windows.Remove(w.Hwnd);
         w.Workspace.Windows.Remove(w.Hwnd);
         if (w.Workspace.LastFocused == w.Hwnd)
-            w.Workspace.LastFocused = _windows.Values.Where(o => o.Workspace == w.Workspace && o.Shown).MaxBy(o => o.FocusOrder)?.Hwnd ?? 0;
+        {
+            var previous = Previous(_windows.Values, w.Workspace);
+            w.Workspace.LastFocused = previous?.Hwnd ?? 0;
+            if (_active == w.Hwnd && !w.StillExists && previous is { OnScreen: true, Hidden: false })
+                Focus(previous);
+        }
     }
 
     private void UpdateInputPolicy(nint hwnd)
@@ -449,6 +459,12 @@ internal sealed unsafe partial class WindowManager
     {
         UpdateInputPolicy(hwnd);
         nint previous = _active;
+        // Windows can activate a Z-order neighbor before sending DESTROY.
+        if (_windows.TryGetValue(previous, out var closed) && !closed.StillExists)
+        {
+            Forget(closed);
+            if (hwnd != GetForegroundWindow()) return;
+        }
         _active = hwnd;
         if (_windows.TryGetValue(previous, out var old))
         {

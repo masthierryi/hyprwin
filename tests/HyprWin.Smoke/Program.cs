@@ -316,9 +316,10 @@ try
     Press(Win, 'S');
     Check("(empty scratchpad)", () => Tiled(a, b, c, d));
 
+    Focus(x);
     Focus(y);
     Press(Win, 'Q');
-    Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(remaining));
+    Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(remaining) && GetForegroundWindow() == x);
     nint[] rest = remaining.Append(dialog).Append(tool).ToArray();
 
     Press(Ctrl, Alt, Shift, 'P');
