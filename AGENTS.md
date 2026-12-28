@@ -18,6 +18,8 @@ tab groups, grid/columns/rows/monocle, pin, pseudotile.
 3. Layout slots never overlap and stay inside the work area with the configured gaps.
 4. Keep the chosen split even if an app clips or exceeds its slot. No minimum-size
    retries, redistribution or auto-floating unless float_on_minimum_size is enabled.
+   Only reserve one pixel per leaf where possible. bypass_size_limits is a separate
+   opt-in for native track limits on final placement of responsive managed tiles.
 5. Key bindings do what README.md says. Win+L stays with Windows.
 6. Win+left drag moves a float or drops a tile (center = swap, edge = split).
    Win+right drag resizes from the nearest corner. Neither opens Start or clicks the app.
@@ -28,6 +30,7 @@ tab groups, grid/columns/rows/monocle, pin, pseudotile.
 11. Admin windows, UAC and fullscreen games cause no errors, holes or stuck keys.
 12. Quit, pause and crash recovery keep current window positions and sizes. Show windows
     we hid, undo our opacity and decorations, remove the bar and restore the work area.
+    Never replay a pre-session placement during cleanup or watchdog recovery.
 
 ## Lessons other window managers already paid for (handle each)
 - Windows silently removes a slow low-level hook, often after sleep or lock.

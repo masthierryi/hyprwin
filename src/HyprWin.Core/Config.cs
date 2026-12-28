@@ -65,6 +65,7 @@ public sealed record Config
 
     /// <summary>Move the mouse along when the focus is moved with the keyboard.</summary>
     public bool CursorWarping { get; init; } = true;
+    public bool BypassSizeLimits { get; init; }
     public bool FloatOnMinimumSize { get; init; }
 
     public Gradient ActiveBorder { get; init; } = new(45, 0x89b4fa);

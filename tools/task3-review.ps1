@@ -3,7 +3,7 @@
 param([switch]$Critical, [switch]$TraceIdle, [switch]$ValidateOnly, [int]$GuardPid, [long]$GuardStart)
 if ($GuardPid) {
     $process = Get-Process -Id $GuardPid -ErrorAction SilentlyContinue
-    if ($process -and $process.StartTime.ToFileTimeUtc() -eq $GuardStart -and !$process.WaitForExit(898000)) {
+    if ($process -and $process.ProcessName -eq 'hyprwin' -and $process.StartTime.ToFileTimeUtc() -eq $GuardStart -and !$process.WaitForExit(898000)) {
         $process.Kill()
     }
     return
@@ -16,6 +16,7 @@ $exe = Join-Path $root 'src/HyprWin/bin/Task3/Release/net10.0-windows10.0.17763.
 $review = New-Item -ItemType Directory -Path (Join-Path $artifacts 'task3-review') -Force
 $config = Join-Path $review.FullName 'review.lua'
 $lua = (Get-Content -LiteralPath (Join-Path $root 'src/HyprWin.Core/init.lua') -Raw).Replace('animation_backend = "window"','animations = true, animation_backend = "ghost"')
+$lua = $lua.Replace('bypass_size_limits = false', 'bypass_size_limits = true')
 $lua += "`n" + 'animation("windows", { damping = "critical" })' + "`n" + 'animation("open", { damping = "critical" })'
 $lua += "`n" + 'animation("workspaces", { style = "slide" })'
 if (!$ValidateOnly -and (Get-Process -Name hyprwin -ErrorAction SilentlyContinue)) {

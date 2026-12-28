@@ -237,7 +237,7 @@ internal sealed unsafe partial class WindowManager
         }
         if (w.PseudoSize is { } size)
         {
-            w.PseudoSize = size with { Width = Math.Max(100, size.Width + x), Height = Math.Max(100, size.Height + y) };
+            w.PseudoSize = size with { Width = Math.Max(1, size.Width + x), Height = Math.Max(1, size.Height + y) };
             _dirty.Add(w.Workspace);
             return;
         }
@@ -265,7 +265,7 @@ internal sealed unsafe partial class WindowManager
         if (IsZoomed(w.Hwnd) || IsFullscreen(w)) return from;
         // Build on the previous destination, so rapid key repeats never lose a step.
         var r = w.Motion?.To ?? from;
-        var target = new Rect(r.X + x, r.Y + y, Math.Max(100, r.Width + width), Math.Max(100, r.Height + height));
+        var target = new Rect(r.X + x, r.Y + y, Math.Max(1, r.Width + width), Math.Max(1, r.Height + height));
         UpdateMargins(w);
         if (AnimationFor("windows", w) is { } animation) StartMotion(w, from, target, animation);
         else

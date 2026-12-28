@@ -1298,14 +1298,20 @@ internal sealed unsafe partial class WindowManager
     private static Rect Outer(ManagedWindow w, Rect frame) =>
         new(frame.X + w.Margins.X, frame.Y + w.Margins.Y, frame.Width + w.Margins.Width, frame.Height + w.Margins.Height);
 
-    private static bool Request(ManagedWindow w, Rect frame)
+    private bool Request(ManagedWindow w, Rect frame)
     {
         var wanted = Outer(w, frame);
         IdleTrace.Event("Width", w.Hwnd, (uint)frame.Width);
         IdleTrace.Event("Height", w.Hwnd, (uint)frame.Height);
+        if (wanted.Width <= 0 || wanted.Height <= 0) return true;
+        uint flags = SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        if (_config.BypassSizeLimits && !_config.FloatOnMinimumSize && w.Tiled && frame == w.Target
+            && !w.Hidden && !w.Sticky && !w.Fullscreen && !w.NativeFullscreen && !w.Info.HasOwner
+            && w.OnScreen && Window.IsShown(w.Hwnd) && !IsHungAppWindow(w.Hwnd))
+            flags |= SWP_NOSENDCHANGING;
+        IdleTrace.Event("PlacementFlags", w.Hwnd, flags);
         // Async, so that a hung application cannot hang us.
-        return SetWindowPos(w.Hwnd, 0, wanted.X, wanted.Y, wanted.Width, wanted.Height,
-            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        return SetWindowPos(w.Hwnd, 0, wanted.X, wanted.Y, wanted.Width, wanted.Height, flags);
     }
 
     private static void UpdateMargins(ManagedWindow w)

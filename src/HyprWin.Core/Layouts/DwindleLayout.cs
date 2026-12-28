@@ -7,7 +7,6 @@ namespace HyprWin.Core.Layouts;
 /// </summary>
 public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto, bool preserveSplit = false) : ILayout
 {
-    private const double MinRatio = 0.1, MaxRatio = 0.9;
 
     private sealed class Node
     {
@@ -127,7 +126,8 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
             if (split.First!.Suspended || split.Second!.Suspended) continue;
             if (split.SideBySide != horizontal || (split.First == node) != windowIsFirst) continue;
             int extent = Math.Max(1, horizontal ? split.Box.Width : split.Box.Height);
-            split.Ratio = Math.Clamp(split.Ratio + (double)delta / extent, MinRatio, MaxRatio);
+            double pixel = 1.0 / Math.Max(2, extent);
+            split.Ratio = Math.Clamp(split.Ratio + (double)delta / extent, pixel, 1 - pixel);
             return true;
         }
         return false;
@@ -230,7 +230,7 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
         }
         foreach (var s in splits)
         {
-            if (s is null || !(s.Ratio is >= 0.099999 and <= 0.900001)
+            if (s is null || !(s.Ratio is > 0 and < 1)
                 || !roots.Remove(s.First, out var a) || !roots.Remove(s.Second, out var b)) return false;
             int depth = Math.Max(a.Depth, b.Depth) + 1;
             if (depth > 256) return false;

@@ -30,6 +30,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args.Length == 0) return PrivateDesktop.Run();
+        if (args is ["--terminals"]) return PrivateDesktop.Run("--terminals");
         if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
         if (args is ["--preview"]) return PrivateDesktop.Run("--preview");
         if (args is ["--profile-motion"]) return PrivateDesktop.Run("--profile-motion");
@@ -56,6 +57,7 @@ internal static partial class Program
             }
             nint target = CreateWindowEx(0, "HyprWinFixture", "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
             MainThread.Start(target);
+            if (args[0] == "--terminals") { TestTerminals(target, args[1]); return 0; }
             if (args[0] == "--idle") { TestIdle(target); return 0; }
             if (args[0] == "--preview") { TestPreview(target); return 0; }
             if (args[0] == "--profile-motion") { ProfileMotion(target); return 0; }
@@ -232,7 +234,47 @@ internal static partial class Program
             Check("wait through placement checks", () => elapsed.ElapsedMilliseconds >= 850);
             if (_sizeRequests != 1 || writes != 4)
                 throw new Exception($"Minimum changed the split or retried: {_sizeRequests} size requests, {writes} total writes");
+            wm.ApplyConfig(config with { BypassSizeLimits = true });
+            wm.Execute("resize", "left", a);
+            Check("guarded placement bypasses native track floor", () => Window.OuterRect(a).Width < _minimum, 500);
             Volatile.Write(ref _constrained, 0);
+        }
+        finally { TraceWrite = null; }
+    }
+
+    private static void TestTerminals(nint target, string desktop)
+    {
+        var config = new Config { Animations = true, BypassSizeLimits = true, AnimationBackend = AnimationBackend.Ghost, SplitDirection = SplitDirection.Right };
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        // Each cmd gets a separate console on this desktop, owned by the fixture's kill-on-close job.
+        for (int i = 1; i <= 8; i++)
+        {
+            using var process = PrivateDesktop.OpenClient(desktop, i);
+            Check($"terminal {i} opened", () => WindowManager.EnumerateWindows().Any(h => Window.Title(h) == $"HyprWinConsole{i}"));
+            wm.OnTimer(6);
+        }
+        var timer = Stopwatch.StartNew();
+        Check("terminal placements settled", () => timer.ElapsedMilliseconds >= 1700 && HyprWin.Rendering.Ghost.Count == 0);
+        var windows = System.Text.Json.JsonSerializer.SerializeToElement(wm.Query("windows")).EnumerateArray().ToArray();
+        var slots = windows.Select(w => new Rect(w.GetProperty("X").GetInt32(), w.GetProperty("Y").GetInt32(),
+            w.GetProperty("Width").GetInt32(), w.GetProperty("Height").GetInt32())).OrderBy(r => r.X).ToArray();
+        Console.WriteLine($"Terminal widths requested: {string.Join(", ", slots.Select(r => r.Width))}");
+        Check("eight terminals, no floats, positive disjoint slots", () => windows.Length == 8
+            && windows.All(w => !w.GetProperty("Floating").GetBoolean() && w.GetProperty("Workspace").GetString() == "1")
+            && slots.All(r => r.Width > 0 && r.Height > 0) && slots.Zip(slots.Skip(1)).All(p => p.First.Right <= p.Second.X), 100);
+        var actual = windows.Select(w => Window.Frame((nint)w.GetProperty("Hwnd").GetInt64())).OrderBy(r => r.X).ToArray();
+        Console.WriteLine($"Terminal widths observed: {string.Join(", ", actual.Select(r => r.Width))}");
+        // Conhost can draw a two-pixel frame in the final one-pixel slot even with NOSENDCHANGING.
+        Check("console frames remain visible and separate", () => actual.All(r => r.Width > 0 && r.Height > 0)
+            && actual.Zip(actual.Skip(1)).All(p => p.First.Right <= p.Second.X), 100);
+        int writes = 0;
+        TraceWrite = (_, _) => Interlocked.Increment(ref writes);
+        try
+        {
+            timer.Restart();
+            Check("two terminal sweeps", () => timer.ElapsedMilliseconds >= 3200);
+            if (writes != 0) throw new Exception($"Idle console writes: {writes}");
         }
         finally { TraceWrite = null; }
     }

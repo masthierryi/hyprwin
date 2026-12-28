@@ -7,6 +7,22 @@ public class LayoutTests
 {
     private static readonly Rect Area = new(100, 50, 1600, 900);
 
+    [Theory]
+    [InlineData(LayoutType.Dwindle)]
+    [InlineData(LayoutType.Master)]
+    public void Thin_tiles_have_only_a_pixel_floor(LayoutType kind)
+    {
+        var layout = new Config { MasterRatio = 0.5 }.CreateLayout(kind);
+        layout.Add(1, 0);
+        layout.Add(2, 1);
+        layout.Arrange(Area);
+        Assert.True(layout.MoveEdge(1, Direction.Right, -799));
+        var thin = layout.Arrange(Area).Single(b => b.Window == 1).Box;
+        Assert.Equal(1, thin.Width);
+        Assert.Equal(1, Geometry.ApplyGaps(thin, Area, 12, 24).Width);
+        Assert.NotNull(layout.Capture().Restore(new Config(), layout.Windows));
+    }
+
     [Fact]
     public void Deep_forced_splits_redistribute_before_rounding_a_leaf_to_zero()
     {

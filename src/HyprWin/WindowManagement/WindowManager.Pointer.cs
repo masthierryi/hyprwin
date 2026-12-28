@@ -74,7 +74,7 @@ internal sealed partial class WindowManager
             }
             bounds = new(left, top, right - left, bottom - top);
         }
-        _gesture = new(w, drag, e.Message == WM_RBUTTONDOWN, Scaled(100, output), bounds);
+        _gesture = new(w, drag, e.Message == WM_RBUTTONDOWN, 1, bounds);
         StartFrames();
     }
 

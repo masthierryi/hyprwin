@@ -20,6 +20,7 @@ config = {
     snap_distance = 10, -- use 0 to disable floating snap
     focus_follows_mouse = true,
     cursor_follows_focus = true, -- center the pointer after keyboard focus, moves and workspace changes
+    bypass_size_limits = false, -- opt in to skipping native track limits on final tile placement
     float_on_minimum_size = false, -- keep the split even when a client refuses to shrink
 
     border_size = 2,
