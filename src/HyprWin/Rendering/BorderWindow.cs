@@ -12,34 +12,74 @@ namespace HyprWin.Rendering;
 /// <summary>Composition is optional. A failed visual must never block tiling or window recovery.</summary>
 internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDisposable
 {
-    private CompositionBorder? _visual;
-    private bool _failed;
+    private readonly record struct State(nint Above, Rect Frame, int Size, int Radius, float Opacity,
+        bool Blur, Gradient Colors, Animation? Change, Animation? Turning);
 
+    private sealed class Visual(Func<CompositionBorder>? factory) : VisualThread.IVisual
+    {
+        public readonly FrameSlot<State> Slot = new();
+        public volatile bool Disposed;
+        public volatile nint Hwnd;
+        public volatile int Owner;
+        private CompositionBorder? _border;
+
+        public bool Draw(long now)
+        {
+            Owner = Environment.CurrentManagedThreadId;
+            try
+            {
+                if (!Disposed)
+                {
+                    if (!Slot.Read(out var state)) return true;
+                    if (state.Frame.Width <= 0 || state.Frame.Height <= 0) _border?.Hide();
+                    else
+                    {
+                        _border ??= factory?.Invoke() ?? new CompositionBorder();
+                        _border.Show(state.Above, state.Frame, state.Size, state.Radius, state.Opacity,
+                            state.Blur, state.Colors, state.Change, state.Turning);
+                    }
+                    Hwnd = _border?.Hwnd ?? 0;
+                    return true;
+                }
+            }
+            catch (Exception e) { Log.Warn($"Disabling border: {e.GetBaseException().Message}"); }
+            Hwnd = 0;
+            _border?.Dispose();
+            return false;
+        }
+    }
+
+    private Visual? _visual;
+    private State _last;
+    public int OwnerThread => _visual?.Owner ?? 0;
     public nint Hwnd => _visual?.Hwnd ?? 0;
 
     public void Show(nint above, Rect frame, int size, int radius, float opacity, bool blur, Gradient colors, Animation? change, Animation? turning)
     {
-        if (_failed || frame.Width <= 0 || frame.Height <= 0) return;
-        try
-        {
-            _visual ??= create?.Invoke() ?? new CompositionBorder();
-            _visual.Show(above, frame, size, radius, opacity, blur, colors, change, turning);
-        }
-        catch (Exception e)
-        {
-            _failed = true;
-            Log.Warn($"Disabling this border because composition failed: {e.GetBaseException().Message}");
-            Dispose();
-        }
+        if (_visual == null) VisualThread.Add(_visual = new Visual(create));
+        _last = new(above, frame, size, radius, opacity, blur, colors, change, turning);
+        _visual.Slot.Publish(_last);
     }
 
-    public void Hide() => _visual?.Hide();
+    public void Move(Rect frame, float opacity)
+    {
+        if (_visual == null || _last.Frame.Width <= 0) return;
+        _last = _last with { Frame = frame, Opacity = opacity };
+        _visual.Slot.Publish(_last);
+    }
+
+    public void Hide()
+    {
+        _last = default;
+        _visual?.Slot.Publish(default);
+    }
 
     public void Dispose()
     {
-        try { _visual?.Dispose(); }
-        catch (Exception e) { Log.Warn($"Cannot release composition target: {e.Message}"); }
-        finally { _visual = null; }
+        if (_visual == null) return;
+        _visual.Disposed = true;
+        _visual = null;
+        VisualThread.Signal();
     }
 }
 

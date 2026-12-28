@@ -26,6 +26,7 @@ internal sealed unsafe partial class WindowManager
         var animation = _config.AnimationRules[name];
         if (!animation.Enabled || !(_config.Animations ?? _systemAnimations)) return null;
         if (w.Effects.NoAnimation) return null;
+        if (_config.AnimationSpeed == 1) return animation;
         return animation with { Duration = Math.Max(1, (int)(animation.Duration / _config.AnimationSpeed)) };
     }
 
@@ -213,12 +214,13 @@ internal sealed unsafe partial class WindowManager
             else EndGesture();
         }
         bool active = _gesture is not null;
-        foreach (var w in _windows.Values.ToList())
+        foreach (var w in _windows.Values)
         {
             if (w.Motion is null && w.Fade is null) continue;
             if (w.Motion is not null) StepMotion(w, w.Motion, start);
             if (w.Fade is not null) StepFade(w, w.Fade, start);
-            UpdateBorder(w);
+            if (w.Motion == null && w.Fade == null) UpdateBorder(w);
+            else w.Border.Move(w.Motion?.Sample(start, out _) ?? Window.Frame(w.Hwnd), (float)Math.Min(1, w.Alpha / OpacityOf(w)));
             active |= w.Motion is not null || w.Fade is not null;
         }
         if (!active) StopFrames();

@@ -174,6 +174,8 @@ internal static partial class Program
         using (var border = new HyprWin.Rendering.BorderWindow(() => { attempts++; throw new InvalidOperationException("no compositor"); }))
         {
             for (int i = 0; i < 2; i++) border.Show(0, new(0, 0, 100, 100), 3, 0, 1, false, config.ActiveBorder, null, null);
+            Check("border compositor runs on the visual thread", () => attempts == 1 && border.OwnerThread != 0
+                && border.OwnerThread != Environment.CurrentManagedThreadId);
             Check("composition failure disables only this visual", () => border.Hwnd == 0 && attempts == 1);
         }
         // No global input. Simulate raw input after Windows silently dropped one hook.
@@ -200,6 +202,17 @@ internal static partial class Program
         shell.Reset();
         shell.Mark(a, false);
         Check("reconnect and reinitialize taskbar", () => creates == 3 && marks == 2);
+        var slot = new HyprWin.Rendering.FrameSlot<Rect>();
+        slot.Publish(original.Item1);
+        slot.Read(out _);
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++)
+        {
+            slot.Publish(original.Item1.Moved(i, 0));
+            if (!slot.Read(out var frame) || frame.X != original.Item1.X + i) throw new Exception("lost frame");
+        }
+        long frameBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Check("warm visual frame handoff allocates zero bytes", () => frameBytes == 0);
         var gate = new WindowManager.DisplayGate();
         var aPanel = new WindowManager.Display(1, "A", "id1", default, new(0, 0, 100, 100), 1);
         var bPanel = aPanel with { Handle = 2, Name = "B", Id = "id2" };

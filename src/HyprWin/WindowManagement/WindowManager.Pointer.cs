@@ -11,6 +11,7 @@ internal sealed partial class WindowManager
 {
     private sealed record Gesture(ManagedWindow Window, PointerDrag Drag, bool Resize, int Minimum);
     private Gesture? _gesture;
+    private readonly List<Rect> _neighbors = [];
 
     internal void OnPointer(InputHook.PointerEvent e)
     {
@@ -96,9 +97,10 @@ internal sealed partial class WindowManager
             var frame = drag.Position(resize, minimum);
             if (!resize && !w.Tiled && _config.SnapDistance > 0 && OutputAt(frame) is { } output)
             {
-                var neighbors = _windows.Values.Where(o => o != w && o.OnScreen && !o.Sticky && !o.Fullscreen
-                    && o.Workspace.Output == output).Select(o => o.Place);
-                frame = Geometry.Snap(frame, output.WorkArea, neighbors, Scaled(_config.SnapDistance, output),
+                _neighbors.Clear();
+                foreach (var o in _windows.Values)
+                    if (o != w && o.OnScreen && !o.Sticky && !o.Fullscreen && o.Workspace.Output == output) _neighbors.Add(o.Place);
+                frame = Geometry.Snap(frame, output.WorkArea, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_neighbors), Scaled(_config.SnapDistance, output),
                     2 * Scaled(_config.GapsIn, output));
             }
             Request(w, frame);
@@ -114,8 +116,13 @@ internal sealed partial class WindowManager
     private void ShowDropPreview(ManagedWindow w, POINT cursor)
     {
         var space = w.Workspace;
-        var over = _windows.Values.FirstOrDefault(o => o != w && o.Tiled && o.OnScreen && o.Workspace == space
-            && o.Target.Contains(cursor.X, cursor.Y));
+        ManagedWindow? over = null;
+        foreach (var o in _windows.Values)
+            if (o != w && o.Tiled && o.OnScreen && o.Workspace == space && o.Target.Contains(cursor.X, cursor.Y))
+            {
+                over = o;
+                break;
+            }
         if (over is null)
         {
             _preview.Hide();
