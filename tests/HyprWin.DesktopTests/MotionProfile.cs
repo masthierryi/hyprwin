@@ -1,0 +1,122 @@
+using System.Diagnostics;
+using HyprWin.Core;
+using HyprWin.Rendering;
+using HyprWin.Win32;
+using HyprWin.WindowManagement;
+using static HyprWin.Win32.Native;
+
+namespace HyprWin.DesktopTests;
+
+internal static partial class Program
+{
+    private static Action<long>? _managerBytes;
+    private static long _paint;
+
+    private static void ProfileMotion(nint target)
+    {
+        nint a = Open("Profile A", 50), b = Open("Profile B", 100);
+        var config = new Config
+        {
+            Animations = true, AnimationBackend = AnimationBackend.Ghost, FocusFollowsMouse = false,
+            SplitDirection = SplitDirection.Right, BorderSize = 2,
+        };
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        var timer = Stopwatch.StartNew();
+        Check("warm layered pair", () => timer.ElapsedMilliseconds > 1000 && Ghost.Count == 0
+            && Session.Load(Journal).Windows.Count(e => e.Layered) == 2);
+        if (Window.Frame(a).X > Window.Frame(b).X) (a, b) = (b, a);
+        // Startup placement does not exercise all of the moving border's compositor bindings.
+        for (int i = 0; i < 2; i++)
+        {
+            var to = Window.Frame(b);
+            wm.Execute("swapsplit", "", a);
+            Check("warm swap", () => Window.Frame(a) == to && Ghost.Count == 0);
+        }
+        int managerFrames = 0, visualFrames = 0, borders = 0, samples = 0;
+        long managerBytes = 0, visualBytes = 0;
+        double worstReady = 0;
+        void Measure(string label, Action action, Func<bool> landed)
+        {
+            long ready = 0, firstMove = 0, reveal = 0, removed = 0, request = 0;
+            _last = Window.OuterRect(a);
+            Volatile.Write(ref _count, 0);
+            Volatile.Write(ref _paint, 0);
+            Volatile.Write(ref _sampleWindow, a);
+            TraceWrite = (name, hwnd) =>
+            {
+                if (hwnd != a) return;
+                long time = Stopwatch.GetTimestamp();
+                switch (name)
+                {
+                    case "ThumbnailReady": Interlocked.CompareExchange(ref ready, time, 0); break;
+                    case "ThumbnailFrame": Interlocked.CompareExchange(ref firstMove, time, 0); break;
+                    case "SetWindowPos": Interlocked.Exchange(ref request, time); break;
+                    case "Reveal": Interlocked.Exchange(ref reveal, time); break;
+                    case "ThumbnailRemoved": Interlocked.Exchange(ref removed, time); break;
+                    case "Border": Interlocked.Increment(ref borders); break;
+                }
+            };
+            // Exclude registration, command dispatch and teardown. Count whole tick handlers
+            // on each owning thread, including border drawing and thumbnail updates.
+            long start = Stopwatch.GetTimestamp();
+            bool Steady() => Stopwatch.GetElapsedTime(start).TotalMilliseconds is >= 80 and <= 400;
+            _managerBytes = bytes => { if (Steady()) { managerFrames++; managerBytes += bytes; } };
+            VisualThread.FrameBytes = bytes => { if (Steady()) { visualFrames++; visualBytes += bytes; } };
+            start = Stopwatch.GetTimestamp();
+            action();
+            Check(label, () => Volatile.Read(ref _count) > 0 && Ghost.Count == 0 && landed()
+                && (!GetLayeredWindowAttributes(a, out _, out byte alpha, out _) || alpha == 255));
+            TraceWrite = null;
+            _managerBytes = VisualThread.FrameBytes = null;
+            Volatile.Write(ref _sampleWindow, 0);
+            if (ready == 0)
+            {
+                Console.WriteLine($"Window fallback, {_count} real positions");
+                return;
+            }
+            if (firstMove == 0 || request == 0 || reveal == 0 || removed == 0 || _count != 1)
+                throw new Exception($"Incomplete ghost landing or extra real moves: {_count}");
+            samples++;
+            double Ms(long stamp) => Stopwatch.GetElapsedTime(start, stamp).TotalMilliseconds;
+            worstReady = Math.Max(worstReady, Ms(ready));
+            string paint = _paint == 0 ? "none" : $"{Ms(_paint) - Ms(reveal):F2}";
+            Console.WriteLine($"ms: ready {Ms(ready):F2}, first move {Ms(firstMove):F2}, request {Ms(request):F2}, reveal {Ms(reveal):F2}, removed {Ms(removed):F2}, paint minus reveal {paint}; real moves {_count}");
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            var to = Window.Frame(b);
+            Measure("swap", () => wm.Execute("swapsplit", "", a), () => Window.Frame(a) == to);
+        }
+        var left = Window.Frame(a);
+        Measure("resize", () =>
+        {
+            wm.OnPointer(new(a, Center(left), WM_RBUTTONDOWN));
+            wm.TrackGesture(Center(left.Moved(30, 0)));
+            wm.OnPointer(new(0, Center(left.Moved(80, 0)), WM_RBUTTONUP));
+        }, () => Window.Frame(a).Right == left.Right + 80);
+        var expanded = Window.Frame(a);
+        wm.Execute("resize", "right", a);
+        timer.Restart();
+        Check("reverse while moving", () => timer.ElapsedMilliseconds >= 140);
+        if (Ghost.Count > 0)
+        {
+            // The interrupted resize must reuse its live registration.
+            int live = Ghost.Count;
+            wm.OnPointer(new(a, Center(expanded), WM_RBUTTONDOWN));
+            wm.TrackGesture(Center(expanded.Moved(-80, 0)));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 120; i++) wm.TrackGesture(Center(expanded.Moved(-80 - i % 10, 0)));
+            long dragBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Console.WriteLine($"Preview samples: 120, bytes: {dragBytes}");
+            if (dragBytes != 0 || Ghost.Count != live) throw new Exception("Preview allocated or lost its cover");
+            wm.OnPointer(new(0, Center(expanded.Moved(-80, 0)), WM_RBUTTONUP));
+            Check("interrupted drag landed", () => Window.Frame(a).Right < expanded.Right && Ghost.Count == 0);
+        }
+        else Check("native resize landed", () => Window.Frame(a).Right > expanded.Right);
+        Console.WriteLine($"Steady manager {managerFrames} frames, {managerBytes} bytes; visual {visualFrames} frames, {visualBytes} bytes; border draws {borders}; ghosts {samples}; worst ready {worstReady:F2} ms; idle registrations {Ghost.Count}");
+        if (managerFrames == 0 || visualFrames == 0 || managerBytes != 0 || visualBytes != 0 || Ghost.Count != 0)
+            throw new Exception("Steady frame profile failed");
+    }
+}

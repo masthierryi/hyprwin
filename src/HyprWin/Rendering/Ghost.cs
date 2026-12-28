@@ -67,7 +67,10 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
     private void Reveal()
     {
         if (Interlocked.Exchange(ref _hidden, 0) != 0 && Matches())
+        {
             SetLayeredWindowAttributes(_source, 0, _restore, LWA_ALPHA);
+            TraceWrite?.Invoke("Reveal", _source);
+        }
     }
 
     public void Dispose()
@@ -119,6 +122,7 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
                 if (!IsWindowVisible(_host!.Hwnd)) ShowWindow(_host.Hwnd, SW_SHOWNA);
                 TraceWrite?.Invoke("ThumbnailReady", _source);
             }
+            else if (Hidden) TraceWrite?.Invoke("ThumbnailFrame", _source);
             _ready = true;
             return keep = true;
         }

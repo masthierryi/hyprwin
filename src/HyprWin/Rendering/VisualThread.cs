@@ -22,6 +22,7 @@ internal static class VisualThread
     }
 
     public interface IVisual { bool Draw(long now); }
+    internal static Action<long>? FrameBytes { get; set; }
     public static void Add(IVisual item) { New.Enqueue(item); Signal(); }
 
     public static void Signal()
@@ -39,6 +40,8 @@ internal static class VisualThread
         while (GetMessage(out var msg, 0, 0, 0) > 0)
         {
             if (msg.Hwnd != 0 || msg.Message is not (WM_TIMER or Wake)) { DispatchMessage(msg); continue; }
+            var measure = FrameBytes;
+            long before = measure == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
             Interlocked.Exchange(ref _pending, 0);
             while (New.TryDequeue(out var item)) Active.Add(item);
             long now = Environment.TickCount64;
@@ -48,6 +51,7 @@ internal static class VisualThread
                 catch (Exception e) { Log.Warn($"Visual stopped: {e.Message}"); }
                 Active.RemoveAt(i);
             }
+            measure?.Invoke(GC.GetAllocatedBytesForCurrentThread() - before);
         }
     }
 }

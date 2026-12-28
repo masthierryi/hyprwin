@@ -29,6 +29,7 @@ internal static partial class Program
         if (args.Length == 0) return PrivateDesktop.Run();
         if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
         if (args is ["--preview"]) return PrivateDesktop.Run("--preview");
+        if (args is ["--profile-motion"]) return PrivateDesktop.Run("--profile-motion");
         if (args is ["--ipc", "still" or "animations"]) return PrivateDesktop.Run($"--{args[1]}");
         if (args is ["--soak", var duration] && int.TryParse(duration, out int seconds) && seconds is >= 1 and <= 7200)
             return PrivateDesktop.Run("--motion", seconds);
@@ -54,6 +55,7 @@ internal static partial class Program
             MainThread.Start(target);
             if (args[0] == "--idle") { TestIdle(target); return 0; }
             if (args[0] == "--preview") { TestPreview(target); return 0; }
+            if (args[0] == "--profile-motion") { ProfileMotion(target); return 0; }
             Test(target, args[1]);
             return 0;
         }
@@ -81,6 +83,8 @@ internal static partial class Program
             }
         }
         if (msg == 0x47 && hwnd == Volatile.Read(ref _sampleWindow)) RecordPosition(hwnd); // WM_WINDOWPOSCHANGED
+        if (msg == 0x0F && hwnd == Volatile.Read(ref _sampleWindow) && Volatile.Read(ref _count) != 0)
+            Interlocked.CompareExchange(ref _paint, Stopwatch.GetTimestamp(), 0);
         if (_client && msg is WM_CLOSE or WM_TIMER)
         {
             DestroyWindow(hwnd);
@@ -98,7 +102,11 @@ internal static partial class Program
         {
             case WM_CLOSE: _closeRequested = true; return 0;
             case MainThread.Message: MainThread.HandleMessage(); return 0;
-            case WindowManager.FrameMessage: _manager?.OnFrameMessage(); return 0;
+            case WindowManager.FrameMessage:
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                _manager?.OnFrameMessage();
+                _managerBytes?.Invoke(GC.GetAllocatedBytesForCurrentThread() - before);
+                return 0;
             case WM_TIMER: _manager?.OnTimer(w); return 0;
             default: return DefWindowProc(hwnd, msg, w, l);
         }
@@ -199,7 +207,7 @@ internal static partial class Program
     private static void TestIdle(nint target)
     {
         nint a = Open("Idle A", 50), b = Open("Idle B", 100);
-        var config = new Config { Animations = true, FocusFollowsMouse = false, SplitDirection = SplitDirection.Right };
+        var config = new Config { Animations = true, AnimationBackend = AnimationBackend.Ghost, FocusFollowsMouse = false, SplitDirection = SplitDirection.Right };
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
         var timer = Stopwatch.StartNew();
