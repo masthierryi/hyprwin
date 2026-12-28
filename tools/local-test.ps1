@@ -94,6 +94,7 @@ try {
                 Invoke-TestStage "ipc-$mode-$i" $desktop @('--ipc', $mode)
             }
         }
+        Invoke-TestStage idle $desktop @('--idle')
         Invoke-TestStage soak $desktop @('--soak', "$SoakSeconds") ($SoakSeconds + 75)
     }
 }

@@ -27,6 +27,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args.Length == 0) return PrivateDesktop.Run();
+        if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
         if (args is ["--ipc", "still" or "animations"]) return PrivateDesktop.Run($"--{args[1]}");
         if (args is ["--soak", var duration] && int.TryParse(duration, out int seconds) && seconds is >= 1 and <= 7200)
             return PrivateDesktop.Run("--motion", seconds);
@@ -50,6 +51,7 @@ internal static partial class Program
             }
             nint target = CreateWindowEx(0, "HyprWinFixture", "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
             MainThread.Start(target);
+            if (args[0] == "--idle") { TestIdle(target); return 0; }
             Test(target, args[1]);
             return 0;
         }
@@ -154,6 +156,34 @@ internal static partial class Program
             throw new Exception("oversized request accepted");
         if (!Ask("windows").Contains($"\"groupActive\":{active}") || !Ask("monitors").Contains("\"workArea\""))
             throw new Exception("missing IPC response fields");
+    }
+
+    private static void TestIdle(nint target)
+    {
+        nint a = Open("Idle A", 50), b = Open("Idle B", 100);
+        var config = new Config { Animations = true, FocusFollowsMouse = false, SplitDirection = SplitDirection.Right };
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        var timer = Stopwatch.StartNew();
+        Check("idle fixture settled", () => timer.ElapsedMilliseconds >= 1600 &&
+            (Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X));
+        var writes = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        TraceWrite = (name, hwnd) => writes.Enqueue($"{timer.ElapsedMilliseconds} ms {name} {hwnd:X}");
+        try
+        {
+            timer.Restart();
+            Check("10 seconds without input", () => timer.ElapsedMilliseconds >= 10000, 12000);
+            Console.WriteLine($"Idle writes: {writes.Count}, thumbnails: {HyprWin.Rendering.Ghost.Count}");
+            wm.ApplyConfig(config);
+            Check("unchanged refresh settled", () => timer.ElapsedMilliseconds >= 10700);
+            wm.OnDisplayChange(locked: true);
+            wm.OnDisplayChange(locked: false);
+            wm.OnShellRestart();
+            Check("simulated unlock and shell refresh settled", () => timer.ElapsedMilliseconds >= 13500);
+            foreach (var write in writes) Console.WriteLine(write);
+            Check("unchanged layout and Z order produce zero writes", () => writes.IsEmpty && HyprWin.Rendering.Ghost.Count == 0, 50);
+        }
+        finally { TraceWrite = null; }
     }
 
     private static void Test(nint target, string desktop)

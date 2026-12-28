@@ -10,6 +10,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Keyboard cursor.** The generated config failed the default-on test. Keyboard commands now use the destination frame, including moving floats. Hover ignores the warp and old occupant until arrival or a real crossing. Existing `cursor_warping = false` remains an opt-out. The interactive smoke checks center coordinates after focus, swap, move and workspace changes.
 
+**Idle blink, visual retest pending.** The private `--idle` fixture traced position, stacking, show/hide, alpha, border and thumbnail writes. Ten idle seconds had zero writes and zero registrations even before the fix. Reapplying identical settings caused four border paints, four restacks and two alpha writes. One border still showed the penultimate frame (1–2 px off). Deduplicate identical states, repair only displaced borders, verify final frames and check actual opacity before restoring it. The rerun had zero writes including unchanged refresh and simulated unlock/shell notifications. Those notifications reconcile displays and reset hooks or shell COM state. They do not select a different backend. No evidence ties the reported improvement to a host reset. A physical lock and Explorer restart were not performed.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

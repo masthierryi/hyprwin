@@ -134,9 +134,20 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool RedrawWindow(nint hwnd, nint rect, nint region, uint flags);
     [LibraryImport("dwmapi.dll")] public static partial int DwmSetWindowAttribute(nint hwnd, int attribute, in int value, int size);
     [LibraryImport("dwmapi.dll")] public static partial int DwmFlush();
-    [LibraryImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    internal static Action<string, nint>? TraceWrite { get; set; }
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowPos", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeSetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    public static bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags)
+    {
+        TraceWrite?.Invoke((flags & SWP_NOZORDER) == 0 ? "SetWindowPos/Z" : nameof(SetWindowPos), hwnd);
+        return NativeSetWindowPos(hwnd, after, x, y, cx, cy, flags);
+    }
     [LibraryImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWindowPlacement(nint hwnd, in WINDOWPLACEMENT placement);
-    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShowWindowAsync(nint hwnd, int cmd);
+    [LibraryImport("user32.dll", EntryPoint = "ShowWindowAsync")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeShowWindowAsync(nint hwnd, int cmd);
+    public static bool ShowWindowAsync(nint hwnd, int cmd)
+    {
+        TraceWrite?.Invoke(nameof(ShowWindowAsync), hwnd);
+        return NativeShowWindowAsync(hwnd, cmd);
+    }
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetForegroundWindow(nint hwnd);
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostMessage(nint hwnd, uint msg, nint wParam, nint lParam);
 
@@ -145,13 +156,23 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial nint CreateWindowEx(uint exStyle, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool DestroyWindow(nint hwnd);
-    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShowWindow(nint hwnd, int cmd);
+    [LibraryImport("user32.dll", EntryPoint = "ShowWindow")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeShowWindow(nint hwnd, int cmd);
+    public static bool ShowWindow(nint hwnd, int cmd)
+    {
+        TraceWrite?.Invoke(nameof(ShowWindow), hwnd);
+        return NativeShowWindow(hwnd, cmd);
+    }
     [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")] public static partial nint DefWindowProc(nint hwnd, uint msg, nint wParam, nint lParam);
     [LibraryImport("user32.dll", EntryPoint = "GetMessageW", SetLastError = true)] public static partial int GetMessage(out MSG msg, nint hwnd, uint min, uint max);
     [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")] public static partial nint DispatchMessage(in MSG msg);
     [LibraryImport("user32.dll")] public static partial void PostQuitMessage(int code);
     [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostThreadMessage(uint thread, uint msg, nint wParam, nint lParam);
-    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    [LibraryImport("user32.dll", EntryPoint = "SetLayeredWindowAttributes")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeSetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    public static bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags)
+    {
+        TraceWrite?.Invoke(nameof(SetLayeredWindowAttributes), hwnd);
+        return NativeSetLayeredWindowAttributes(hwnd, key, alpha, flags);
+    }
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool InvalidateRect(nint hwnd, nint rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
     [LibraryImport("user32.dll")] public static partial int FillRect(nint hdc, in RECT rect, nint brush);
     [LibraryImport("user32.dll")] public static partial nint GetDC(nint hwnd);

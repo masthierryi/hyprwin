@@ -83,6 +83,7 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
         {
             if (_closed || !Matches() || now - _last > 500) return false;
             if (!_frames.Read(out var sample)) return keep = true;
+            TraceWrite?.Invoke("Ghost", _source);
             _last = now;
             if (_thumbnail == 0)
             {

@@ -391,7 +391,13 @@ internal sealed unsafe partial class WindowManager
     private static void SetAlpha(ManagedWindow w, double alpha)
     {
         if (w.Layer is LayerState.None or LayerState.Refused) return;
-        if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true && w.ResizeCover?.Hidden != true) SetLayeredWindowAttributes(w.Hwnd, 0, Byte(alpha), LWA_ALPHA);
+        if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true && w.ResizeCover?.Hidden != true)
+        {
+            byte wanted = Byte(alpha);
+            if (wanted != Byte(w.Alpha) || !GetLayeredWindowAttributes(w.Hwnd, out _, out var actual, out var flags)
+                || (flags & LWA_ALPHA) == 0 || actual != wanted)
+                SetLayeredWindowAttributes(w.Hwnd, 0, wanted, LWA_ALPHA);
+        }
         w.Alpha = alpha;
     }
 

@@ -34,6 +34,7 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
                     if (state.Frame.Width <= 0 || state.Frame.Height <= 0) _border?.Hide();
                     else
                     {
+                        TraceWrite?.Invoke("Border", state.Above);
                         _border ??= factory?.Invoke() ?? new CompositionBorder();
                         _border.Show(state.Above, state.Frame, state.Size, state.Radius, state.Opacity,
                             state.Blur, state.Colors, state.Change, state.Turning);
@@ -57,19 +58,28 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
     public void Show(nint above, Rect frame, int size, int radius, float opacity, bool blur, Gradient colors, Animation? change, Animation? turning)
     {
         if (_visual == null) VisualThread.Add(_visual = new Visual(create));
-        _last = new(above, frame, size, radius, opacity, blur, colors, change, turning);
+        var next = new State(above, frame, size, radius, opacity, blur, colors, change, turning);
+        if (_last == next) return;
+        _last = next;
         _visual.Slot.Publish(_last);
+    }
+
+    // Only the stack audit knows that another window moved between this border and its owner.
+    public void Restack()
+    {
+        if (_last.Frame.Width > 0) _visual?.Slot.Publish(_last);
     }
 
     public void Move(Rect frame, float opacity)
     {
-        if (_visual == null || _last.Frame.Width <= 0) return;
+        if (_visual == null || _last.Frame.Width <= 0 || (_last.Frame == frame && _last.Opacity == opacity)) return;
         _last = _last with { Frame = frame, Opacity = opacity };
         _visual.Slot.Publish(_last);
     }
 
     public void Hide()
     {
+        if (_last.Frame == default) return;
         _last = default;
         _visual?.Slot.Publish(default);
     }
@@ -79,6 +89,7 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
         if (_visual == null) return;
         _visual.Disposed = true;
         _visual = null;
+        _last = default;
         VisualThread.Signal();
     }
 }

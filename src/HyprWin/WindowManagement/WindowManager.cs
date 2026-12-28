@@ -550,7 +550,7 @@ internal sealed unsafe partial class WindowManager
                     stack.Add((hwnd, (w.Workspace.IsSpecial ? 2 : 0) + (w.Floating ? 1 : 0), true));
                     nint border = w.Border.Hwnd;
                     if (border != 0 && IsWindowVisible(border) && order.IndexOf(border) != index + 1)
-                        UpdateBorder(w);
+                        w.Border.Restack();
                     continue;
                 }
 
@@ -1183,6 +1183,9 @@ internal sealed unsafe partial class WindowManager
             if (actual == w.Target)
             {
                 w.Negotiations = w.Corrections = 0;
+                // An async final move can complete after the last animation frame.
+                // Same-process clients need not send a location notification.
+                UpdateBorder(w);
                 continue;
             }
             int dx = actual.Width - w.Target.Width, dy = actual.Height - w.Target.Height;
