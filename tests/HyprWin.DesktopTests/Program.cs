@@ -22,7 +22,8 @@ internal static partial class Program
     private static WindowManager? _manager;
     private static readonly ManualResetEventSlim Blocked = new(), Resume = new();
     private static nint _constrained;
-    private static int _minimum, _sizeRequests;
+    private static int _minimum, _sizeRequests, _noCopy;
+    private static nint _folder;
     private static bool _closeRequested, _client;
     private static readonly string Journal = Path.Combine(Path.GetTempPath(), $"hyprwin-tests-{Guid.NewGuid():N}.json");
 
@@ -30,6 +31,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args.Length == 0) return PrivateDesktop.Run();
+        if (args is ["--explorer"]) return PrivateDesktop.Run("--explorer");
         if (args is ["--terminals"]) return PrivateDesktop.Run("--terminals");
         if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
         if (args is ["--preview"]) return PrivateDesktop.Run("--preview");
@@ -57,6 +59,7 @@ internal static partial class Program
             }
             nint target = CreateWindowEx(0, "HyprWinFixture", "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
             MainThread.Start(target);
+            if (args[0] == "--explorer") { TestExplorer(target); return 0; }
             if (args[0] == "--terminals") { TestTerminals(target, args[1]); return 0; }
             if (args[0] == "--idle") { TestIdle(target); return 0; }
             if (args[0] == "--preview") { TestPreview(target); return 0; }
@@ -78,6 +81,8 @@ internal static partial class Program
 
     private static unsafe nint Message(nint hwnd, uint msg, nint w, nint l)
     {
+        if (msg == 0x46 && hwnd == Volatile.Read(ref _folder) && (*(uint*)(l + 2 * nint.Size + 16) & 0x100) != 0)
+            Interlocked.Increment(ref _noCopy);
         if (msg == 0x46 && hwnd == Volatile.Read(ref _constrained)) // WM_WINDOWPOSCHANGING
         {
             int* position = (int*)(l + 2 * nint.Size);
@@ -117,12 +122,12 @@ internal static partial class Program
         }
     }
 
-    private static nint Open(string name, int offset, uint style = 0, nint owner = 0)
+    private static nint Open(string name, int offset, uint style = 0, nint owner = 0, string cls = "HyprWinFixture")
     {
         var result = new TaskCompletionSource<nint>();
         new Thread(() =>
         {
-            var hwnd = CreateWindowEx(style, "HyprWinFixture", name, 0x10CF0000, offset, offset, 420, 320, owner, 0, GetModuleHandle(0), 0);
+            var hwnd = CreateWindowEx(style, cls, name, 0x10CF0000, offset, offset, 420, 320, owner, 0, GetModuleHandle(0), 0);
             result.SetResult(hwnd);
             RunMessageLoop();
         })
@@ -230,6 +235,43 @@ internal static partial class Program
             wm.Execute("resize", "left", a);
             Check("guarded placement bypasses native track floor", () => Window.OuterRect(a).Width < _minimum, 500);
             Volatile.Write(ref _constrained, 0);
+        }
+        finally { TraceWrite = null; }
+    }
+
+    private static void TestExplorer(nint target)
+    {
+        // Exercise the Explorer policy with our own message pump, including a client-owned layer.
+        RegisterClass("CabinetWClass", Proc);
+        var config = new Config { Animations = true, AnimationBackend = AnimationBackend.Ghost, FocusFollowsMouse = false };
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        var client = Open("Folder fixture", 150, WS_EX_LAYERED, cls: "CabinetWClass");
+        SetLayeredWindowAttributes(client, 0, 255, LWA_ALPHA);
+        Volatile.Write(ref _folder, client);
+        int writes = 0, redraws = 0, reveals = 0;
+        nint covered = 0;
+        TraceWrite = (name, hwnd) =>
+        {
+            if (hwnd != client && hwnd != covered) return;
+            if (name == "SetWindowPos") Interlocked.Increment(ref writes);
+            if (name == "ExplorerRedraw") Interlocked.Increment(ref redraws);
+            if (name == "Reveal") Interlocked.Increment(ref reveals);
+        };
+        try
+        {
+            var timer = Stopwatch.StartNew();
+            wm.ApplyConfig(config);
+            Check("app-owned layer finished opening", () => timer.ElapsedMilliseconds >= 850);
+            Console.WriteLine($"Fallback open writes {writes}, redraws {redraws}");
+            if (writes != 1 || redraws != 1 || _noCopy != 1) throw new Exception("Explorer fallback must resize once and invalidate children");
+            writes = redraws = 0;
+            covered = Open("Covered folder", 220, cls: "CabinetWClass");
+            timer.Restart();
+            wm.ApplyConfig(config);
+            Check("covered split landed", () => timer.ElapsedMilliseconds >= 850 && HyprWin.Rendering.Ghost.Count == 0);
+            Console.WriteLine($"Split writes {writes}, redraws {redraws}, reveals {reveals}");
+            if (writes != 2 || redraws != 2) throw new Exception("Expected one placement and redraw per folder");
         }
         finally { TraceWrite = null; }
     }

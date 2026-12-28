@@ -30,6 +30,8 @@ The four Win+mouse release orders passed on screen. The 15-minute stop was the r
 
 **Drag dimming retest.** The hollow window still had an interior-sized layered composition target. A failing surface test now requires a thin, unlayered HWND. Drop and resize draw four solid edge strips on the visual thread, with no tint, opacity transition, backdrop or interior. Default active and inactive opacity are both 1. Preview sampling allocated zero bytes across 120 updates. Verify the physical Win hold separately.
 
+**CabinetWClass.** A fixture with an app-owned layer reproduced 35 real placements on fallback open. It now observes one placement with SWP_NOCOPYBITS and one queued child redraw. Splitting two folder fixtures produced two placements, two redraws and one covered reveal. Erase is requested only while covered. The trace identifies ExplorerFallback, placement flags and redraws. A real dark-mode Explorer launch still needs visual confirmation.
+
 ## Task 3 on Windows 10 19045
 
 **Start on Win release, verified on both buttons in both orders.** The paired Ctrl build still opened Start on Win-first left and right drags. A temporary hook trace with injected input recorded Win down at 20589265, left down and both tagged Ctrl events at 20589359, Win up at 20589640 and left up at 20589671 ms. Mouse-first gave 20588390, 20588500, 20588781 and 20588812 ms respectively. Keyboard flags were 0x10 down and 0x90 up, mouse 0x01. The normal synthetic cases retained foreground. A same-tick burst lost foreground to Explorer despite the mask. These traces cannot establish the shell's treatment of physical input.

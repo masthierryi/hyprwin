@@ -74,6 +74,8 @@ internal sealed unsafe partial class WindowManager
             ghost = null;
         }
         w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity, Ghost = ghost, WorkspaceSlide = workspace, Opening = opening };
+        w.Motion.ExplorerResize = !workspace && w.Info.Class == "CabinetWClass"
+            && (opening || from.Width != to.Width || from.Height != to.Height);
         // Only workspace slides should be clipped at the monitor boundary.
         if (!workspace && OutputAt(from) != w.Workspace.Output) w.Motion.Direct = true;
         if (previous != null) w.Motion.Published = previous.Published;
@@ -244,37 +246,55 @@ internal sealed unsafe partial class WindowManager
         motion.Published = motion.From;
     }
 
-    private static bool Painted(ManagedWindow w, Motion motion, double now) =>
-        motion.CanReveal(now, Window.OuterRect(w.Hwnd) == Outer(w, motion.To), GetUpdateRect(w.Hwnd, 0, 0));
+    private static bool Painted(ManagedWindow w, Motion motion, double now)
+    {
+        bool arrived = Window.OuterRect(w.Hwnd) == Outer(w, motion.To);
+        if (motion.ExplorerResize && !motion.Redrawn && (arrived || now - motion.SentAt >= 120))
+        {
+            motion.Redrawn = true;
+            // Queue one child repaint after the async resize. Never synchronously
+            // paint a foreign window or erase a visible fallback to white.
+            uint flags = RDW_INVALIDATE | RDW_ALLCHILDREN;
+            if (motion.Ghost is { Hidden: true }) flags |= RDW_ERASE;
+            TraceWrite?.Invoke("ExplorerRedraw", w.Hwnd);
+            RedrawWindow(w.Hwnd, 0, 0, flags);
+            if (arrived && now - motion.SentAt < 120) return false;
+        }
+        return motion.CanReveal(now, arrived, GetUpdateRect(w.Hwnd, 0, 0));
+    }
+
+    private void Land(ManagedWindow w, Motion motion, double now)
+    {
+        if (!motion.Landing)
+        {
+            motion.Landing = true;
+            motion.Published = motion.To;
+            motion.SentAt = now;
+            if (!w.Leaving && !motion.WorkspaceSlide && !(motion.Opening && motion.Sent != null) && !Request(w, motion.To))
+            {
+                Refused(w);
+                return;
+            }
+        }
+        if (!w.Leaving && (motion.ExplorerResize || motion.Ghost is { Hidden: true }) && !Painted(w, motion, now))
+        {
+            motion.Ghost?.Publish(motion.To, Byte(w.Alpha));
+            return;
+        }
+        if (motion.WorkspaceSlide) w.Alpha = w.Leaving ? 0 : OpacityOf(w);
+        w.Motion = null;
+        SetAlpha(w, w.Alpha);
+        if (motion.ReturningFromTile != null) ScheduleSave();
+        TellTaskbar(w);
+    }
 
     private void StepMotion(ManagedWindow w, Motion motion, double now)
     {
         double elapsed = now - motion.Start;
         if (!w.StillExists) { w.Motion = null; return; }
-        if (elapsed >= motion.Animation.Duration)
+        if (motion.Landing || elapsed >= motion.Animation.Duration)
         {
-            if (!motion.Landing)
-            {
-                motion.Landing = true;
-                motion.Published = motion.To;
-                motion.SentAt = now;
-                if (!w.Leaving && !motion.WorkspaceSlide && !(motion.Opening && motion.Sent != null) && !Request(w, motion.To))
-                {
-                    Refused(w);
-                    return;
-                }
-            }
-            if (!w.Leaving && motion.Ghost is { Hidden: true } landing
-                && !Painted(w, motion, now))
-            {
-                landing.Publish(motion.To, Byte(w.Alpha));
-                return;
-            }
-            if (motion.WorkspaceSlide) w.Alpha = w.Leaving ? 0 : OpacityOf(w);
-            w.Motion = null;
-            SetAlpha(w, w.Alpha);
-            if (motion.ReturningFromTile != null) ScheduleSave();
-            TellTaskbar(w);
+            Land(w, motion, now);
             return;
         }
 
@@ -307,7 +327,7 @@ internal sealed unsafe partial class WindowManager
             ghost.Dispose();
             motion.Ghost = null;
             motion.Direct = true;
-            if (motion.Opening && motion.Sent != null)
+            if (motion.Opening && motion.Sent != null && !motion.ExplorerResize)
             {
                 w.Motion = null;
                 SetAlpha(w, w.Alpha);
@@ -317,6 +337,12 @@ internal sealed unsafe partial class WindowManager
         // Without clipping, degrade workspace slides to a fade on the current monitor.
         if (motion.WorkspaceSlide) return;
         motion.Direct = true;
+        if (motion.ExplorerResize)
+        {
+            IdleTrace.Event("ExplorerFallback", w.Hwnd, (uint)w.Layer);
+            Land(w, motion, now);
+            return;
+        }
         motion.Opening = false;
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
@@ -339,6 +365,7 @@ internal sealed unsafe partial class WindowManager
             }
             return;
         }
+        if (w.Motion is { ExplorerResize: true, Opening: true, Redrawn: false }) return;
         double time = (now - fade.Start) / fade.Animation.Duration;
         if (w.Motion is not { WorkspaceSlide: true, Ghost: not null })
             SetAlpha(w, Math.Clamp(double.Lerp(fade.From, fade.To, fade.Animation.Curve.At(time)), 0, 1));

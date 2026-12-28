@@ -34,6 +34,7 @@ internal sealed class Motion
     public Ghost? Ghost;
     public bool Landing, Direct;
     public bool WorkspaceSlide, Opening;
+    public bool ExplorerResize, Redrawn;
     private bool _acknowledged;
 
     public bool CanReveal(double now, bool atTarget, bool paintPending = false)
