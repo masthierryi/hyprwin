@@ -14,9 +14,9 @@ tab groups, grid/columns/rows/monocle, pin, pseudotile.
 ## Contract (each line needs an automated test or a written manual check)
 1. A new window splits the focused tile: side by side if the tile is wider than tall.
 2. Closing gives the space to the sibling; focus returns to the previous window.
-3. Tiles never overlap and stay inside the work area with the configured gaps.
-4. Adjust splits for native minimum sizes where possible. Keep the tiled slot even
-   if the minimum cannot fit. Only float on minimum size with explicit opt-in.
+3. Layout slots never overlap and stay inside the work area with the configured gaps.
+4. Keep the chosen split even if an app clips or exceeds its slot. No minimum-size
+   retries, redistribution or auto-floating unless float_on_minimum_size is enabled.
 5. Key bindings do what README.md says. Win+L stays with Windows.
 6. Win+left drag moves a float or drops a tile (center = swap, edge = split).
    Win+right drag resizes from the nearest corner. Neither opens Start or clicks the app.

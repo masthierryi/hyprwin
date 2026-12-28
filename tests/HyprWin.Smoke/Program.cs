@@ -101,7 +101,7 @@ try
     ShowWindowAsync(y, SW_SHOWNOACTIVATE);
     Check("restoring brings it back", () => Tiled(a, b, c, d));
 
-    SetWindowPos(x, 0, 700, 30, 300, 200, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    SetWindowPos(x, 0, 700, 30, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     Check("a window that moves itself is put back", () => Tiled(a, b, c, d));
 
     Focus(x);

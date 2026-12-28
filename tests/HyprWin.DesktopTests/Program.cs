@@ -205,6 +205,15 @@ internal static partial class Program
             wm.TrackGesture(Center(left.Moved(-60, 0)));
             wm.OnPointer(new(0, default, WM_CANCELMODE));
             Check("cancel discards preview", () => writes == 2 && Window.Frame(a).Right == left.Right + 64);
+            _minimum = Window.OuterRect(a).Width + 120;
+            Volatile.Write(ref _constrained, a);
+            wm.Execute("resize", "right", a);
+            Check("client refuses a smaller slot", () => Window.OuterRect(a).Width >= _minimum);
+            var elapsed = Stopwatch.StartNew();
+            Check("wait through placement checks", () => elapsed.ElapsedMilliseconds >= 850);
+            if (_sizeRequests != 1 || writes != 4)
+                throw new Exception($"Minimum changed the split or retried: {_sizeRequests} size requests, {writes} total writes");
+            Volatile.Write(ref _constrained, 0);
         }
         finally { TraceWrite = null; }
     }
@@ -698,9 +707,8 @@ internal static partial class Program
         Volatile.Write(ref _constrained, smaller);
         wm.Execute("resize", "right", smaller);
         Check("app enforces native minimum", () => Window.OuterRect(smaller).Width >= _minimum);
-        Check("post-placement verification redistributes minimum", () =>
-            Window.Frame(other).Width + Window.Frame(smaller).Width <= right.Right - left.X - 2 * config.GapsIn
-            && (Window.Frame(other).Right < Window.Frame(smaller).X || Window.Frame(smaller).Right < Window.Frame(other).X));
+        var accepted = Stopwatch.StartNew();
+        Check("accept native size without retrying", () => accepted.ElapsedMilliseconds > 650 && _sizeRequests == 1);
         _minimum = screen.Width + 100;
         wm.Execute("resize", "left", smaller);
         var settle = Stopwatch.StartNew();

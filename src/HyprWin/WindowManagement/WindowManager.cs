@@ -1134,7 +1134,7 @@ internal sealed unsafe partial class WindowManager
         var monitorRule = _spaces.RuleFor(output);
         bool gaps = !(_config.SmartGaps && boxes.Count == 1);
         int inner = gaps ? Scaled(rule?.GapsIn ?? monitorRule.GapsIn ?? _config.GapsIn, output) : 0, outer = gaps ? Scaled(rule?.GapsOut ?? monitorRule.GapsOut ?? _config.GapsOut, output) : 0;
-        if (layout is DwindleLayout tree && boxes.Any(b => Math.Min(b.Box.Width, b.Box.Height) <= 2 * Math.Max(inner, outer)))
+        if (_config.FloatOnMinimumSize && layout is DwindleLayout tree && boxes.Any(b => Math.Min(b.Box.Width, b.Box.Height) <= 2 * Math.Max(inner, outer)))
             boxes = tree.Arrange(area, 2 * Math.Max(inner, outer) + 1);
         foreach (var (hwnd, box) in boxes)
         {
@@ -1194,6 +1194,13 @@ internal sealed unsafe partial class WindowManager
                 continue;
             }
             int dx = actual.Width - w.Target.Width, dy = actual.Height - w.Target.Height;
+            if (!_config.FloatOnMinimumSize && !w.Fullscreen && (dx != 0 || dy != 0))
+            {
+                // Keep the layout's slot. Accept what the application drew in it.
+                w.Corrections = MaxCorrections;
+                UpdateBorder(w);
+                continue;
+            }
             if (w.Tiled && !w.Fullscreen && (dx > 0 || dy > 0))
             {
                 var layout = w.Workspace.Layout;
@@ -1202,19 +1209,12 @@ internal sealed unsafe partial class WindowManager
                     && (dx <= 0 || layout.MoveEdge(w.Hwnd, Direction.Right, dx) || layout.MoveEdge(w.Hwnd, Direction.Left, -dx))
                     && (dy <= 0 || layout.MoveEdge(w.Hwnd, Direction.Down, dy) || layout.MoveEdge(w.Hwnd, Direction.Up, -dy)))
                     _dirty.Add(w.Workspace);
-                else if (_config.FloatOnMinimumSize)
+                else
                 {
                     Untile(w);
                     w.Floating = true;
                     w.Original = null;
                     w.Motion = null;
-                    UpdateBorder(w);
-                }
-                else
-                {
-                    // Windows may enforce a minimum wider than the monitor. Retain the
-                    // logical slot and stop correcting this placement until it changes.
-                    w.Corrections = MaxCorrections;
                     UpdateBorder(w);
                 }
             }
@@ -1242,6 +1242,7 @@ internal sealed unsafe partial class WindowManager
                 return; // dirty, resplit without the unplaceable leaf
             }
             if (target != w.Target) w.Corrections = 0;
+            else if (!_config.FloatOnMinimumSize && w.Corrections == MaxCorrections && !w.Fullscreen) continue;
             w.Target = target;
             if (!MoveToTarget(w)) Refused(w);
             else VerifyLater(w);

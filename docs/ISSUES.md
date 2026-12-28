@@ -2,6 +2,12 @@
 
 The first column gives the current status. The remaining columns preserve the original findings and reproduction steps for reference. **Fixed** identifies the regression check for the code change. **Needs me** marks the manual scenario in that row. **Open** marks outstanding work.
 
+## Task 3 visual review on Windows 10 19045
+
+The four Win+mouse release orders passed on screen. The 15-minute stop was the review watchdog. Keep the existing input mask and smoke checks.
+
+**2a1, 2a3, 2f1, 3 at 150%.** A refused size caused a fifth client write in the two-tile test. Default verification now accepts size mismatches without retries, moving the sibling or releasing the tile. Gap-driven Dwindle redistribution and legacy minimum handling require `float_on_minimum_size = true`. Ordinary moves and explicit drag changes remain separate.
+
 ## Task 3 on Windows 10 19045
 
 **Start on Win release, pending physical verification.** The paired Ctrl build still opened Start on Win-first left and right drags. A temporary hook trace with injected input recorded Win down at 20589265, left down and both tagged Ctrl events at 20589359, Win up at 20589640 and left up at 20589671 ms. Mouse-first gave 20588390, 20588500, 20588781 and 20588812 ms respectively. Keyboard flags were 0x10 down and 0x90 up, mouse 0x01. The normal synthetic cases retained foreground. A same-tick burst lost foreground to Explorer despite the mask. These traces cannot establish the shell's treatment of physical input.
