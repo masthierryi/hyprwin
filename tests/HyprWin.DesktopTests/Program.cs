@@ -622,6 +622,13 @@ internal static partial class Program
             && (Window.Frame(other).Right < Window.Frame(smaller).X || Window.Frame(smaller).Right < Window.Frame(other).X));
         _minimum = screen.Width + 100;
         wm.Execute("resize", "left", smaller);
+        var settle = Stopwatch.StartNew();
+        Check("wait past placement verification", () => settle.ElapsedMilliseconds > 800);
+        Check("impossible minimum keeps the tiled slot by default", () =>
+            Window.OuterRect(smaller).Width > screen.Width
+            && Session.Load(Journal).Windows.Any(e => e.Hwnd == smaller && !e.Floating)
+            && Window.Frame(other).Width < right.Right - left.X, 250);
+        wm.ApplyConfig(config with { FloatOnMinimumSize = true });
         Check("impossible minimum floats and releases slot", () => Session.Load(Journal).Windows.Any(e => e.Hwnd == smaller && e.Floating)
             && Window.Frame(other).Width >= right.Right - left.X);
         Check("bounded size negotiation", () => _sizeRequests <= 10);

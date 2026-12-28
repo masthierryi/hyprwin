@@ -1194,12 +1194,19 @@ internal sealed unsafe partial class WindowManager
                     && (dx <= 0 || layout.MoveEdge(w.Hwnd, Direction.Right, dx) || layout.MoveEdge(w.Hwnd, Direction.Left, -dx))
                     && (dy <= 0 || layout.MoveEdge(w.Hwnd, Direction.Down, dy) || layout.MoveEdge(w.Hwnd, Direction.Up, -dy)))
                     _dirty.Add(w.Workspace);
-                else
+                else if (_config.FloatOnMinimumSize)
                 {
                     Untile(w);
                     w.Floating = true;
                     w.Original = null;
                     w.Motion = null;
+                    UpdateBorder(w);
+                }
+                else
+                {
+                    // Windows may enforce a minimum wider than the monitor. Retain the
+                    // logical slot and stop correcting this placement until it changes.
+                    w.Corrections = MaxCorrections;
                     UpdateBorder(w);
                 }
             }
@@ -1220,6 +1227,7 @@ internal sealed unsafe partial class WindowManager
         {
             if (target.Width <= 0 || target.Height <= 0)
             {
+                if (!_config.FloatOnMinimumSize) continue;
                 Untile(w);
                 w.Floating = true;
                 Restore(w);

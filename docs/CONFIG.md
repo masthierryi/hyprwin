@@ -28,6 +28,7 @@ config = {
 | `snap_distance` | `10` | Snap floating modifier drags to the work area and nearby windows within this distance. Set zero to disable |
 | `drag_threshold` | `4` | Movement in pixels before a modifier drag starts |
 | `gaps_in`, `gaps_out` | `5`, `10` | Space around each window, and at the screen edge |
+| `float_on_minimum_size` | `false` | Float a client only if split adjustments cannot fit its minimum. Otherwise the slot stays tiled even if the app draws outside it. |
 | `smart_gaps` | `false` | No gaps or border when a monitor has only one tiled window |
 | `border_size` | `2` | `0` turns borders off |
 | `active_border`, `inactive_border` | `"#89b4fa"`, `"#45475a"` | A colour, or a gradient of up to ten: `{ "#89b4fa", "#cba6f7", angle = 45 }` |

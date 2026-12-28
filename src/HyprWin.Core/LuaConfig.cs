@@ -42,6 +42,7 @@ public sealed class LuaConfig : IDisposable
         ["focus_follows_mouse"] = (c, v) => c with { FocusFollowsMouse = Bool(v) },
         ["cursor_warping"] = (c, v) => c with { CursorWarping = Bool(v) },
         ["cursor_follows_focus"] = (c, v) => c with { CursorWarping = Bool(v) },
+        ["float_on_minimum_size"] = (c, v) => c with { FloatOnMinimumSize = Bool(v) },
         ["active_border"] = (c, v) => c with { ActiveBorder = Colors(v) },
         ["inactive_border"] = (c, v) => c with { InactiveBorder = Colors(v) },
         ["active_opacity"] = (c, v) => c with { ActiveOpacity = Number(v, 0.1, 1) },
