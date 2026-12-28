@@ -246,6 +246,10 @@ internal static partial class Program
         var timer = Stopwatch.StartNew();
         Check("idle fixture settled", () => timer.ElapsedMilliseconds >= 1600 &&
             (Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X));
+        var overlay = CreateWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            "HyprWinFixture", "Overlay", WS_POPUP, 10, 10, 32, 32, 0, 0, GetModuleHandle(0), 0);
+        SetWindowPos(overlay, a, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        Check("transparent overlay between client and border", () => GetWindow(a, 2 /* GW_HWNDNEXT */) == overlay);
         var writes = new System.Collections.Concurrent.ConcurrentQueue<string>();
         TraceWrite = (name, hwnd) => writes.Enqueue($"{timer.ElapsedMilliseconds} ms {name} {hwnd:X}");
         try
@@ -263,6 +267,18 @@ internal static partial class Program
             Check("unchanged layout and Z order produce zero writes", () => writes.IsEmpty && HyprWin.Rendering.Ghost.Count == 0, 50);
         }
         finally { TraceWrite = null; }
+
+        string trace = Journal + ".idle";
+        try
+        {
+            var capture = HyprWin.Logging.IdleTrace.Capture(trace, 1800);
+            Check("review trace saved", () => capture.IsCompletedSuccessfully && File.Exists(trace));
+            var lines = File.ReadAllLines(trace);
+            foreach (var line in lines) Console.WriteLine(line);
+            Check("review trace includes sweep without redraws", () => lines.Any(line => line.Contains(" Reconcile "))
+                && !lines.Any(line => line.Contains("SetWindowPos") || line.Contains(" Border ")));
+        }
+        finally { File.Delete(trace); DestroyWindow(overlay); }
     }
 
     private static void Test(nint target, string desktop)

@@ -145,7 +145,7 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll", EntryPoint = "ShowWindowAsync")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeShowWindowAsync(nint hwnd, int cmd);
     public static bool ShowWindowAsync(nint hwnd, int cmd)
     {
-        TraceWrite?.Invoke(nameof(ShowWindowAsync), hwnd);
+        TraceWrite?.Invoke(cmd == SW_HIDE ? "ShowWindowAsync/Hide" : nameof(ShowWindowAsync), hwnd);
         return NativeShowWindowAsync(hwnd, cmd);
     }
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetForegroundWindow(nint hwnd);
@@ -159,7 +159,7 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll", EntryPoint = "ShowWindow")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeShowWindow(nint hwnd, int cmd);
     public static bool ShowWindow(nint hwnd, int cmd)
     {
-        TraceWrite?.Invoke(nameof(ShowWindow), hwnd);
+        TraceWrite?.Invoke(cmd == SW_HIDE ? "ShowWindow/Hide" : nameof(ShowWindow), hwnd);
         return NativeShowWindow(hwnd, cmd);
     }
     [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")] public static partial nint DefWindowProc(nint hwnd, uint msg, nint wParam, nint lParam);
@@ -170,7 +170,7 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll", EntryPoint = "SetLayeredWindowAttributes")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeSetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
     public static bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags)
     {
-        TraceWrite?.Invoke(nameof(SetLayeredWindowAttributes), hwnd);
+        TraceWrite?.Invoke(alpha == 0 ? "Alpha/Hide" : alpha == 255 ? "Alpha/Opaque" : nameof(SetLayeredWindowAttributes), hwnd);
         return NativeSetLayeredWindowAttributes(hwnd, key, alpha, flags);
     }
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool InvalidateRect(nint hwnd, nint rect, [MarshalAs(UnmanagedType.Bool)] bool erase);

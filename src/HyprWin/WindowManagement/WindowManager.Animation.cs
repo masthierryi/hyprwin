@@ -417,6 +417,7 @@ internal sealed unsafe partial class WindowManager
         int wanted = restore || _config.Rounding is null ? Default : CornerRadius switch { 0 => None, 4 => Small, _ => Round };
         if (wanted == w.Corners) return;
         w.Corners = wanted;
+        TraceWrite?.Invoke("Corners", w.Hwnd);
         DwmSetWindowAttribute(w.Hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, wanted, sizeof(int));
     }
 }

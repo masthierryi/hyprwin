@@ -131,7 +131,7 @@ internal static partial class Program
             bool lostCover = false;
             TraceWrite = (name, hwnd) =>
             {
-                if (hwnd != a || name != "SetLayeredWindowAttributes") return;
+                if (hwnd != a || name != "Alpha/Opaque") return;
                 // Hold the manager just before restoring alpha and force a visual tick.
                 VisualThread.Signal();
                 lostCover = SpinWait.SpinUntil(() => Ghost.Count == 0, 120);

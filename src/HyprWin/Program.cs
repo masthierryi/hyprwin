@@ -73,6 +73,8 @@ internal static class Program
         if (!debug) CloseOwnConsole();
         Log.Verbose = debug;
         Log.Open();
+        if (Environment.GetEnvironmentVariable("HYPRWIN_IDLE_TRACE") is { Length: > 0 } trace)
+            _ = IdleTrace.Capture(trace);
         Log.Info($"HyprWin {typeof(Program).Assembly.GetName().Version} on {Environment.OSVersion.VersionString}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {

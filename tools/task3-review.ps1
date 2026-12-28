@@ -1,0 +1,46 @@
+#Requires -Version 7.2
+[CmdletBinding()]
+param([switch]$Critical, [switch]$TraceIdle, [switch]$ValidateOnly)
+$ErrorActionPreference='Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$artifacts = Join-Path $root 'artifacts'
+$env:DOTNET_ROOT = Join-Path $artifacts 'dotnet'
+$exe = Join-Path $root 'src/HyprWin/bin/Task3/Release/net10.0-windows10.0.17763.0/hyprwin.exe'
+$review = New-Item -ItemType Directory -Path (Join-Path $artifacts 'task3-review') -Force
+$config = Join-Path $review.FullName 'review.lua'
+$lua = (Get-Content -LiteralPath (Join-Path $root 'src/HyprWin.Core/init.lua') -Raw).Replace('animation_backend = "window"','animations = true, animation_backend = "ghost"')
+$lua += "`n" + 'animation("windows", { damping = "critical" })' + "`n" + 'animation("open", { damping = "critical" })'
+$lua += "`n" + 'animation("workspaces", { style = "slide" })'
+if (!$ValidateOnly -and (Get-Process -Name hyprwin -ErrorAction SilentlyContinue)) {
+    throw 'HyprWin is already running. Quit it with Ctrl+Alt+Shift+Q, then retry.'
+}
+if ($ValidateOnly) { $config = Join-Path $review.FullName 'validation.lua' }
+Set-Content -LiteralPath $config -Value $lua -Encoding utf8NoBOM
+$info = [Diagnostics.ProcessStartInfo]::new($exe)
+$info.WorkingDirectory = $root
+$info.CreateNoWindow = $true
+$info.UseShellExecute = $false
+if ($ValidateOnly) { $info.ArgumentList.Add('--check-config') }
+$info.ArgumentList.Add('--config')
+$info.ArgumentList.Add($config)
+$trace = Join-Path $review.FullName ("idle-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+if (!$ValidateOnly) {
+    Write-Host 'Timed ghost review on your desktop for up to 15 minutes. Press Ctrl+Alt+Shift+Q to quit or Ctrl+Alt+Shift+P to pause.'
+    if ($TraceIdle) {
+        $info.Environment['HYPRWIN_IDLE_TRACE'] = $trace
+        Write-Host "Leave the desktop idle for 35 seconds (5 seconds startup plus 30 idle). Trace goes to $trace"
+    }
+}
+$app = [Diagnostics.Process]::Start($info)
+try {
+    if ($ValidateOnly) {
+        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Lua validation failed' }
+        Write-Host "OK ghost Lua, critical damping, slide"
+        return
+    }
+    if ($app.WaitForExit(1200)) { throw 'Manager exited during startup' }
+    if (!$app.WaitForExit(898000)) { Write-Warning 'Review time limit reached. Stopping the test manager.' }
+} finally {
+    if (!$app.HasExited) { $app.Kill(); [void]$app.WaitForExit(3000) }
+    $app.Dispose()
+}

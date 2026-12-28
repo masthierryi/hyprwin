@@ -263,6 +263,7 @@ internal sealed unsafe partial class WindowManager
         try
         {
             _windows.TryGetValue(hwnd, out var known);
+            if (known != null) IdleTrace.Event("WinEvent", hwnd, ev);
             switch (ev)
             {
                 case EVENT_OBJECT_DESTROY:
@@ -399,6 +400,7 @@ internal sealed unsafe partial class WindowManager
 
     private void Reconcile()
     {
+        IdleTrace.Event("Reconcile");
         var order = EnumerateWindows();
         foreach (var hwnd in _windows.Keys.Union(order).ToArray())
         {
@@ -552,8 +554,18 @@ internal sealed unsafe partial class WindowManager
                 {
                     stack.Add((hwnd, (w.Workspace.IsSpecial ? 2 : 0) + (w.Floating ? 1 : 0), true));
                     nint border = w.Border.Hwnd;
-                    if (border != 0 && IsWindowVisible(border) && order.IndexOf(border) != index + 1)
-                        w.Border.Restack();
+                    if (border != 0 && IsWindowVisible(border))
+                    {
+                        // Invisible helpers and click-through overlays can sit between the two
+                        // indefinitely. Repair only a reversal or a crossing with another client.
+                        int behind = order.IndexOf(border);
+                        if (behind >= 0 && behind < index || behind > index + 1
+                            && order.FindIndex(index + 1, behind - index - 1, clients.ContainsKey) >= 0)
+                        {
+                            IdleTrace.Event("BorderRestack", hwnd);
+                            w.Border.Restack();
+                        }
+                    }
                     continue;
                 }
 
@@ -581,6 +593,7 @@ internal sealed unsafe partial class WindowManager
                     if (anchor == 0 && item.Rank > rank) anchor = item.Hwnd;
                     if (anchor == 0 || item.Rank != rank || !item.Movable) continue;
                     Log.Debug($"Restacking {item.Hwnd:X} below {anchor:X}");
+                    IdleTrace.Event("ClientRestack", item.Hwnd);
                     SetWindowPos(item.Hwnd, anchor, 0, 0, 0, 0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
                     requested = true;
@@ -1294,6 +1307,7 @@ internal sealed unsafe partial class WindowManager
             : SW_SHOWNOACTIVATE;
         if (maximized && placement.ShowCmd == SW_SHOWMINNOACTIVE) placement.Flags |= WPF_RESTORETOMAXIMIZED;
         w.Original = placement;
+        TraceWrite?.Invoke("SetWindowPlacement", w.Hwnd);
         if (!SetWindowPlacement(w.Hwnd, placement)) Log.Warn($"Cannot restore {w}: {Marshal.GetLastPInvokeErrorMessage()}");
     }
 
