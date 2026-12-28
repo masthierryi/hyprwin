@@ -47,6 +47,33 @@ internal static unsafe class Window
             (uint)GetWindowLong(hwnd, GWL_STYLE), (uint)GetWindowLong(hwnd, GWL_EXSTYLE), GetWindow(hwnd, GW_OWNER) != 0);
     }
 
+    private static readonly uint? OwnIntegrity = Integrity((uint)Environment.ProcessId);
+
+    public static bool HigherIntegrity(nint hwnd) =>
+        GetWindowThreadProcessId(hwnd, out uint pid) != 0 && Integrity(pid) > OwnIntegrity;
+
+    private static uint? Integrity(uint pid)
+    {
+        const uint QueryLimited = 0x1000, TokenQuery = 8;
+        const int TokenIntegrityLevel = 25;
+        var process = OpenProcess(QueryLimited, false, pid);
+        if (process == 0) return null;
+        try
+        {
+            if (OpenProcessToken(process, TokenQuery, out var token) == 0) return null;
+            try
+            {
+                byte* label = stackalloc byte[256];
+                if (GetTokenInformation(token, TokenIntegrityLevel, label, 256, out _) == 0) return null;
+                var sid = *(nint*)label;
+                uint count = *GetSidSubAuthorityCount(sid);
+                return count == 0 ? null : *GetSidSubAuthority(sid, count - 1);
+            }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(process); }
+    }
+
     public static string Title(nint hwnd)
     {
         var buffer = stackalloc char[256];

@@ -34,6 +34,8 @@ internal sealed unsafe partial class WindowManager
         (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
     ];
 
+    private readonly Func<nint, bool> _restricted;
+    private readonly HashSet<uint> _reported = [];
     private readonly string _sessionPath;
     private readonly nint _messageWindow;
     private readonly Action<Keybind> _executeBind;
@@ -55,8 +57,9 @@ internal sealed unsafe partial class WindowManager
     private POINT _cursor;
     private Rect _dragStart;
 
-    public WindowManager(Config config, nint messageWindow, Action<Keybind> executeBind, string? sessionPath = null)
+    public WindowManager(Config config, nint messageWindow, Action<Keybind> executeBind, string? sessionPath = null, Func<nint, bool>? restricted = null)
     {
+        _restricted = restricted ?? Window.HigherIntegrity;
         _sessionPath = sessionPath ?? Session.FilePath;
         (_config, _messageWindow, _executeBind) = (config, messageWindow, executeBind);
         _onWinEvent = OnWinEvent;
@@ -297,6 +300,11 @@ internal sealed unsafe partial class WindowManager
             var info = Window.Info(hwnd);
             var kind = WindowClassifier.Classify(info, _config);
             if (kind == WindowKind.Ignore) return;
+            if (_restricted(hwnd))
+            {
+                if (_reported.Add(pid)) Log.Warn($"Skipping higher-integrity process {pid} ({info.Process})");
+                return;
+            }
             var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && IsSameWindow(e, hwnd));
             if (saved?.Pending == true && saved.Observed().Pending) return;
             var effects = _config.EffectsFor(info);
@@ -924,21 +932,27 @@ internal sealed unsafe partial class WindowManager
         }
     }
 
+    private void Refused(ManagedWindow w)
+    {
+        if (_reported.Add(w.Pid)) Log.Warn($"Windows refused control of {w}, leaving it unmanaged");
+        w.Fade = null;
+        w.Motion = null;
+        w.Original = null;
+        w.Hidden = w.Leaving = w.Fullscreen = false;
+        w.Floating = w.Sticky = true;
+        Untile(w);
+        if (w.Layer is LayerState.Pending or LayerState.Ready) RemoveLayer(w);
+        w.Border.Hide();
+        _input?.SetTarget(w.Hwnd, false);
+    }
+
     private void Arrange(Workspace workspace)
     {
         foreach (var (w, target) in Frames(workspace, workspace.Layout))
         {
             if (target != w.Target) w.Corrections = 0;
             w.Target = target;
-            if (!MoveToTarget(w))
-            {
-                // Typically an elevated window: Windows forbids a normal process to move it.
-                Log.Warn($"Cannot move {w} ({Marshal.GetLastPInvokeErrorMessage()}), leaving it floating. Is it running as administrator?");
-                w.Floating = w.Sticky = true;
-                w.Original = null;
-                w.Motion = null;
-                Untile(w); // marks this workspace dirty, so the others are arranged again without it
-            }
+            if (!MoveToTarget(w)) Refused(w);
             UpdateBorder(w);
         }
     }
@@ -995,6 +1009,7 @@ internal sealed unsafe partial class WindowManager
     /// <param name="above">See <see cref="Rendering.BorderWindow.Show"/>.</param>
     private void UpdateBorder(ManagedWindow w, nint above = 0)
     {
+        if (w.Sticky) return;
         bool fullscreen = w.Fullscreen || IsFullscreen(w);
         _input?.SetTarget(w.Hwnd, w.OnScreen && !w.Sticky && !fullscreen, w.Tiled);
         if (OutputOf(w.Hwnd) is not { } output) return;

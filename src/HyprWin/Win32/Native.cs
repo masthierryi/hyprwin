@@ -188,6 +188,11 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", StringMarshalling = StringMarshalling.Utf16)]
     public static partial int EnumDisplayDevices(string name, uint index, ref DISPLAY_DEVICE device, uint flags);
 
+    [LibraryImport("advapi32.dll")] public static partial int OpenProcessToken(nint process, uint access, out nint token);
+    [LibraryImport("advapi32.dll")] public static partial int GetTokenInformation(nint token, int kind, void* data, uint size, out uint needed);
+    [LibraryImport("advapi32.dll")] public static partial byte* GetSidSubAuthorityCount(nint sid);
+    [LibraryImport("advapi32.dll")] public static partial uint* GetSidSubAuthority(nint sid, uint index);
+
     // Hooks and input
     [LibraryImport("user32.dll", SetLastError = true)] public static partial nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnhookWinEvent(nint hook);

@@ -152,13 +152,8 @@ internal sealed unsafe partial class WindowManager
         {
             w.Fade = null;
             SetAlpha(w, 1);
-            Log.Warn($"Cannot hide {w}, it stays on every workspace. Is it running as administrator?");
-            (w.Hidden, w.Sticky) = (false, true);
-            if (w.Group is not null)
-            {
-                Untile(w);
-                w.Floating = true;
-            }
+            Refused(w);
+            return;
         }
         if (w.Rest is { } rest) Request(w, rest);
         w.Rest = null;
@@ -293,6 +288,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Gives the window the layered style if any setting needs it, or takes it away again.</summary>
     private void UpdateLayer(ManagedWindow w)
     {
+        if (w.Sticky) return;
         bool rule = w.Effects.Opacity < 1;
         bool wanted = rule || _config.ActiveOpacity < 1 || _config.InactiveOpacity < 1
             || AnimationFor("fade", w) is not null || AnimationFor("workspaces", w) is not null;

@@ -193,6 +193,19 @@ internal static partial class Program
         gate.Change(8100);
         Check("stable removal migrates once", () => !gate.Sample(9000, [aPanel])
             && gate.Sample(9500, [aPanel]) && !gate.Sample(10000, [aPanel]));
+        var restricted = new WindowManager(config, target, _ => { }, Journal, h => h == a);
+        restricted.Start();
+        try
+        {
+            Check("inaccessible client gets no slot, hide or move", () =>
+                !Session.Load(Journal).Windows.Any(e => e.Hwnd == a) && Window.OuterRect(a) == original.Item1
+                && Window.Frame(b).Width > 600);
+            restricted.Execute("workspace", "2");
+            Check("inaccessible client left alone", () => IsWindowVisible(a) && !IsWindowVisible(b));
+        }
+        finally { restricted.Stop(); }
+        Check("restore after privilege simulation", () => IsWindowVisible(b) && Window.OuterRect(b) == original.Item2);
+        File.Delete(Journal);
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
         Check("tile real windows", () => Window.Frame(a).Right < Window.Frame(b).X || Window.Frame(b).Right < Window.Frame(a).X);
