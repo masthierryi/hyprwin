@@ -17,6 +17,7 @@ internal static partial class Program
 
     private static readonly WndProc Proc = Message;
     private static WindowManager? _manager;
+    private static readonly ManualResetEventSlim Blocked = new(), Resume = new();
     private static bool _closeRequested, _client;
     private static readonly string Journal = Path.Combine(Path.GetTempPath(), $"hyprwin-tests-{Guid.NewGuid():N}.json");
 
@@ -69,6 +70,12 @@ internal static partial class Program
         {
             DestroyWindow(hwnd);
             PostQuitMessage(0);
+            return 0;
+        }
+        if (msg == WM_APP + 71)
+        {
+            Blocked.Set();
+            Resume.Wait(5000);
             return 0;
         }
         switch (msg)
@@ -248,9 +255,16 @@ internal static partial class Program
         Check("simulate crash with hidden windows", () => !IsWindowVisible(a) && !IsWindowVisible(b));
         var wrong = crash with { Windows = crash.Windows.Select(e => e.Hwnd == b ? e with { Class = "AnotherApp" } : e).ToArray() };
         if (!wrong.Save(Journal)) throw new Exception("journal write failed");
+        PostMessage(a, WM_APP + 71, 0, 0);
+        Check("client pump stalled", () => Blocked.IsSet);
         Session.Recover(Journal);
+        var pending = Session.Load(Journal).Windows.Single(e => e.Hwnd == a);
+        Resume.Set();
+        Check("queued restore stays journaled", () => pending.Hidden && pending.Original != null);
         Check("recovery checks identity and restores original placement", () => IsWindowVisible(a) && !IsWindowVisible(b)
             && Window.OuterRect(a) == original.Item1 && AppAlpha());
+        Session.Recover(Journal);
+        Check("verified restore clears pending work", () => !Session.Load(Journal).Windows.Single(e => e.Hwnd == a).Hidden);
         if (Session.Recover(Journal) != 0) throw new Exception("recovery should be idempotent");
         if (!crash.Save(Journal)) throw new Exception("journal write failed");
         Session.Recover(Journal);
@@ -292,6 +306,8 @@ internal static partial class Program
         var tiledBeforeFloat = Window.OuterRect(a);
         wm.Execute("togglefloating", "", a);
         Check("floating animates through an intermediate frame", () => Window.OuterRect(a) != tiledBeforeFloat && Window.OuterRect(a) != original.Item1);
+        wm.ApplyConfig(config with { Animations = true });
+        Check("float return retains recovery placement", () => Session.Load(Journal).Windows.Single(e => e.Hwnd == a).Original != null);
         wm.Execute("togglefloating", "", a);
         wm.Execute("togglefloating", "", a);
         Check("interrupted float returns to original placement", () => Window.OuterRect(a) == original.Item1);

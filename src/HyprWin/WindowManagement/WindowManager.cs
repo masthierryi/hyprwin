@@ -83,6 +83,7 @@ internal sealed unsafe partial class WindowManager
         UpdateMouseTimer();
         _systemAnimations = SystemAnimationsEnabled();
         _starting = true;
+        Session.Recover(_sessionPath);
         _session = Session.Load(_sessionPath);
         // After a reboot all of its windows are gone, and the last workspace means nothing any more.
         if (!_session.Windows.Any(e => IsSameWindow(e, (nint)e.Hwnd))) _session = new([], []);
@@ -117,10 +118,13 @@ internal sealed unsafe partial class WindowManager
         _settling = false;
         foreach (var w in _windows.Values.Where(w => w.Fullscreen)) Taskbar.MarkFullscreen(w.Hwnd, false);
         StopFrames();
+        // Keep the pre-release intent until the client has actually consumed its queue.
+        SaveSession();
         RestoreWindows();
         // Opacity is taken off in the background, because it has to wait for the apps. Do not wait forever for one that hangs.
         Task.WaitAll([.. _windows.Values.Select(w => w.LayerTask)], 2000);
-        SaveSession();
+        var released = Session.Load(_sessionPath);
+        (released with { Windows = released.Windows.Select(e => e.Observed()).ToArray() }).Save(_sessionPath);
         foreach (var w in _windows.Values) w.Border.Dispose();
         _windows.Clear();
         _outputs.Clear();
@@ -287,6 +291,7 @@ internal sealed unsafe partial class WindowManager
             var kind = WindowClassifier.Classify(info, _config);
             if (kind == WindowKind.Ignore) return;
             var saved = _session.Windows.FirstOrDefault(e => e.Hwnd == hwnd && IsSameWindow(e, hwnd));
+            if (saved?.Pending == true && saved.Observed().Pending) return;
             var effects = _config.EffectsFor(info);
             w = _windows[hwnd] = new ManagedWindow(hwnd, pid, info, ChooseWorkspace(hwnd, effects, saved))
             { Floating = saved?.Floating ?? kind == WindowKind.Float, Effects = effects };
@@ -439,6 +444,9 @@ internal sealed unsafe partial class WindowManager
         if (!Running) return;
         if (id == SessionTimer)
         {
+            foreach (var w in _windows.Values)
+                if (w is { Floating: true, Fullscreen: false, Motion: null, Original: not null }
+                    && Session.Placement.From(w.Original)!.Applied(w.Hwnd)) w.Original = null;
             SaveSession();
             return;
         }
@@ -721,7 +729,9 @@ internal sealed unsafe partial class WindowManager
         var session = new Session(
             _spaces.Outputs.Select(o => o.Active.Name).ToList(),
             _windows.Values.Select(w => new Session.Entry(w.Hwnd, w.Pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer,
-                w.Pin is not null, w.PseudoSize, w.Info.Class, Session.Placement.From(w.Original))).ToList())
+                w.Pin is not null, w.PseudoSize, w.Info.Class, Session.Placement.From(w.Original)))
+                .Concat(_session.Windows.Where(e => e.Pending && !_windows.ContainsKey((nint)e.Hwnd) && e.Matches((nint)e.Hwnd))
+                    .Select(e => e.Observed()).Where(e => e.Pending)).ToList())
         {
             Displays = _spaces.Outputs.ToDictionary(o => o.Device, o => o.Active.Name),
             Layouts = _spaces.All.Where(s => s.Windows.Count != 0).ToDictionary(s => s.Name, s =>
@@ -877,7 +887,6 @@ internal sealed unsafe partial class WindowManager
     {
         w.Motion = null;
         if (w.Original is not { } placement) return;
-        w.Original = null;
         if (!IsWindow(w.Hwnd)) return;
         bool maximized = placement.ShowCmd == SW_SHOWMAXIMIZED;
         placement.Flags = WPF_ASYNCWINDOWPLACEMENT;
@@ -886,6 +895,7 @@ internal sealed unsafe partial class WindowManager
             : maximized && !w.Floating ? SW_SHOWMAXIMIZED
             : SW_SHOWNOACTIVATE;
         if (maximized && placement.ShowCmd == SW_SHOWMINNOACTIVE) placement.Flags |= WPF_RESTORETOMAXIMIZED;
+        w.Original = placement;
         if (!SetWindowPlacement(w.Hwnd, placement)) Log.Warn($"Cannot restore {w}: {Marshal.GetLastPInvokeErrorMessage()}");
     }
 

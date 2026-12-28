@@ -22,6 +22,20 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
     public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered,
         bool Pinned = false, Rect? PseudoSize = null, string? Class = null, Placement? Original = null)
     {
+        public bool Pending => Hidden || Layered || Original != null;
+
+        public Entry Observed()
+        {
+            nint hwnd = (nint)Hwnd;
+            if (!Matches(hwnd)) return this;
+            return this with
+            {
+                Hidden = Hidden && !IsWindowVisible(hwnd),
+                Original = Original?.Applied(hwnd) == true ? null : Original,
+                Layered = Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
+            };
+        }
+
         public bool Matches(nint hwnd) => hwnd == Hwnd && GetWindowThreadProcessId(hwnd, out uint pid) != 0 && pid == Pid
             && (Class is null || Class == Window.ClassName(hwnd));
     }
@@ -31,6 +45,15 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
     {
         public static Placement? From(WINDOWPLACEMENT? placement) => placement is { NormalPosition: var r } p
             ? new(r.Left, r.Top, r.Right, r.Bottom, p.ShowCmd == SW_SHOWMAXIMIZED) : null;
+
+        public unsafe bool Applied(nint hwnd)
+        {
+            var p = new WINDOWPLACEMENT { Length = (uint)sizeof(WINDOWPLACEMENT) };
+            if (!GetWindowPlacement(hwnd, ref p)) return false;
+            var r = p.NormalPosition;
+            return (r.Left, r.Top, r.Right, r.Bottom) == (Left, Top, Right, Bottom)
+                && (IsIconic(hwnd) || !IsWindowVisible(hwnd) || IsZoomed(hwnd) == Maximized);
+        }
 
         public unsafe bool Restore(nint hwnd, bool hidden)
         {
@@ -93,16 +116,12 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         {
             var w = windows[i];
             nint hwnd = (nint)w.Hwnd;
-            if ((!w.Hidden && !w.Layered && w.Original is null) || !w.Matches(hwnd)) continue;
-            if (w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0) Win32.Layered.Remove(hwnd);
-            bool restored = w.Original?.Restore(hwnd, w.Hidden) == true;
-            bool visible = !w.Hidden || restored || IsWindowVisible(hwnd) || ShowWindowAsync(hwnd, SW_SHOWNA);
-            windows[i] = w with
-            {
-                Hidden = !visible,
-                Original = restored ? null : w.Original,
-                Layered = w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
-            };
+            if (!w.Pending || !w.Matches(hwnd)) continue;
+            var pending = w.Observed();
+            if (pending.Layered) Win32.Layered.Remove(hwnd);
+            if (pending.Original?.Restore(hwnd, pending.Hidden) != true && pending.Hidden)
+                ShowWindowAsync(hwnd, SW_SHOWNA);
+            windows[i] = pending.Observed();
             if (windows[i] != w) count++;
         }
         if (count > 0) (session with { Windows = windows }).Save(path);

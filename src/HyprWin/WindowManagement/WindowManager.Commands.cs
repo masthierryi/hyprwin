@@ -275,6 +275,7 @@ internal sealed unsafe partial class WindowManager
             MoveToTarget(w);
         }
         else Restore(w);
+        ScheduleSave();
         UpdateOpacity(w);
         if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
     }
@@ -308,7 +309,7 @@ internal sealed unsafe partial class WindowManager
                 UpdateMargins(w);
                 StartMotion(w, Window.Frame(w.Hwnd), home.Reachable(output.WorkArea), animation);
                 w.Motion!.ReturningFromTile = original;
-                w.Original = null;
+                // Retain the placement until the final asynchronous move is observed.
             }
             else Restore(w);
         }
