@@ -20,10 +20,10 @@ internal sealed class Motion
         if (!Animation.Spring) return Rect.Glide(From, To, Animation.Curve.At(t));
         double scale = (double)Spring.Duration / Animation.Duration;
         double seconds = Spring.Duration * t / 1000;
-        var x = Spring.Sample(From.X, To.X, Velocity.X / scale, seconds);
-        var y = Spring.Sample(From.Y, To.Y, Velocity.Y / scale, seconds);
-        var width = Spring.Sample(From.Width, To.Width, Velocity.Width / scale, seconds);
-        var height = Spring.Sample(From.Height, To.Height, Velocity.Height / scale, seconds);
+        var x = Spring.Frame(From.X, To.X, Velocity.X / scale, seconds, Animation.Critical);
+        var y = Spring.Frame(From.Y, To.Y, Velocity.Y / scale, seconds, Animation.Critical);
+        var width = Spring.Frame(From.Width, To.Width, Velocity.Width / scale, seconds, Animation.Critical);
+        var height = Spring.Frame(From.Height, To.Height, Velocity.Height / scale, seconds, Animation.Critical);
         velocity = (x.Velocity * scale, y.Velocity * scale, width.Velocity * scale, height.Velocity * scale);
         return new((int)Math.Round(x.Position), (int)Math.Round(y.Position),
             Math.Max(1, (int)Math.Round(width.Position)), Math.Max(1, (int)Math.Round(height.Position)));

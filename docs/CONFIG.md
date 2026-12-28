@@ -276,14 +276,17 @@ animation("borderangle", { enabled = true, duration = 5000 })
 
 | Animation | Default | |
 |---|---|---|
-| `open` | 160 ms, `easeOutQuint` | New tiles grow from the center. `scale` sets the starting fraction from 0.5 to 1, default 0.94 |
-| `windows` | 250 ms, `easeOutQuint` | Moving and resizing |
+| `open` | 470 ms, spring | New tiles grow from the center. `scale` sets the starting fraction from 0.5 to 1, default 0.87 |
+| `windows` | 470 ms, spring | Moving and resizing |
 | `fade` | 150 ms, `almostLinear` | A window opens, or its opacity changes with the focus |
-| `workspaces` | 200 ms, `easeOutQuint` | `style` is `"slide"` (a short way, while fading) or `"fade"` |
-| `border` | 250 ms, `easeOutQuint` | Colour changes with the focus |
+| `workspaces` | 194 ms, `almostLinear` | `style` is `"fade"` or `"slide"` (one monitor width when thumbnail clipping is available) |
+| `border` | 539 ms, `easeOutQuint` | Colour changes with the focus |
 | `borderangle` | off, 5000 ms, `linear` | Turns the gradient of the active border. The duration is one full turn |
 
-Each has `enabled`, `duration` in milliseconds and `curve`. The curves are `linear`, `almostLinear`, `easeOutQuint`,
+For a spring without overshoot, use `animation("windows", { damping = "critical" })`.
+The same setting works for `open`. The default uses unit mass, stiffness 238.12 and damping 24.21.
+Choosing a `curve` replaces the spring. Each animation accepts `enabled` and `duration` in milliseconds.
+The curves are `linear`, `almostLinear`, `easeOutQuint`,
 `easeInOutCubic`, `quick`, and your own: `curve(name, { x1, y1, x2, y2 })` takes the same numbers as `cubic-bezier` in CSS.
 
 Win+right drag moves an outline. Releasing the button commits one layout change. When `animations` is unset,

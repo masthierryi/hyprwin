@@ -20,6 +20,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Resize preview.** Before the fix the `--preview` fixture counted 62 client writes for 32 pointer samples before release. The new outline leaves both clients and split ratios alone. The private check passed zero writes until release, a single resize per tile with animations off and no resize on cancellation. With animations enabled, release starts normal motion. Check slow apps, the nearest corner and the opposite inner divider at a screen edge.
 
+**Spring timing.** Unit mass and stiffness 238.12 give 1.88% peak overshoot at 328 ms for damping 24.21. The raw spring stays within 1% after 420 ms and 0.5% after 469 ms. Critical damping (30.8623) has no overshoot from rest and reaches those thresholds at 431 and 482 ms. Both use a smooth final 50 ms taper to exact rest by 470 ms. Reversal tests include the derivative of that taper. Previously a fixed 540 ms gate preceded the final request, plus frame scheduling, async client acknowledgement (up to 120 ms under cover), teardown and polling. This accounts for most of the 570.88 ms median. The historical trace lacks phase timestamps to attribute the 1186.42 ms maximum.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

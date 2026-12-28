@@ -4,6 +4,13 @@ namespace HyprWin.Tests;
 
 public class AnimationTests
 {
+    [Fact]
+    public void Default_does_not_hold_the_ghost_past_the_half_percent_settling_time()
+    {
+        Assert.InRange(Config.DefaultAnimations["windows"].Duration, 469, 470);
+        Assert.InRange(Spring.Sample(0, 1, 0, .328).Position, 1.0188, 1.0189);
+    }
+
     [Theory]
     [InlineData(3840, 1080, 1920, 1080, 960, 0, 1920, 1080)]
     [InlineData(1920, 1080, 3840, 1080, 0, 270, 1920, 540)]
@@ -14,6 +21,26 @@ public class AnimationTests
         var source = new Rect(0, 0, sw, sh);
         var destination = new Rect(-1920, 100, dw, dh);
         Assert.Equal(new Rect(x, y, width, height), source.CropToAspect(destination));
+    }
+
+    [Fact]
+    public void Critical_damping_lands_monotonically_and_both_curves_finish_at_rest()
+    {
+        double previous = 0;
+        for (int ms = 0; ms <= Spring.Duration; ms++)
+        {
+            var frame = Spring.Frame(0, 1000, 0, ms / 1000.0, true);
+            Assert.InRange(frame.Position, previous, 1000);
+            previous = frame.Position;
+        }
+        foreach (bool critical in new[] { false, true })
+        {
+            var near = Spring.Frame(0, 1000, 0, .445, critical);
+            var reverse = Spring.Frame(near.Position, -50, near.Velocity, 0, critical);
+            Assert.Equal(near.Position, reverse.Position, 6);
+            Assert.Equal(near.Velocity, reverse.Velocity, 6);
+            Assert.Equal((1000d, 0d), Spring.Frame(0, 1000, 0, .470, critical));
+        }
     }
 
     [Fact]

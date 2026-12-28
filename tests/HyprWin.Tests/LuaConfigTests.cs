@@ -39,6 +39,15 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Critical_damping_is_per_animation()
+    {
+        var rules = Load("animation('windows', { damping = 'critical' })").Config.AnimationRules;
+        Assert.True(rules["windows"].Spring && rules["windows"].Critical);
+        Assert.False(rules["open"].Critical);
+        Assert.Contains("critical", Error("animation('open', { damping = 'invalid' })"));
+    }
+
+    [Fact]
     public void Ghost_requires_explicit_opt_in()
     {
         Assert.Equal(AnimationBackend.Window, Load(LuaConfig.DefaultText).Config.AnimationBackend);
