@@ -57,7 +57,8 @@ internal static class Taskbar
                 if (hwnd == 0) shell.Reset();
                 else if (Native.IsWindow(hwnd)) shell.Mark(hwnd, full);
             }
-        }) { IsBackground = true, Name = "taskbar" };
+        })
+        { IsBackground = true, Name = "taskbar" };
         worker.SetApartmentState(ApartmentState.STA);
         worker.Start();
     }

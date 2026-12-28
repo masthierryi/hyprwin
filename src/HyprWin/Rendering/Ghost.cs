@@ -183,7 +183,8 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
 
     [LibraryImport("user32.dll", EntryPoint = "SetPropW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int SetProp(nint hwnd, string key, nint value);
-    [LibraryImport("user32.dll")] private static partial int UpdateLayeredWindow(nint hwnd, nint target, in POINT destination,
+    [LibraryImport("user32.dll")]
+    private static partial int UpdateLayeredWindow(nint hwnd, nint target, in POINT destination,
         in POINT size, nint dc, in POINT origin, uint color, in uint blend, uint flags);
     [LibraryImport("gdi32.dll")] private static partial nint CreateCompatibleDC(nint dc);
     [LibraryImport("gdi32.dll")] private static partial int DeleteDC(nint dc);
