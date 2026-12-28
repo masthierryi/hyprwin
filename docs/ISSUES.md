@@ -26,6 +26,8 @@ Both Win-key tests failed the non-modifier mask assertion. The hook now posts a 
 
 **Resize reveal.** A deterministic same-tick acknowledgement test failed before the change. A size-changing ghost now covers the first confirmed frame and republishes the final bounds, with the same 120 ms limit. Moves without size changes need no extra frame. The Release rerun recorded paint 28.21 ms before reveal, removal 0.25 ms after reveal and one real resize. The slowest first moving thumbnail update was 31.21 ms.
 
+**Teardown ordering.** One swap unregistered at 515.79 ms while the reveal finished at 515.88 ms. An independent visual tick during a deliberately delayed alpha restore reproduced the gap. Publish closure only after the source is restored. The visual thread can then remove the thumbnail without racing normal reveal.
+
 ## Part A verification
 
 **Fixed** — `HyprWin.Smoke.DumpZOrder` captures the fixture order before the screenshot on failure. Read the foreground handle and the Dialog and Tool positions relative to A and the foreground fixture. The smaller Z index is higher. Hidden and absent windows are labelled separately.

@@ -75,8 +75,10 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
 
     public void Dispose()
     {
-        _closed = true;
+        // Publish closure only after alpha is restored. The visual thread can
+        // wake independently and otherwise unregister while Reveal is in flight.
         Reveal();
+        _closed = true;
         VisualThread.Signal();
     }
 

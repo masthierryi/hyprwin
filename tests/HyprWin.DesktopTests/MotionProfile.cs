@@ -121,5 +121,24 @@ internal static partial class Program
         Console.WriteLine($"Steady manager {managerFrames} frames, {managerBytes} bytes; visual {visualFrames} frames, {visualBytes} bytes; border draws {borders}; ghosts {samples}; worst ready {worstReady:F2} ms; idle registrations {Ghost.Count}");
         if (managerFrames == 0 || visualFrames == 0 || managerBytes != 0 || visualBytes != 0 || Ghost.Count != 0)
             throw new Exception("Steady frame profile failed");
+        if (samples > 0)
+        {
+            using var probe = new Ghost(a, (uint)Environment.ProcessId, wm.FocusedOutput()!.Place.Bounds);
+            probe.Publish(Window.Frame(a), 255);
+            Check("cover for delayed reveal", () => probe.Hide(255));
+            bool lostCover = false;
+            TraceWrite = (name, hwnd) =>
+            {
+                if (hwnd != a || name != "SetLayeredWindowAttributes") return;
+                // Hold the manager just before restoring alpha and force a visual tick.
+                VisualThread.Signal();
+                lostCover = SpinWait.SpinUntil(() => Ghost.Count == 0, 120);
+            };
+            try { probe.Dispose(); }
+            finally { TraceWrite = null; }
+            if (lostCover) throw new Exception("Thumbnail removed before source reveal completed");
+            Check("cover removed after reveal", () => Ghost.Count == 0
+                && GetLayeredWindowAttributes(a, out _, out var alpha, out _) && alpha == 255);
+        }
     }
 }
