@@ -9,7 +9,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateRange(1, 3600)][int] $SoakSeconds = 60,
+    [ValidateRange(1, 7200)][int] $SoakSeconds = 60,
     [ValidateRange(1, 50)][int] $Repeats = 1
 )
 
@@ -111,11 +111,11 @@ finally {
         ""
         $unit
         ""
-        "## Frame timing"
+        "## Swap landing timing"
         ""
         if ($timings) { $timings } else { "No motion samples available." }
         ""
-        "Intervals between changed positions received by one test window within each swap. Idle time between commands is excluded. These measurements do not count DWM presentations."
+        "Elapsed time from each IPC command until both visible windows reach their swapped frames and the thumbnail host is gone. Single-move counts refer to the sampled window. These measurements do not count DWM presentations."
         ""
         "Private desktop tests use a kill-on-close Windows job with a 60 s watchdog plus the soak duration. The IPC build redirects its log and recovery journal into the [run directory]($run/)."
         ""

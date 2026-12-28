@@ -140,10 +140,9 @@ internal static partial class Program
         Check("no application errors", () => File.Exists(log) && !File.ReadLines(log).Any(line => line.Contains(" ERROR ")));
     }
 
-    // One writer on the sample window's message thread. Ignore Z-order updates and
-    // measure adjacent *changed* positions inside each animation, excluding idle gaps.
+    // Count changed real positions on the sample window's message thread.
+    // A thumbnail swap normally produces just one, at landing.
     private static nint _sampleWindow;
-    private static readonly long[] Times = new long[1024];
     private static int _count;
     private static Rect _last;
 
@@ -152,34 +151,38 @@ internal static partial class Program
         var frame = Window.OuterRect(hwnd);
         if (_last == frame) return;
         _last = frame;
-        Times[_count % Times.Length] = Stopwatch.GetTimestamp();
         Volatile.Write(ref _count, _count + 1);
     }
 
     private static void Soak(nint a, nint b, int seconds, Action<string> send)
     {
         var clock = Stopwatch.StartNew();
-        int swaps = 0;
-        List<double> intervals = [];
+        var target = (Window.Frame(a), Window.Frame(b));
+        int singleMoves = 0;
+        List<double> landings = [];
+        _last = Window.OuterRect(a);
         Volatile.Write(ref _sampleWindow, a);
+        static bool Visible(nint hwnd) => Window.IsShown(hwnd)
+            && (!GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out _) || alpha == 255);
         do
         {
-            var target = (Window.Frame(b), Window.Frame(a));
+            target = (target.Item2, target.Item1);
             int first = Volatile.Read(ref _count);
+            long start = Stopwatch.GetTimestamp();
             send($"dispatchwindow {a} swapsplit");
-            Thread.Sleep(300); // default motion lasts 250 ms
-            if ((Window.Frame(a), Window.Frame(b)) != target)
-                Check($"swap {swaps + 1} lands", () => (Window.Frame(a), Window.Frame(b)) == target);
-            int count = Volatile.Read(ref _count);
-            if (count - first > Times.Length) throw new Exception("Sample buffer overflow");
-            for (int i = first + 1; i < count; i++)
-                intervals.Add(Stopwatch.GetElapsedTime(Times[(i - 1) % Times.Length], Times[i % Times.Length]).TotalMilliseconds);
-            swaps++;
+            while (Volatile.Read(ref _count) == first || (Window.Frame(a), Window.Frame(b)) != target
+                || !Visible(a) || !Visible(b) || FindWindowEx(0, 0, "HyprWinThumbnail", null) != 0)
+            {
+                if (Stopwatch.GetElapsedTime(start).TotalSeconds > 4)
+                    throw new Exception($"Swap {landings.Count + 1} did not land visibly at both targets with no thumbnail host");
+                Thread.Sleep(5);
+            }
+            landings.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            if (Volatile.Read(ref _count) - first == 1) singleMoves++;
         } while (clock.Elapsed.TotalSeconds < seconds);
         Volatile.Write(ref _sampleWindow, 0);
-        if (intervals.Count == 0) throw new Exception("No animation intervals measured");
-        intervals.Sort();
-        double P(double q) => intervals[(int)Math.Ceiling(q * intervals.Count) - 1];
-        Console.WriteLine(FormattableString.Invariant($"Motion: {swaps} IPC swaps in {clock.Elapsed.TotalSeconds:F1} s, {intervals.Count} intervals, p50 {P(.50):F2} ms, p95 {P(.95):F2} ms, p99 {P(.99):F2} ms, max {P(1):F2} ms"));
+        landings.Sort();
+        double P(double q) => landings[(int)Math.Ceiling(q * landings.Count) - 1];
+        Console.WriteLine(FormattableString.Invariant($"Motion: {landings.Count} IPC swaps in {clock.Elapsed.TotalSeconds:F1} s, {singleMoves} single-move landings, command to landing p50 {P(.5):F2} ms, p95 {P(.95):F2} ms, p99 {P(.99):F2} ms, max {P(1):F2} ms"));
     }
 }

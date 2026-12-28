@@ -28,7 +28,7 @@ internal static partial class Program
     {
         if (args.Length == 0) return PrivateDesktop.Run();
         if (args is ["--ipc", "still" or "animations"]) return PrivateDesktop.Run($"--{args[1]}");
-        if (args is ["--soak", var duration] && int.TryParse(duration, out int seconds) && seconds is >= 1 and <= 3600)
+        if (args is ["--soak", var duration] && int.TryParse(duration, out int seconds) && seconds is >= 1 and <= 7200)
             return PrivateDesktop.Run("--motion", seconds);
         try
         {
