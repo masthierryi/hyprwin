@@ -34,6 +34,22 @@ Contracts 2 and 7 already have focus history and suspended layout leaves. The pr
 
 ### Task 2B follow-up on Windows 10 22H2 (19045.0)
 
+#### Evidence before the follow-up fixes, 2026-12-28
+
+| Run or manual check | Result |
+| --- | --- |
+| Two-hour soak, `artifacts/local-test/20261228-095110-125` | PASS. 160/160 unit tests and 12,616/12,616 single-move swaps. Command to landing in ms was 570.88 at p50, 580.51 at p95, 586.37 at p99 and 1,186.42 max. |
+| Five repeats, `artifacts/local-test/20261228-122109-965` | PASS. All 23 stages passed. |
+| Manual PASS | 3.A1 for no leaked clicks only, 3.A2, 3.A5, 3.B1, 3.B3 including bar and fullscreen, 3.C2 and 3.D. |
+| Manual issues | Start on Win release, intermittent swap focus loss and incident 3.C1. See below. |
+| Untested | 3.A4, 3.B2 and 3.C3. |
+
+#### Verification after the follow-up fixes
+
+The Windows 10 run in `artifacts/local-test/20261228-135706-927` passed all 11 stages, including 171/171 unit tests, the private desktop suite, both IPC modes and 27/27 single-move swaps in 15.4 seconds. The build had zero warnings and errors. Global-input smoke was compiled only. Live Start, swap focus and UAC checks remain open. Neither long run was repeated.
+
+#### Findings and retests
+
 **Contract 6.** The original run leaked no app clicks but opened Start on every Win+left move and Win+right resize, in either release order. Both button events are consumed. The shell had only a posted, unassigned key (0xE8) to distinguish this from tapping Win. There is no trace of how the shell handled that key. The hook now queues a tagged left Ctrl tap for Win-only mouse gestures and always passes the physical Win release through. Both Win keys failed the mask test before the change. All three shortcut tests now pass. Interactive verification remains open. Try each button with each release order, check for Start and stuck modifiers, then click normally and tap Win alone.
 
 **Contracts 2 and 8.** Win+Shift swaps could lose focus when the pointer drifted inside the vacated tile. The hover test reproduced the false entry into the replacement window. The swap keeps the foreground client in workspace history and ignores that replacement until the pointer leaves the old slot or foreground changes. Check Win+Shift+Left and Right with the pointer over the source, nudge it after landing, then cross the boundary and return. The moved window should keep focus until a genuine crossing. The interactive smoke check now asserts the foreground after landing and a one-pixel nudge.
