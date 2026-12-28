@@ -20,9 +20,9 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
     public Dictionary<string, string>? Displays { get; init; }
 
     public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered,
-        bool Pinned = false, Rect? PseudoSize = null, string? Class = null, Placement? Original = null)
+        bool Pinned = false, Rect? PseudoSize = null, string? Class = null)
     {
-        public bool Pending => Hidden || Layered || Original != null;
+        public bool Pending => Hidden || Layered;
 
         public Entry Observed()
         {
@@ -31,7 +31,6 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
             return this with
             {
                 Hidden = Hidden && !IsWindowVisible(hwnd),
-                Original = Original?.Applied(hwnd) == true ? null : Original,
                 Layered = Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
             };
         }
@@ -53,19 +52,6 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
             var r = p.NormalPosition;
             return (r.Left, r.Top, r.Right, r.Bottom) == (Left, Top, Right, Bottom)
                 && (IsIconic(hwnd) || !IsWindowVisible(hwnd) || IsZoomed(hwnd) == Maximized);
-        }
-
-        public unsafe bool Restore(nint hwnd, bool hidden)
-        {
-            if ((long)Right - Left is < 1 or > 65535 || (long)Bottom - Top is < 1 or > 65535) return false;
-            var p = new WINDOWPLACEMENT { Length = (uint)sizeof(WINDOWPLACEMENT) };
-            if (!GetWindowPlacement(hwnd, ref p)) return false;
-            p.NormalPosition = new RECT { Left = Left, Top = Top, Right = Right, Bottom = Bottom };
-            p.Flags = WPF_ASYNCWINDOWPLACEMENT;
-            p.ShowCmd = !hidden && !IsWindowVisible(hwnd) ? SW_HIDE
-                : IsIconic(hwnd) ? SW_SHOWMINNOACTIVE : Maximized ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE;
-            if (Maximized && p.ShowCmd == SW_SHOWMINNOACTIVE) p.Flags |= WPF_RESTORETOMAXIMIZED;
-            return SetWindowPlacement(hwnd, p);
         }
     }
 
@@ -127,7 +113,7 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
                     if (pending.Matches(hwnd)) Win32.Layered.Remove(hwnd);
                 });
             }
-            if (pending.Original?.Restore(hwnd, pending.Hidden) != true && pending.Hidden)
+            if (pending.Hidden)
                 ShowWindowAsync(hwnd, SW_SHOWNA);
             windows[i] = pending.Observed();
             if (windows[i] != w) count++;

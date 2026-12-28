@@ -372,11 +372,17 @@ try
     Check("SUPER+Q closes a window and the rest fill in", () => !IsWindow(y) && Tiled(remaining) && GetForegroundWindow() == x);
     nint[] rest = remaining.Append(dialog).Append(tool).ToArray();
 
+    void RememberFrames()
+    {
+        foreach (var hwnd in rest) before[hwnd] = Window.OuterRect(hwnd);
+    }
+    RememberFrames();
     Press(Ctrl, Alt, Shift, 'P');
     Check("Ctrl+Alt+Shift+P restores every window", () => Unmoved(rest));
     Press(Ctrl, Alt, Shift, 'P');
     Check("Ctrl+Alt+Shift+P again resumes tiling", () => Tiled(remaining));
 
+    RememberFrames();
     Press(Ctrl, Alt, Shift, 'Q');
     Check("Ctrl+Alt+Shift+Q exits cleanly", () => hyprwin.HasExited && hyprwin.ExitCode == 0);
     Check("and the listener ends", () => listener.HasExited);
@@ -389,6 +395,7 @@ try
     Focus(remaining[0]);
     Press(Win, Shift, '3');
     Check("(one window on workspace 3)", () => Tiled(remaining[0]) && Hidden(remaining[1..]));
+    RememberFrames();
     Press(Ctrl, Alt, Shift, 'P');
     Check("pausing shows the windows of every workspace", () => Unmoved(rest));
     Press(Ctrl, Alt, Shift, 'P');

@@ -360,16 +360,18 @@ internal static partial class Program
         Check("departing foreground still restores workspace focus", () => WindowManager.RestoreIntentForStray(recent, b));
         var restricted = new WindowManager(config, target, _ => { }, Journal, h => h == a);
         restricted.Start();
+        Rect restrictedFrame;
         try
         {
             Check("inaccessible client gets no slot, hide or move", () =>
                 !Session.Load(Journal).Windows.Any(e => e.Hwnd == a) && Window.OuterRect(a) == original.Item1
                 && Window.Frame(b).Width > 600);
+            restrictedFrame = Window.OuterRect(b);
             restricted.Execute("workspace", "2");
             Check("inaccessible client left alone", () => IsWindowVisible(a) && !IsWindowVisible(b));
         }
         finally { restricted.Stop(); }
-        Check("restore after privilege simulation", () => IsWindowVisible(b) && Window.OuterRect(b) == original.Item2);
+        Check("keep frame after privilege simulation", () => IsWindowVisible(b) && Window.OuterRect(b) == restrictedFrame);
         File.Delete(Journal);
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
@@ -584,12 +586,14 @@ internal static partial class Program
         wm.Execute("workspace", "2");
         Check("hide before stop", () => !IsWindowVisible(a) && !IsWindowVisible(f));
         var crash = Session.Load(Journal);
+        original = (Window.OuterRect(a), Window.OuterRect(b));
         wm.Stop();
-        Check("restore placements and preserve app opacity", () => IsWindowVisible(a) && IsWindowVisible(b) && IsWindowVisible(f)
+        Check("retain frames and preserve app opacity", () => IsWindowVisible(a) && IsWindowVisible(b) && IsWindowVisible(f)
             && (Window.OuterRect(a), Window.OuterRect(b)) == original && AppAlpha() && (GetWindowLong(a, GWL_EXSTYLE) & WS_EX_LAYERED) == 0);
 
         SetWindowPos(a, 0, 300, 200, 510, 410, SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE);
-        Check("move window away from saved placement", () => Window.OuterRect(a) != original.Item1);
+        Check("move window away from saved placement", () => Window.OuterRect(a) is { X: 300, Width: 510 });
+        original.Item1 = Window.OuterRect(a);
         // Replay the recovery journal independently of Stop. Only matching identities may be changed.
         ShowWindowAsync(a, SW_HIDE);
         ShowWindowAsync(b, SW_HIDE);
@@ -604,8 +608,8 @@ internal static partial class Program
         if (recoveryTime.ElapsedMilliseconds >= 700) throw new Exception("recovery blocked on an unresponsive client");
         var pending = Session.Load(Journal).Windows.Single(e => e.Hwnd == a);
         Resume.Set();
-        Check("queued restore stays journaled", () => pending.Hidden && pending.Original != null);
-        Check("recovery checks identity and restores original placement", () => IsWindowVisible(a) && !IsWindowVisible(b)
+        Check("queued restore stays journaled", () => pending.Hidden);
+        Check("recovery checks identity and keeps current placement", () => IsWindowVisible(a) && !IsWindowVisible(b)
             && Window.OuterRect(a) == original.Item1 && AppAlpha());
         Check("layer cleanup after unstall", () => (GetWindowLong(a, GWL_EXSTYLE) & WS_EX_LAYERED) == 0);
         Session.Recover(Journal);
@@ -633,6 +637,9 @@ internal static partial class Program
             && wm.FocusedOutput()?.Tabs.Count == 2);
         wm.Stop();
         Check("stop shows every tab", () => IsWindowVisible(a) && IsWindowVisible(b));
+        // Give the next session a distinct home for its explicit float command.
+        SetWindowPos(a, 0, 300, 200, 510, 410, SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE);
+        Check("prepare float home", () => Window.OuterRect(a) == original.Item1);
         wm.Start();
         Check("restore group and active tab", () => !IsWindowVisible(a) && IsWindowVisible(b) && Window.Frame(b) == grouped);
         wm.Execute("focuswindow", a.ToString());
@@ -652,7 +659,7 @@ internal static partial class Program
         wm.Execute("togglefloating", "", a);
         Check("floating animates through an intermediate frame", () => HyprWin.Rendering.Ghost.Count > 0 || Window.OuterRect(a) != tiledBeforeFloat && Window.OuterRect(a) != original.Item1);
         wm.ApplyConfig(config with { Animations = true });
-        Check("float return retains recovery placement", () => Session.Load(Journal).Windows.Single(e => e.Hwnd == a).Original != null);
+        Check("float return records floating state", () => Session.Load(Journal).Windows.Single(e => e.Hwnd == a).Floating);
         wm.Execute("togglefloating", "", a);
         wm.Execute("togglefloating", "", a);
         Check("interrupted float returns to original placement", () => Window.OuterRect(a) == original.Item1);

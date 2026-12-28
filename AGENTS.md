@@ -25,7 +25,8 @@ tab groups, grid/columns/rows/monocle, pin, pseudotile.
 9. Unplugging a monitor moves its workspaces; plugging it back returns them.
 10. Lock, sleep, resume and Explorer restart need no HyprWin restart.
 11. Admin windows, UAC and fullscreen games cause no errors, holes or stuck keys.
-12. Quit, pause or a killed process leaves every window visible and movable.
+12. Quit, pause and crash recovery keep current window positions and sizes. Show windows
+    we hid, undo our opacity and decorations, remove the bar and restore the work area.
 
 ## Lessons other window managers already paid for (handle each)
 - Windows silently removes a slow low-level hook, often after sleep or lock.

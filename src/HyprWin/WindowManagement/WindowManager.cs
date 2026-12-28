@@ -235,16 +235,14 @@ internal sealed unsafe partial class WindowManager
         _palettes.Clear();
     }
 
-    /// <summary>Puts a window back as if we had never touched it.</summary>
+    /// <summary>Release visibility and decoration changes without moving the client.</summary>
     private void Release(ManagedWindow w)
     {
         if (!w.StillExists) return;
         if (w.Hidden) ShowWindowAsync(w.Hwnd, SW_SHOWNA);
         w.Hidden = w.Leaving = false;
-        if (!w.Tiled && !w.Fullscreen && (w.Rest ?? w.Motion?.To) is { } rest) Request(w, rest);
         w.Motion = null;
         w.Fade = null;
-        Restore(w);
         UpdateCorners(w, restore: true);
         if (w.Layer is LayerState.Pending or LayerState.Ready) RemoveLayer(w);
     }
@@ -1034,7 +1032,7 @@ internal sealed unsafe partial class WindowManager
         var session = new Session(
             _spaces.Outputs.Select(o => o.Active.Name).ToList(),
             _windows.Values.Select(w => new Session.Entry(w.Hwnd, w.Pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer,
-                w.Pin is not null, w.PseudoSize, w.Info.Class, Session.Placement.From(w.Original)))
+                w.Pin is not null, w.PseudoSize, w.Info.Class))
                 .Concat(_palettes.Values.Select(p => p.Entry))
                 .Concat(_session.Windows.Where(e => e.Pending && !_palettes.ContainsKey((nint)e.Hwnd) && !_windows.ContainsKey((nint)e.Hwnd) && e.Matches((nint)e.Hwnd))
                     .Select(e => e.Observed()).Where(e => e.Pending)).ToList())

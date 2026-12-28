@@ -120,6 +120,7 @@ internal static partial class Program
             Check("late unactivated show never reverses rapid transfer", () => OnlyVisible(b));
             Ask("dispatch workspace 99");
             Check("only A shows on 99", () => OnlyVisible(a));
+            original = (Window.OuterRect(a), Window.OuterRect(b));
             Ask("pause");
             Check("pause restores both", Restored);
             Ask("resume");
@@ -127,6 +128,7 @@ internal static partial class Program
             Ask($"dispatchwindow {a} movetoworkspace {home}");
             Check("return to original workspace", Tiled);
         }
+        original = (Window.OuterRect(a), Window.OuterRect(b));
         Ask("quit");
         Check("clean exit", () => manager.HasExited && manager.ExitCode == 0);
         Check("quit restores both", Restored);
@@ -145,6 +147,7 @@ internal static partial class Program
             Check("ready for watchdog recovery", Tiled);
             Request(crash, "dispatch workspace 98").GetAwaiter().GetResult();
             Check("hidden before killing manager", () => !IsWindowVisible(a) && !IsWindowVisible(b));
+            original = (Window.OuterRect(a), Window.OuterRect(b));
             crash.Kill();
             Check("real recovery child restores both clients", Restored);
         }
