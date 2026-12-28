@@ -5,6 +5,16 @@ namespace HyprWin.Tests;
 public class AnimationTests
 {
     [Fact]
+    public void Default_workspace_fades_and_border_color_follow_the_configured_curves()
+    {
+        var workspace = Config.DefaultAnimations["workspaces"];
+        Assert.False(workspace.Slide);
+        Assert.Equal((194, new Curve(.5, .5, .75, 1)), (workspace.Duration, workspace.Curve));
+        var border = Config.DefaultAnimations["border"];
+        Assert.Equal((539, new Curve(.23, 1, .32, 1)), (border.Duration, border.Curve));
+    }
+
+    [Fact]
     public void Spring_preserves_velocity_and_position_on_reversal()
     {
         var before = Spring.Sample(10, 900, 0, .083);

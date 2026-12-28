@@ -21,7 +21,7 @@ public sealed record Curve(double X1, double Y1, double X2, double Y2)
 }
 
 /// <param name="Duration">In milliseconds. For borderangle: one full turn.</param>
-/// <param name="Slide">For workspaces: windows also move a little, instead of only fading.</param>
+/// <param name="Slide">For workspaces: slide a full monitor width in addition to fading.</param>
 public sealed record Animation(bool Enabled, int Duration, Curve Curve, bool Slide = true, double StartScale = 1, bool Spring = false);
 
 /// <summary>Closed-form unit-mass underdamped spring, with time in seconds.</summary>

@@ -116,10 +116,11 @@ internal sealed unsafe partial class WindowManager
         if (!interrupted)
         {
             SetAlpha(w, 0);
-            if (movable) Request(w, from);
+            if (movable && Window.Frame(w.Hwnd) != home) Request(w, home);
             ShowWindowAsync(w.Hwnd, SW_SHOWNA);
         }
-        if (movable) StartMotion(w, from, home, animation);
+        if (movable && from != home) StartMotion(w, from, home, animation);
+        else w.Motion = null;
         StartFade(w, OpacityOf(w), animation);
     }
 
@@ -139,7 +140,8 @@ internal sealed unsafe partial class WindowManager
         {
             if (!w.Tiled) w.Rest = home;
             var (x, y) = SlideDistance(w, animation);
-            StartMotion(w, Window.Frame(w.Hwnd), home.Moved(-x, -y), animation);
+            if (x != 0 || y != 0) StartMotion(w, Window.Frame(w.Hwnd), home.Moved(-x, -y), animation);
+            else w.Motion = null;
         }
         StartFade(w, 0, animation);
     }
@@ -173,8 +175,8 @@ internal sealed unsafe partial class WindowManager
 
     private (int X, int Y) SlideDistance(ManagedWindow w, Animation animation)
     {
-        // A short way only: nothing clips real windows at the edge of a monitor, so they would show up on the next one.
-        int distance = animation.Slide ? (w.Workspace.Output?.Bounds.Width ?? 0) / 10 : 0;
+        // The monitor host clips the image. The actual window stays on its own display.
+        int distance = animation.Slide ? w.Workspace.Output?.Bounds.Width ?? 0 : 0;
         return (_slide.X * distance, _slide.Y * distance);
     }
 
@@ -279,6 +281,8 @@ internal sealed unsafe partial class WindowManager
             ghost.Dispose();
             motion.Ghost = null;
         }
+        // Without clipping, degrade workspace slides to a fade on the current monitor.
+        if (w.Leaving || w.Fade?.Animation == motion.Animation) return;
         motion.Direct = true;
         // Requests are queued in the app. One that is slow to redraw must skip steps, not work through a backlog.
         if (motion.Sent is { } sent && Window.OuterRect(w.Hwnd) != sent && now - motion.SentAt < SlowWindow) return;
