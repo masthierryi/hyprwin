@@ -96,6 +96,8 @@ try {
         }
         Invoke-TestStage idle $desktop @('--idle')
         Invoke-TestStage preview $desktop @('--preview')
+        if ([Environment]::OSVersion.Version.Build -eq 19045) { Invoke-TestStage terminal-slots $desktop @('--terminals') }
+        Invoke-TestStage explorer-resize $desktop @('--explorer')
         Invoke-TestStage motion-profile $desktop @('--profile-motion')
         Invoke-TestStage soak $desktop @('--soak', "$SoakSeconds") ($SoakSeconds + 75)
     }

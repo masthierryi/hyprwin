@@ -1,6 +1,6 @@
 #Requires -Version 7.2
 [CmdletBinding()]
-param([switch]$Critical, [switch]$TraceIdle, [switch]$ValidateOnly, [int]$GuardPid, [long]$GuardStart)
+param([switch]$Critical, [switch]$TraceIdle, [switch]$NativeLimits, [switch]$ValidateOnly, [int]$GuardPid, [long]$GuardStart)
 if ($GuardPid) {
     $process = Get-Process -Id $GuardPid -ErrorAction SilentlyContinue
     if ($process -and $process.ProcessName -eq 'hyprwin' -and $process.StartTime.ToFileTimeUtc() -eq $GuardStart -and !$process.WaitForExit(898000)) {
@@ -12,13 +12,14 @@ $ErrorActionPreference='Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'
 $env:DOTNET_ROOT = Join-Path $artifacts 'dotnet'
-$exe = Join-Path $root 'src/HyprWin/bin/Task3/Release/net10.0-windows10.0.17763.0/hyprwin.exe'
+$exe = Join-Path $root 'src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe'
 $review = New-Item -ItemType Directory -Path (Join-Path $artifacts 'task3-review') -Force
 $config = Join-Path $review.FullName 'review.lua'
 $lua = (Get-Content -LiteralPath (Join-Path $root 'src/HyprWin.Core/init.lua') -Raw).Replace('animation_backend = "window"','animations = true, animation_backend = "ghost"')
-$lua = $lua.Replace('bypass_size_limits = false', 'bypass_size_limits = true')
+if (!$NativeLimits) { $lua = $lua.Replace('bypass_size_limits = false', 'bypass_size_limits = true') }
 $lua += "`n" + 'animation("windows", { damping = "critical" })' + "`n" + 'animation("open", { damping = "critical" })'
 $lua += "`n" + 'animation("workspaces", { style = "slide" })'
+if (!$ValidateOnly -and (Get-Process -Name glazewm -ErrorAction SilentlyContinue)) { throw 'Close GlazeWM before the review.' }
 if (!$ValidateOnly -and (Get-Process -Name hyprwin -ErrorAction SilentlyContinue)) {
     throw 'HyprWin is already running. Quit it with Ctrl+Alt+Shift+Q, then retry.'
 }
@@ -33,8 +34,8 @@ $info.ArgumentList.Add('--config')
 $info.ArgumentList.Add($config)
 $trace = Join-Path $review.FullName ("idle-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 if (!$ValidateOnly) {
+    Write-Host "Using $exe"
     Write-Host 'Timed ghost review on your desktop for up to 15 minutes. Press Ctrl+Alt+Shift+Q to quit or Ctrl+Alt+Shift+P to pause.'
-    if (Get-Process -Name glazewm -ErrorAction SilentlyContinue) { throw 'Close GlazeWM before the review.' }
     $info.Environment['HYPRWIN_IDLE_TRACE'] = $trace
     Write-Host "First 5 minutes traced to $trace. Leave the first 35 seconds idle."
 }

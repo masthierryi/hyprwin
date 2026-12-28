@@ -329,7 +329,16 @@ internal sealed unsafe partial class WindowManager
             if (!w.Floating && saved is null && effects.Pseudo) w.PseudoSize = w.NaturalSize;
             if (!w.Floating && saved?.PseudoSize is { Width: > 0 and <= 65535, Height: > 0 and <= 65535 } size) w.PseudoSize = size;
             if (w.Floating && (saved?.Pinned ?? effects.Pin) && !w.Workspace.IsSpecial) w.Pin = OutputOf(hwnd);
-            IdleTrace.Event(info.Class == "CabinetWClass" ? "Explorer" : info.Process.Equals("WindowsTerminal.exe", StringComparison.OrdinalIgnoreCase) ? "Terminal" : "Manage", hwnd, pid);
+            IdleTrace.Event(info.Class switch
+            {
+                "CabinetWClass" => "Explorer",
+                "CASCADIA_HOSTING_WINDOW_CLASS" or "ConsoleWindowClass" => "Terminal",
+                "Notepad" => "Notepad",
+                "ApplicationFrameWindow" => "AppFrame",
+                _ when info.Process.Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) => "Chrome",
+                _ when info.Process.Equals("WindowsTerminal.exe", StringComparison.OrdinalIgnoreCase) => "Terminal",
+                _ => "Manage",
+            }, hwnd, pid);
             _spaces.Assign(hwnd, w.Workspace);
             Log.Info($"New window {w}: {(w.Floating ? "float" : "tile")} on workspace {w.Workspace.Name}");
             _events.Enqueue(new("window_open", info, w.Workspace.Name, hwnd));
@@ -1219,6 +1228,8 @@ internal sealed unsafe partial class WindowManager
             if (!w.OnScreen || !w.StillExists || !Window.IsShown(w.Hwnd) || IsZoomed(w.Hwnd)
                 || IsFullscreen(w) || !w.Tiled && !w.Fullscreen) continue;
             var actual = Window.Frame(w.Hwnd);
+            IdleTrace.Event("ObservedWidth", w.Hwnd, (uint)actual.Width);
+            IdleTrace.Event("ObservedHeight", w.Hwnd, (uint)actual.Height);
             if (actual == w.Target)
             {
                 w.Negotiations = w.Corrections = 0;

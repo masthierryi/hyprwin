@@ -53,6 +53,9 @@ public sealed class LuaConfigTests : IDisposable
     public void Ghost_requires_explicit_opt_in()
     {
         Assert.Equal(AnimationBackend.Window, Load(LuaConfig.DefaultText).Config.AnimationBackend);
+        Assert.False(Load(LuaConfig.DefaultText).Config.BypassSizeLimits);
+        Assert.False(Load(LuaConfig.DefaultText).Config.FloatOnMinimumSize);
+        Assert.True(Load("config = { bypass_size_limits = true }").Config.BypassSizeLimits);
         Assert.Equal(AnimationBackend.Ghost, Load("config = { animation_backend = 'ghost' }").Config.AnimationBackend);
         Assert.Contains("window", Error("config = { animation_backend = 'other' }"));
     }

@@ -31,6 +31,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args.Length == 0) return PrivateDesktop.Run();
+        if (args is ["--notepad"] && Environment.OSVersion.Version.Build == 19045) return PrivateDesktop.Run("--notepad");
         if (args is ["--explorer"]) return PrivateDesktop.Run("--explorer");
         if (args is ["--terminals"]) return PrivateDesktop.Run("--terminals");
         if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
@@ -59,6 +60,7 @@ internal static partial class Program
             }
             nint target = CreateWindowEx(0, "HyprWinFixture", "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
             MainThread.Start(target);
+            if (args[0] == "--notepad") { TestNotepad(args[1]); return 0; }
             if (args[0] == "--explorer") { TestExplorer(target); return 0; }
             if (args[0] == "--terminals") { TestTerminals(target, args[1]); return 0; }
             if (args[0] == "--idle") { TestIdle(target); return 0; }
@@ -239,6 +241,28 @@ internal static partial class Program
         finally { TraceWrite = null; }
     }
 
+    // Manual comparison for classic Notepad only. Do not activate packaged apps on the user's desktop.
+    private static void TestNotepad(string desktop)
+    {
+        using var process = PrivateDesktop.OpenNotepad(desktop);
+        nint hwnd = 0;
+        Check("isolated classic Notepad", () =>
+        {
+            hwnd = WindowManager.EnumerateWindows().FirstOrDefault(h => IsWindowVisible(h)
+                && GetWindowThreadProcessId(h, out var pid) != 0 && pid == process.Id && Window.ClassName(h) == "Notepad");
+            return hwnd != 0;
+        });
+        foreach (uint option in new uint[] { 0, SWP_NOSENDCHANGING })
+        {
+            if (!SetWindowPos(hwnd, 0, 100, 100, 90, 72, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | option))
+                throw new Exception("Notepad refused sizing");
+            var timer = Stopwatch.StartNew();
+            Check("native sizing observed", () => timer.ElapsedMilliseconds >= 400 && Window.IsShown(hwnd));
+            var r = Window.OuterRect(hwnd);
+            Console.WriteLine($"Notepad outer 90x72, option {option:X}, actual {r.Width}x{r.Height}");
+        }
+    }
+
     private static void TestExplorer(nint target)
     {
         // Exercise the Explorer policy with our own message pump, including a client-owned layer.
@@ -414,7 +438,8 @@ internal static partial class Program
             if (!slot.Read(out var frame) || frame.X != original.Item1.X + i) throw new Exception("lost frame");
         }
         long frameBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        Check("warm visual frame handoff allocates zero bytes", () => frameBytes == 0);
+        Console.WriteLine($"Frame handoff bytes {frameBytes}");
+        Check("warm visual frame handoff allocates zero bytes", () => frameBytes == 0, 100);
         Check("watchdog never removes a reused live appbar handle", () => !AppBarRecovery.Orphan(a));
         var gate = new WindowManager.DisplayGate();
         var aPanel = new WindowManager.Display(1, "A", "id1", default, new(0, 0, 100, 100), 1);
