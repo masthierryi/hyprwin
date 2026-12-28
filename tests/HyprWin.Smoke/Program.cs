@@ -12,8 +12,11 @@ const uint WS_OVERLAPPEDWINDOW = 0xCF0000, WS_VISIBLE = 0x10000000, WS_CAPTION =
 
 int failures = 0;
 int buttons = 0;
+GlideProbe? glide = null;
 WndProc proc = (hwnd, msg, w, l) =>
 {
+    if (msg == 0x47 && Volatile.Read(ref glide) is { } probe && hwnd == probe.Hwnd)
+        probe.Position(Window.OuterRect(hwnd));
     if (msg is WM_LBUTTONDOWN or WM_LBUTTONUP or WM_RBUTTONDOWN or WM_RBUTTONUP)
         Interlocked.Increment(ref buttons);
     return DefWindowProc(hwnd, msg, w, l);
@@ -42,7 +45,8 @@ var before = all.ToDictionary(w => w, Window.OuterRect);
 
 string configPath = Path.Combine(Directory.CreateTempSubdirectory("hyprwin-smoke-").FullName, "init.lua");
 bool animations = args.Contains("animations");
-void Configure(string lua) => File.WriteAllText(configPath, $"config = {{ animations = {(animations ? "true" : "false")} }}\n"
+bool ghost = animations && args.Contains("ghost");
+void Configure(string lua) => File.WriteAllText(configPath, $"config = {{ animations = {(animations ? "true" : "false")}, animation_backend = '{(ghost ? "ghost" : "window")}' }}\n"
     + "windowrule('ignore', { title = '' })\n"
     + "windowrule('tile', { class = 'HyprWinSmoke' })\n"
     + "windowrule('float', { class = 'HyprWinSmoke', title = 'Dialog' })\n" + lua);
@@ -147,8 +151,20 @@ try
         // Watch the windows change places, and let the app notice where they have been.
         var (left, right) = LeftAndRightNeighbours(a, b, c, d);
         Focus(left);
-        var seen = Watch(() => Window.Frame(left), () => Press(Win, Shift, Right));
-        Check($"windows glide to their new place ({seen.Count} positions in 250 ms)", () => seen.Count >= 5 && Tiled(a, b, c, d));
+        var (from, to) = (Window.Frame(left), Window.Frame(right));
+        var probe = new GlideProbe(left, Window.OuterRect(left));
+        Volatile.Write(ref glide, probe);
+        bool covered = false;
+        nint Host() => FindWindowEx(0, 0, "HyprWinThumbnail", null);
+        var seen = Watch(() =>
+        {
+            covered |= Alpha(left) == 0 && IsWindowVisible(Host());
+            return Window.Frame(left);
+        }, () => Press(Win, Shift, Right));
+        Check($"windows glide to their new place (ghost={ghost}, covered={covered}, {probe.Moves} moves, {seen.Count} frames)",
+            () => Window.Frame(left) == to && Window.Frame(right) == from && Tiled(a, b, c, d)
+                && Host() == 0 && probe.Valid(ghost, covered, seen.Count));
+        Volatile.Write(ref glide, null);
         Press(Win, '2');
         Thread.Sleep(100);
         Check("workspaces fade", () => Hidden(a, b, c, d, dialog));
@@ -475,11 +491,14 @@ void DumpZOrder()
 // Every different value that something has during an action and the animation it starts.
 static HashSet<T> Watch<T>(Func<T> sample, Action action)
 {
-    var seen = new HashSet<T>();
+    var seen = new HashSet<T> { sample() };
+    using var started = new ManualResetEventSlim();
     var watch = Task.Run(() =>
     {
+        started.Set();
         for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 600; Thread.Sleep(2)) seen.Add(sample());
     });
+    started.Wait();
     action();
     watch.Wait();
     return seen;

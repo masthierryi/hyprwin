@@ -77,7 +77,7 @@ jobs:
         run: src\HyprWin\bin\Release\net10.0-windows10.0.17763.0\hyprwin.exe --list
       - name: End-to-end test ${{ matrix.attempt }} of 5
         timeout-minutes: 8
-        run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe ${{ matrix.variant }} 2>&1 | Tee-Object artifacts/test/smoke.log
+        run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe ${{ matrix.variant }} ${{ matrix.attempt <= 2 && 'ghost' || 'window' }} 2>&1 | Tee-Object artifacts/test/smoke.log
       - if: failure()
         run: ./tools/ci-screenshot.ps1
       - uses: actions/upload-artifact@v4
