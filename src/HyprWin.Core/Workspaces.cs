@@ -180,7 +180,16 @@ public sealed class Workspaces(Config config)
 
     private void FillNew(Output output, string? preferred)
     {
-        var returning = _all.Values.Where(w => !w.Visible && w.Home?.Device == output.Device).OrderByDescending(w => w.Home!.Value.Active).ToList();
+        var returning = _all.Values.Where(w => w.Home?.Device == output.Device).OrderByDescending(w => w.Home!.Value.Active).ToList();
+        foreach (var displaced in returning.Where(w => w.Visible))
+        {
+            var survivor = displaced.Output!;
+            var replacement = survivor.Previous is { Visible: false } previous && previous.Output == survivor && !returning.Contains(previous)
+                ? previous : Enumerable.Range(1, 99).Select(n => this[n.ToString()])
+                    .First(w => !w.Visible && !returning.Contains(w) && (w.Output == survivor || w.Windows.Count == 0));
+            Activate(replacement, survivor);
+            if (Focused == survivor) Focused = output;
+        }
         foreach (var workspace in returning) (workspace.Output, workspace.Home) = (output, null);
 
         var active = preferred is not null && Workspace.IsName(preferred) && preferred != Workspace.SpecialName && !this[preferred].Visible ? this[preferred] : returning.FirstOrDefault();

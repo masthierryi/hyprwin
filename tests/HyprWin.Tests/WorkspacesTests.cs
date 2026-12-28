@@ -10,6 +10,20 @@ public class WorkspacesTests
     private void Window(nint window, string workspace) => _spaces.Assign(window, _spaces[workspace]);
     private string Shown => string.Join(' ', _spaces.Outputs.Select(o => $"{o.Device}:{o.Active.Name}"));
 
+    [Fact]
+    public void A_visible_displaced_workspace_returns_and_refills_the_survivor()
+    {
+        TwoMonitors();
+        Window(1, "1");
+        Window(2, "2");
+        _spaces.Remove(_right);
+        _spaces.Show(_spaces["2"]);
+        _spaces.Add([new Output("right")]);
+        Assert.Equal("left:1 right:2", Shown);
+        Assert.Equal(2, _spaces.All.Count(w => w.Visible));
+        Assert.Same(_spaces["2"].Output, _spaces.Focused);
+    }
+
     private void TwoMonitors()
     {
         _spaces.Add([_left, _right]);
