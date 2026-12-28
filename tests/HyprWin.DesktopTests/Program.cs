@@ -255,14 +255,18 @@ internal static partial class Program
         Check("simulate crash with hidden windows", () => !IsWindowVisible(a) && !IsWindowVisible(b));
         var wrong = crash with { Windows = crash.Windows.Select(e => e.Hwnd == b ? e with { Class = "AnotherApp" } : e).ToArray() };
         if (!wrong.Save(Journal)) throw new Exception("journal write failed");
+        if (!Layered.Add(a, 1)) throw new Exception("could not prepare stalled layer");
+        var recoveryTime = Stopwatch.StartNew();
         PostMessage(a, WM_APP + 71, 0, 0);
         Check("client pump stalled", () => Blocked.IsSet);
         Session.Recover(Journal);
+        if (recoveryTime.ElapsedMilliseconds >= 700) throw new Exception("recovery blocked on an unresponsive client");
         var pending = Session.Load(Journal).Windows.Single(e => e.Hwnd == a);
         Resume.Set();
         Check("queued restore stays journaled", () => pending.Hidden && pending.Original != null);
         Check("recovery checks identity and restores original placement", () => IsWindowVisible(a) && !IsWindowVisible(b)
             && Window.OuterRect(a) == original.Item1 && AppAlpha());
+        Check("layer cleanup after unstall", () => (GetWindowLong(a, GWL_EXSTYLE) & WS_EX_LAYERED) == 0);
         Session.Recover(Journal);
         Check("verified restore clears pending work", () => !Session.Load(Journal).Windows.Single(e => e.Hwnd == a).Hidden);
         if (Session.Recover(Journal) != 0) throw new Exception("recovery should be idempotent");

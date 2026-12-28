@@ -118,7 +118,15 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
             nint hwnd = (nint)w.Hwnd;
             if (!w.Pending || !w.Matches(hwnd)) continue;
             var pending = w.Observed();
-            if (pending.Layered) Win32.Layered.Remove(hwnd);
+            if (pending.Layered)
+            {
+                // Restoring alpha is immediate. Removing the style can block in the client.
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                _ = Task.Run(() =>
+                {
+                    if (pending.Matches(hwnd)) Win32.Layered.Remove(hwnd);
+                });
+            }
             if (pending.Original?.Restore(hwnd, pending.Hidden) != true && pending.Hidden)
                 ShowWindowAsync(hwnd, SW_SHOWNA);
             windows[i] = pending.Observed();
@@ -126,6 +134,26 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         }
         if (count > 0) (session with { Windows = windows }).Save(path);
         return count;
+    }
+
+    // Only the standalone repair process can wait. Give queued requests a bounded
+    // opportunity to complete before this process and its background workers exit.
+    public static int Repair()
+    {
+        var before = Load(FilePath);
+        Recover();
+        var watch = Stopwatch.StartNew();
+        Session observed;
+        do
+        {
+            var windows = before.Windows.Select(e => e.Observed()).ToArray();
+            observed = before with { Windows = windows };
+            if (!windows.Any(e => e.Pending && e.Matches((nint)e.Hwnd))) break;
+            Thread.Sleep(25);
+        } while (watch.ElapsedMilliseconds < 1500);
+        if (before.Windows.SequenceEqual(observed.Windows)) return 0;
+        observed.Save(FilePath);
+        return before.Windows.Zip(observed.Windows).Count(pair => pair.First.Pending && !pair.Second.Pending);
     }
 
     /// <summary>Starts a second process that calls <see cref="Recover"/> as soon as this one is gone, for whatever reason.</summary>
@@ -151,7 +179,7 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         catch (ArgumentException) { } // it is gone already
         // If HyprWin was started again in the meantime, it has taken care of them.
         using var mutex = new Mutex(true, Program.MutexName, out bool first);
-        if (first) Recover();
+        if (first) Repair();
         return 0;
     }
 }

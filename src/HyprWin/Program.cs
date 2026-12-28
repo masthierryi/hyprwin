@@ -66,7 +66,7 @@ internal static class Program
 
         if (restore)
         {
-            Console.WriteLine($"Recovered {Session.Recover()} windows.");
+            Console.WriteLine($"Recovered {Session.Repair()} windows.");
             return 0;
         }
 
@@ -80,7 +80,6 @@ internal static class Program
             _manager?.RestoreWindows();
         };
 
-        if (Session.Recover() is var lost and > 0) Log.Warn($"HyprWin did not exit normally last time, recovered {lost} windows");
         Session.StartWatchdog();
 
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.

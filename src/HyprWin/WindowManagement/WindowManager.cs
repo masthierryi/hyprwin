@@ -121,8 +121,7 @@ internal sealed unsafe partial class WindowManager
         // Keep the pre-release intent until the client has actually consumed its queue.
         SaveSession();
         RestoreWindows();
-        // Opacity is taken off in the background, because it has to wait for the apps. Do not wait forever for one that hangs.
-        Task.WaitAll([.. _windows.Values.Select(w => w.LayerTask)], 2000);
+        // Layer workers finish independently. A pending layer remains recoverable.
         var released = Session.Load(_sessionPath);
         (released with { Windows = released.Windows.Select(e => e.Observed()).ToArray() }).Save(_sessionPath);
         foreach (var w in _windows.Values) w.Border.Dispose();

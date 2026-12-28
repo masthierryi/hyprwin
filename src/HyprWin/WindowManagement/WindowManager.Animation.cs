@@ -256,7 +256,13 @@ internal sealed unsafe partial class WindowManager
     {
         if (w.Layer == LayerState.Pending)
         {
-            fade.Start = now;
+            // A stalled style worker must not keep the frame clock running forever.
+            if (now - fade.Start >= 500)
+            {
+                w.Alpha = fade.To;
+                w.Fade = null;
+                if (w.Leaving) HideNow(w);
+            }
             return;
         }
         double time = (now - fade.Start) / fade.Animation.Duration;
@@ -312,7 +318,7 @@ internal sealed unsafe partial class WindowManager
         w.LayerTask = w.LayerTask.ContinueWith(_ =>
         {
             if (w.OwnsLayer && w.StillExists) Layered.Remove(w.Hwnd);
-            w.OwnsLayer = false;
+            w.OwnsLayer = w.OwnsLayer && w.StillExists && (GetWindowLong(w.Hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;
         });
     }
 
