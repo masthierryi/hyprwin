@@ -33,6 +33,7 @@ internal static partial class Program
         if (args.Length == 0) return PrivateDesktop.Run();
         if (args is ["--notepad"] && Environment.OSVersion.Version.Build == 19045) return PrivateDesktop.Run("--notepad");
         if (args is ["--explorer"]) return PrivateDesktop.Run("--explorer");
+        if (args is ["--browser"]) return PrivateDesktop.Run("--browser");
         if (args is ["--terminals"]) return PrivateDesktop.Run("--terminals");
         if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
         if (args is ["--slides"]) return PrivateDesktop.Run("--slides");
@@ -63,6 +64,7 @@ internal static partial class Program
             MainThread.Start(target);
             if (args[0] == "--notepad") { TestNotepad(args[1]); return 0; }
             if (args[0] == "--explorer") { TestExplorer(target); return 0; }
+            if (args[0] == "--browser") { TestBrowserSwap(target); return 0; }
             if (args[0] == "--terminals") { TestTerminals(target, args[1]); return 0; }
             if (args[0] == "--idle") { TestIdle(target); return 0; }
             if (args[0] == "--slides") { TestSlides(target); return 0; }
@@ -270,6 +272,39 @@ internal static partial class Program
             var r = Window.OuterRect(hwnd);
             Console.WriteLine($"Notepad outer 90x72, option {option:X}, actual {r.Width}x{r.Height}");
         }
+    }
+
+    private static void TestBrowserSwap(nint target)
+    {
+        RegisterClass("MozillaWindowClass", Proc);
+        nint[] clients = [Open("A", 50, cls: "MozillaWindowClass"), Open("B", 100, cls: "MozillaWindowClass"),
+            Open("C", 150, cls: "MozillaWindowClass")];
+        var config = new Config { Animations = false, AnimationBackend = AnimationBackend.Ghost,
+            BypassSizeLimits = true, FocusFollowsMouse = false, SplitDirection = SplitDirection.Right };
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        Check("three browser slots", () => clients.All(h => Window.Frame(h).Height > 400));
+        var pair = clients.OrderBy(h => Window.Frame(h).Width).Take(2).OrderBy(h => Window.Frame(h).X).ToArray();
+        var (a, b) = (pair[0], pair[1]);
+        var (left, right) = (Window.Frame(a), Window.Frame(b));
+        // Waterfox restores its own width after the initial bypassed request, before verification.
+        int width = Math.Max(left.Width, right.Width) + 32;
+        foreach (var hwnd in pair)
+        {
+            var r = Window.OuterRect(hwnd);
+            SetWindowPos(hwnd, 0, 0, 0, r.Width + width - Window.Frame(hwnd).Width, r.Height,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        var timer = Stopwatch.StartNew();
+        Check("both clients kept their native width", () => timer.ElapsedMilliseconds >= 450 && pair.All(h => Window.Frame(h).Width == width));
+        wm.ApplyConfig(config with { Animations = true });
+        Check("browser layers ready", () => Session.Load(Journal).Windows.Count(e => e.Layered) == 3);
+        wm.Execute("swapsplit", "", a);
+        Check("exchanged sibling slots", () => Window.Frame(a).X == right.X && Window.Frame(b).X == left.X && HyprWin.Rendering.Ghost.Count == 0);
+        Console.WriteLine($"Slots {left.Width}/{right.Width}, accepted {width}, after swap {Window.Frame(a).Width}/{Window.Frame(b).Width}");
+        if (pair.Any(h => Window.Frame(h).Width != width)) throw new Exception("Equal split swap retried a refused size");
+        wm.Execute("resize", "left", a);
+        Check("real resize still requests the new split", () => Window.Frame(a).Width != width && HyprWin.Rendering.Ghost.Count == 0);
     }
 
     private static void TestExplorer(nint target)

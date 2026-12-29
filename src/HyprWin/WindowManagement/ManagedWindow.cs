@@ -109,6 +109,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
 
     /// <summary>Where the layout wants the window. Only meaningful while it is tiled or fullscreen.</summary>
     public Rect Target { get; set; }
+    public Rect LayoutBox { get; set; } // before inner and outer gaps
 
     /// <summary>The last position we asked for.</summary>
     public Rect Requested { get; set; }

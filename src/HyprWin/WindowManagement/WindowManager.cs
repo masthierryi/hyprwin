@@ -1191,7 +1191,7 @@ internal sealed unsafe partial class WindowManager
         }
     }
 
-    private IEnumerable<(ManagedWindow Window, Rect Frame)> Frames(Workspace workspace, ILayout layout)
+    private IEnumerable<(ManagedWindow Window, Rect Frame, Rect Box)> Frames(Workspace workspace, ILayout layout)
     {
         var output = workspace.Output!;
         var area = output.WorkArea;
@@ -1212,12 +1212,12 @@ internal sealed unsafe partial class WindowManager
             var w = _windows[hwnd];
             if (box.Width <= 0 || box.Height <= 0)
             {
-                yield return (w, default);
+                yield return (w, default, box);
                 continue;
             }
             var target = w.Fullscreen ? output.Bounds : Geometry.ApplyGaps(box, area, inner, outer);
             if (!w.Fullscreen && w.PseudoSize is { } size) target = target.FitCentered(size);
-            yield return (w, target);
+            yield return (w, target, box);
         }
     }
 
@@ -1293,7 +1293,7 @@ internal sealed unsafe partial class WindowManager
             }
             else if (w.Corrections++ < MaxCorrections)
             {
-                if (!Position(w)) Refused(w);
+                if (!Position(w, w.Target)) Refused(w);
                 else VerifyLater(w);
             }
         }
@@ -1304,7 +1304,7 @@ internal sealed unsafe partial class WindowManager
 
     private void Arrange(Workspace workspace, bool resizing)
     {
-        foreach (var (w, target) in Frames(workspace, workspace.Layout))
+        foreach (var (w, target, box) in Frames(workspace, workspace.Layout))
         {
             if (target.Width <= 0 || target.Height <= 0)
             {
@@ -1314,23 +1314,37 @@ internal sealed unsafe partial class WindowManager
                 Restore(w);
                 return; // dirty, resplit without the unplaceable leaf
             }
-            if (target != w.Target) w.Corrections = 0;
-            else if (!_config.FloatOnMinimumSize && w.Corrections == MaxCorrections && !w.Fullscreen) continue;
+            var previous = w.LayoutBox;
+            w.LayoutBox = box;
+            var placement = target;
+            if (!_config.FloatOnMinimumSize && w.Corrections == MaxCorrections && !w.Fullscreen)
+            {
+                if (target == w.Target) continue;
+                // Exchanging equal leaves can change the gaps at the screen edge.
+                // Translate an oversized client without asking it to shrink again.
+                if (!resizing && !w.Hidden && previous != box && previous.Width == box.Width && previous.Height == box.Height)
+                {
+                    var actual = Window.Frame(w.Hwnd);
+                    if (actual.Width > w.Target.Width && actual.Width > target.Width) placement = placement with { Width = actual.Width };
+                    if (actual.Height > w.Target.Height && actual.Height > target.Height) placement = placement with { Height = actual.Height };
+                }
+            }
+            if (target != w.Target && placement == target) w.Corrections = 0;
             w.Target = target;
-            if (!MoveToTarget(w, resizing)) Refused(w);
+            if (!MoveToTarget(w, resizing, placement)) Refused(w);
             else VerifyLater(w);
             UpdateBorder(w);
         }
     }
 
     /// <summary>Asks the window to go to its target. False if Windows does not allow us to move it.</summary>
-    private bool Position(ManagedWindow w)
+    private bool Position(ManagedWindow w, Rect frame)
     {
         if (IsZoomed(w.Hwnd) || IsFullscreen(w)) return true;
         UpdateMargins(w);
-        if (Window.OuterRect(w.Hwnd) == Outer(w, w.Target)) return true;
-        w.Requested = w.Target;
-        return Request(w, w.Target);
+        if (Window.OuterRect(w.Hwnd) == Outer(w, frame)) return true;
+        w.Requested = frame;
+        return Request(w, frame);
     }
 
     /// <summary>The window rectangle, including the invisible resize border, that gives this frame.</summary>

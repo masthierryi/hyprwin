@@ -36,32 +36,33 @@ internal sealed unsafe partial class WindowManager
     }
 
     /// <summary>Brings a window to its target. False if Windows does not allow us to move it.</summary>
-    private bool MoveToTarget(ManagedWindow w, bool resizing = false)
+    private bool MoveToTarget(ManagedWindow w, bool resizing = false, Rect? placement = null)
     {
         if (w.Leaving) return true;
         if (_gesture is { Drag.Started: true } gesture && w == gesture.Window) return true;
-        if (w.Motion?.To == w.Target && AnimationFor("windows", w) is not null) return true;
+        var to = placement ?? w.Target;
+        if (w.Motion?.To == to && AnimationFor("windows", w) is not null) return true;
         bool opening = w.Opening;
         w.Opening = false;
         var animation = AnimationFor(opening ? "open" : "windows", w, resizing && !opening);
         if (w.Hidden || !w.OnScreen || IsZoomed(w.Hwnd) || IsFullscreen(w) || animation is null)
         {
             w.Motion = null;
-            return Position(w);
+            return Position(w, to);
         }
         if (opening)
         {
-            var initial = w.Target.Centered(animation.StartScale);
-            if (initial == w.Target) return Position(w);
+            var initial = to.Centered(animation.StartScale);
+            if (initial == to) return Position(w, to);
             UpdateMargins(w);
-            StartMotion(w, initial, w.Target, animation, opening: true);
+            StartMotion(w, initial, to, animation, opening: true);
             return true;
         }
         var from = Window.Frame(w.Hwnd);
         // An older asynchronous request can still be in flight, even when we see the new target already.
-        if (from == w.Target && w.Motion is null) return true;
+        if (from == to && w.Motion is null) return true;
         UpdateMargins(w);
-        StartMotion(w, from, w.Target, animation);
+        StartMotion(w, from, to, animation);
         return true;
     }
 
@@ -89,7 +90,7 @@ internal sealed unsafe partial class WindowManager
         if (!workspace)
         {
             w.Requested = to;
-            w.Corrections = 0;
+            if (!w.Tiled || to == w.Target) w.Corrections = 0;
         }
         StartFrames();
         if (previous != null) _clock.RequestFrame();

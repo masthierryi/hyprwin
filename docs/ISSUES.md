@@ -4,6 +4,8 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**22:23 review, Waterfox.** The trace showed 465 and 470 px requests with the bypass flag, then two 502 px frames. The private `--browser` test reproduced both clients shrinking on exchange. Moving between equal layout boxes now keeps a refused dimension when both slots are smaller, even across different edge gaps. The rerun kept both at 502 px and a deliberate resize changed the split. The layout still uses 465 and 470 px. Applications can still exceed their slots after a bypassed placement. Check the fourth split, a workspace round trip and two swaps with real Waterfox.
+
 The four Win+mouse release orders passed on screen. The 15-minute stop was the review watchdog. Keep the gesture release logic and smoke checks. The masking key changed after the screenshot investigation.
 
 **2a1, 2a3, 2f1, 3 at 150%.** A refused size caused a fifth client write in the two-tile test. Default verification now accepts size mismatches without retries, moving the sibling or releasing the tile. Gap-driven Dwindle redistribution and legacy minimum handling require `float_on_minimum_size = true`. Ordinary moves and explicit drag changes remain separate.
