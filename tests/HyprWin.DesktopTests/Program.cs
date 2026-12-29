@@ -293,8 +293,11 @@ internal static partial class Program
         RegisterClass("MozillaWindowClass", Proc);
         nint[] clients = [Open("A", 50, cls: "MozillaWindowClass"), Open("B", 100, cls: "MozillaWindowClass"),
             Open("C", 150, cls: "MozillaWindowClass")];
-        var config = new Config { Animations = false, AnimationBackend = AnimationBackend.Ghost,
-            BypassSizeLimits = true, FocusFollowsMouse = false, SplitDirection = SplitDirection.Right };
+        var config = new Config
+        {
+            Animations = false, AnimationBackend = AnimationBackend.Ghost,
+            BypassSizeLimits = true, FocusFollowsMouse = false, SplitDirection = SplitDirection.Right
+        };
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
         Check("three browser slots", () => clients.All(h => Window.Frame(h).Height > 400));

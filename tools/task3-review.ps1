@@ -9,6 +9,28 @@ if ($GuardPid) {
     return
 }
 $ErrorActionPreference='Stop'
+
+function Request-ReviewQuit([uint32] $ManagerId, [string] $PipeName) {
+    # The pipe name is shared by all desktops. A replacement manager must never
+    # receive a delayed quit from the previous review.
+    if (!('Review.HyprWinReviewPipe' -as [type])) {
+        Add-Type -Name HyprWinReviewPipe -Namespace Review -MemberDefinition @'
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        public static extern bool GetNamedPipeServerProcessId(
+            Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
+'@
+    }
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $PipeName, 'InOut', 'Asynchronous, CurrentUserOnly')
+    try {
+        $pipe.Connect(500)
+        [uint32]$owner = 0
+        if ([Review.HyprWinReviewPipe]::GetNamedPipeServerProcessId($pipe.SafePipeHandle, [ref]$owner) -and $owner -eq $ManagerId) {
+            $request = [Text.Encoding]::UTF8.GetBytes("quit`n")
+            if (!$pipe.WriteAsync($request, 0, $request.Length).Wait(500)) { throw 'Quit request timed out' }
+        }
+    } finally { $pipe.Dispose() }
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'
 $env:DOTNET_ROOT = Join-Path $artifacts 'dotnet'
@@ -44,6 +66,23 @@ try {
     if ($ValidateOnly) {
         if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Lua validation failed' }
         Write-Host "OK ghost Lua, critical damping, slide"
+        # Exercise the timeout request on a disposable pipe, never the live manager.
+        $name = "hyprwin-test-$([guid]::NewGuid())"
+        $server = [IO.Pipes.NamedPipeServerStream]::new($name, 'InOut', 1, 'Byte', 'Asynchronous, CurrentUserOnly', 256, 256)
+        try {
+            foreach ($expected in 0, $PID) {
+                $connection = $server.WaitForConnectionAsync()
+                Request-ReviewQuit $expected $name
+                if (!$connection.Wait(2000)) { throw 'Timeout request did not connect' }
+                $buffer = [byte[]]::new(16)
+                $read = $server.ReadAsync($buffer, 0, $buffer.Length)
+                if (!$read.Wait(2000)) { throw 'Timeout request did not finish' }
+                $message = [Text.Encoding]::UTF8.GetString($buffer, 0, $read.Result)
+                if ($message -cne $(if ($expected) { "quit`n" } else { '' })) { throw 'Wrong timeout request' }
+                $server.Disconnect()
+            }
+            Write-Host 'OK only the review PID receives quit'
+        } finally { $server.Dispose() }
         return
     }
     if ($app.WaitForExit(1200)) { throw 'Manager exited during startup' }
@@ -52,7 +91,13 @@ try {
         '-NoProfile', '-File', ('"' + $PSCommandPath + '"'), '-GuardPid', $app.Id, '-GuardStart', $app.StartTime.ToFileTimeUtc()
     )
     if (!(Test-Path -LiteralPath $trace)) { Write-Warning "Trace missing. Check $env:LOCALAPPDATA\HyprWin\hyprwin.log" }
-    if (!$app.WaitForExit(898000)) { Write-Warning 'Review time limit reached. Stopping the test manager.' }
+    if (!$app.WaitForExit(893000)) {
+        Write-Host 'Scheduled review end. Asking HyprWin to quit and remove its tray icon.'
+        try { Request-ReviewQuit $app.Id "hyprwin-$([Environment]::UserName)" }
+        catch { Write-Warning "Could not request a clean exit. $_" }
+        if (!$app.WaitForExit(5000)) { Write-Warning 'Review deadline reached. Forcing the test manager to stop.' }
+    }
+    if ($app.HasExited -and $app.ExitCode -ne 0) { Write-Warning "Review manager exited with code $($app.ExitCode). Check $env:LOCALAPPDATA\HyprWin\hyprwin.log" }
 } finally {
     if (!$app.HasExited) { $app.Kill(); [void]$app.WaitForExit(3000) }
     $app.Dispose()
