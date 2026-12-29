@@ -71,6 +71,8 @@ https://github.com/LGUG2Z/komorebi/blob/master/komorebi/src/animation/ghost.rs
 - One thread owns hosts and borders; no locks shared with the window manager.
   https://github.com/LGUG2Z/komorebi/commit/aa353a71
 - Stretch the full thumbnail to the destination. Verify all four edges on scaled displays.
+  During a ghost resize, place the hidden client once at the start so it can repaint
+  while the thumbnail moves. If the client owns its layer, resize once and redraw its children.
   https://github.com/LGUG2Z/komorebi/commit/1a36f398
 - Every ghost lands on its own, with a timeout. None may stay on screen.
   https://github.com/LGUG2Z/komorebi/commit/365d705c

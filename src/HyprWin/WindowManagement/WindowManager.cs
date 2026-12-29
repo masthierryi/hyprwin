@@ -1342,9 +1342,12 @@ internal sealed unsafe partial class WindowManager
         IdleTrace.Event("Height", w.Hwnd, (uint)frame.Height);
         if (wanted.Width <= 0 || wanted.Height <= 0) return true;
         uint flags = SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
-        if (w.Motion is { ExplorerResize: true } folder && frame == folder.To)
+        var current = Window.OuterRect(w.Hwnd);
+        if (current.Width == wanted.Width && current.Height == wanted.Height) flags |= SWP_NOSIZE;
+        else if (w.Motion is { SingleResize: true } resize && frame == resize.To)
             flags |= SWP_NOCOPYBITS;
-        if (_config.BypassSizeLimits && !_config.FloatOnMinimumSize && w.Tiled && frame == w.Target
+        if ((wanted.Width < current.Width || wanted.Height < current.Height)
+            && _config.BypassSizeLimits && !_config.FloatOnMinimumSize && w.Tiled && frame == w.Target
             && !w.Hidden && !w.Sticky && !w.Fullscreen && !w.NativeFullscreen && !w.Info.HasOwner
             && w.OnScreen && Window.IsShown(w.Hwnd) && !IsHungAppWindow(w.Hwnd))
             flags |= SWP_NOSENDCHANGING;

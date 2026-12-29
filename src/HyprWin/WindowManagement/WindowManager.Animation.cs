@@ -80,7 +80,7 @@ internal sealed unsafe partial class WindowManager
             ghost = null;
         }
         w.Motion = new Motion { From = from, To = to, Animation = animation, Start = start, Velocity = velocity, Ghost = ghost, WorkspaceSlide = workspace, Opening = opening };
-        w.Motion.ExplorerResize = !workspace && w.Info.Class == "CabinetWClass"
+        w.Motion.SingleResize = !workspace && (_config.AnimationBackend == AnimationBackend.Ghost || w.Info.Class == "CabinetWClass")
             && (opening || from.Width != to.Width || from.Height != to.Height);
         // Only workspace slides should be clipped at the monitor boundary.
         if (!workspace && OutputAt(from) != w.Workspace.Output) w.Motion.Direct = true;
@@ -257,14 +257,13 @@ internal sealed unsafe partial class WindowManager
     private static bool Painted(ManagedWindow w, Motion motion, double now)
     {
         bool arrived = Window.OuterRect(w.Hwnd) == Outer(w, motion.To);
-        if (motion.ExplorerResize && !motion.Redrawn && (arrived || now - motion.SentAt >= 120))
+        if (motion.SingleResize && !motion.Redrawn && (arrived || now - motion.SentAt >= 120))
         {
             motion.Redrawn = true;
             // Queue one child repaint after the async resize. Never synchronously
             // paint a foreign window or erase a visible fallback to white.
-            uint flags = RDW_INVALIDATE | RDW_ALLCHILDREN;
-            if (motion.Ghost is { Hidden: true }) flags |= RDW_ERASE;
-            TraceWrite?.Invoke("ExplorerRedraw", w.Hwnd);
+            const uint flags = RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_NOERASE;
+            TraceWrite?.Invoke(w.Info.Class == "CabinetWClass" ? "ExplorerRedraw" : "ResizeRedraw", w.Hwnd);
             RedrawWindow(w.Hwnd, 0, 0, flags);
             if (arrived && now - motion.SentAt < 120) return false;
         }
@@ -278,13 +277,13 @@ internal sealed unsafe partial class WindowManager
             motion.Landing = true;
             motion.Published = motion.To;
             motion.SentAt = now;
-            if (!w.Leaving && !motion.WorkspaceSlide && !(motion.Opening && motion.Sent != null) && !Request(w, motion.To))
+            if (!w.Leaving && !motion.WorkspaceSlide && !(motion.SingleResize && motion.Sent != null) && !Request(w, motion.To))
             {
                 Refused(w);
                 return;
             }
         }
-        if (!w.Leaving && (motion.ExplorerResize || motion.Ghost is { Hidden: true }) && !Painted(w, motion, now))
+        if (!w.Leaving && (motion.SingleResize || motion.Ghost is { Hidden: true }) && !Painted(w, motion, now))
         {
             motion.Ghost?.Publish(motion.To, Byte(motion.WorkspaceSlide ? OpacityOf(w) : w.Alpha));
             return;
@@ -306,7 +305,9 @@ internal sealed unsafe partial class WindowManager
             return;
         }
 
-        const double startupBudget = 33;
+        // A slow style worker can outlive the thumbnail budget. Give new windows
+        // time to acquire the journalled layer before falling back to a visible move.
+        double startupBudget = motion.SingleResize ? 160 : 33;
         if (_config.AnimationBackend == AnimationBackend.Ghost && w.Layer == LayerState.Pending && elapsed < startupBudget) return;
         PrepareGhost(w, motion);
         if (motion.Ghost is { } ghost)
@@ -315,17 +316,20 @@ internal sealed unsafe partial class WindowManager
             byte opacity = Byte(motion.WorkspaceSlide ? OpacityOf(w) : w.Alpha);
             if (ghost.Hide(motion.WorkspaceSlide && w.Leaving ? (byte)0 : opacity))
             {
-                // Register at zero opacity. Let the new client lay out and paint at its
-                // final size before exposing its live pixels in the growing thumbnail.
-                if (motion.Opening)
+                // Give the source the entire motion to repaint at its final size.
+                // Openings start transparent. Existing clients keep moving immediately.
+                if (motion.SingleResize)
                 {
                     if (motion.Sent == null)
                     {
                         (motion.Sent, motion.SentAt) = (Outer(w, motion.To), now);
                         if (!Request(w, motion.To)) { Refused(w); return; }
-                        return;
                     }
-                    if (!Painted(w, motion, now)) return;
+                    if (motion.Opening || !motion.Redrawn)
+                    {
+                        bool painted = Painted(w, motion, now);
+                        if (motion.Opening && !painted) return;
+                    }
                 }
                 var frame = motion.Sample(now, out _);
                 motion.Published = frame;
@@ -335,19 +339,13 @@ internal sealed unsafe partial class WindowManager
             ghost.Dispose();
             motion.Ghost = null;
             motion.Direct = true;
-            if (motion.Opening && motion.Sent != null && !motion.ExplorerResize)
-            {
-                w.Motion = null;
-                SetAlpha(w, w.Alpha);
-                return;
-            }
         }
         // Without clipping, degrade workspace slides to a fade on the current monitor.
         if (motion.WorkspaceSlide) return;
         motion.Direct = true;
-        if (motion.ExplorerResize)
+        if (motion.SingleResize)
         {
-            IdleTrace.Event("ExplorerFallback", w.Hwnd, (uint)w.Layer);
+            IdleTrace.Event(w.Info.Class == "CabinetWClass" ? "ExplorerFallback" : "ResizeFallback", w.Hwnd, (uint)w.Layer);
             Land(w, motion, now);
             return;
         }
@@ -373,7 +371,7 @@ internal sealed unsafe partial class WindowManager
             }
             return;
         }
-        if (w.Motion is { ExplorerResize: true, Opening: true, Redrawn: false }) return;
+        if (w.Motion is { SingleResize: true, Opening: true, Redrawn: false }) return;
         double time = (now - fade.Start) / fade.Animation.Duration;
         if (w.Motion is not { WorkspaceSlide: true, Ghost: not null })
             SetAlpha(w, Math.Clamp(double.Lerp(fade.From, fade.To, fade.Animation.Curve.At(time)), 0, 1));

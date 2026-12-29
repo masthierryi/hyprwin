@@ -133,6 +133,8 @@ internal static partial class Program
             }
             if (firstMove == 0 || request == 0 || reveal == 0 || removed == 0 || _count != 1)
                 throw new Exception($"Incomplete ghost landing or extra real moves: {_count}");
+            if (label == "resize" && request > firstMove)
+                throw new Exception("The source starts repainting only after the live thumbnail has already moved");
             if (label == "resize" && Stopwatch.GetElapsedTime(start, request).TotalMilliseconds > 250)
                 throw new Exception($"Divider release waited {Stopwatch.GetElapsedTime(start, request).TotalMilliseconds:F1} ms before the real resize");
             samples++;

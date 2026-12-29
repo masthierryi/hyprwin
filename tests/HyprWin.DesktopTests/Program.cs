@@ -283,10 +283,13 @@ internal static partial class Program
         SetLayeredWindowAttributes(client, 0, 255, LWA_ALPHA);
         Volatile.Write(ref _folder, client);
         int writes = 0, redraws = 0, reveals = 0;
+        int delay = 1;
         nint covered = 0;
         TraceWrite = (name, hwnd) =>
         {
             if (hwnd != client && hwnd != covered) return;
+            // The review trace recorded a 90 ms Explorer layer setup on a worker.
+            if (name == "LayerAdd" && hwnd == covered && Interlocked.Exchange(ref delay, 0) == 1) Thread.Sleep(90);
             if (name == "SetWindowPos") Interlocked.Increment(ref writes);
             if (name == "ExplorerRedraw") Interlocked.Increment(ref redraws);
             if (name == "Reveal") Interlocked.Increment(ref reveals);
@@ -304,7 +307,27 @@ internal static partial class Program
             wm.ApplyConfig(config);
             Check("covered split landed", () => timer.ElapsedMilliseconds >= 850 && HyprWin.Rendering.Ghost.Count == 0);
             Console.WriteLine($"Split writes {writes}, redraws {redraws}, reveals {reveals}");
-            if (writes != 2 || redraws != 2) throw new Exception("Expected one placement and redraw per folder");
+            if (writes != 2 || redraws != 2 || reveals != 1)
+                throw new Exception("Slow layer setup must still cover the opening and place each folder once");
+
+            RegisterClass("MozillaWindowClass", Proc);
+            var browser = Open("Browser with its own layer", 250, WS_EX_LAYERED, cls: "MozillaWindowClass");
+            SetLayeredWindowAttributes(browser, 0, 255, LWA_ALPHA);
+            wm.ApplyConfig(config);
+            timer.Restart();
+            Check("browser ready", () => timer.ElapsedMilliseconds >= 650);
+            writes = redraws = 0;
+            TraceWrite = (name, hwnd) =>
+            {
+                if (hwnd != browser) return;
+                if (name == "SetWindowPos") Interlocked.Increment(ref writes);
+                if (name == "ResizeRedraw") Interlocked.Increment(ref redraws);
+            };
+            wm.Execute("resize", "right", browser);
+            timer.Restart();
+            Check("browser resize finished", () => timer.ElapsedMilliseconds >= 600);
+            Console.WriteLine($"App-owned browser layer writes {writes}, redraws {redraws}");
+            if (writes != 1 || redraws != 1) throw new Exception("Uncovered resize must place once and refresh the client");
         }
         finally { TraceWrite = null; }
     }
