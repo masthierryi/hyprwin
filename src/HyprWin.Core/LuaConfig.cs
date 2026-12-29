@@ -29,7 +29,7 @@ public sealed class LuaConfig : IDisposable
         ["layout"] = (c, v) => c with { Layout = OneOf<LayoutType>(v) },
         ["split_direction"] = (c, v) => c with { SplitDirection = OneOf<SplitDirection>(v) },
         ["preserve_split"] = (c, v) => c with { PreserveSplit = Bool(v) },
-        ["master_ratio"] = (c, v) => c with { MasterRatio = Number(v, 0.1, 0.9) },
+        ["master_ratio"] = (c, v) => c with { MasterRatio = Number(v, 0, 1) },
         ["master_count"] = (c, v) => c with { MasterCount = Math.Max(1, Size(v)) },
         ["workspaces"] = (c, v) => c with { Workspaces = Math.Clamp(Size(v), 1, 99) },
         ["default_binds"] = (c, v) => c with { DefaultBinds = Bool(v) },
@@ -41,6 +41,9 @@ public sealed class LuaConfig : IDisposable
         ["drag_threshold"] = (c, v) => c with { DragThreshold = Size(v) },
         ["focus_follows_mouse"] = (c, v) => c with { FocusFollowsMouse = Bool(v) },
         ["cursor_warping"] = (c, v) => c with { CursorWarping = Bool(v) },
+        ["cursor_follows_focus"] = (c, v) => c with { CursorWarping = Bool(v) },
+        ["bypass_size_limits"] = (c, v) => c with { BypassSizeLimits = Bool(v) },
+        ["float_on_minimum_size"] = (c, v) => c with { FloatOnMinimumSize = Bool(v) },
         ["active_border"] = (c, v) => c with { ActiveBorder = Colors(v) },
         ["inactive_border"] = (c, v) => c with { InactiveBorder = Colors(v) },
         ["active_opacity"] = (c, v) => c with { ActiveOpacity = Number(v, 0.1, 1) },
@@ -50,6 +53,7 @@ public sealed class LuaConfig : IDisposable
         ["blur"] = (c, v) => c with { Blur = Bool(v) },
         ["rounding"] = (c, v) => c with { Rounding = Size(v) },
         ["animations"] = (c, v) => c with { Animations = Bool(v) },
+        ["animation_backend"] = (c, v) => c with { AnimationBackend = OneOf<AnimationBackend>(v) },
         ["animation_speed"] = (c, v) => c with { AnimationSpeed = Number(v, 0.1, 10) },
     };
 
@@ -157,6 +161,7 @@ public sealed class LuaConfig : IDisposable
     private string? Bind(string where, object? mods, object? key, object? command, object? arg)
     {
         if (ParseChord(mods, key, out var chord) is { } problem) return problem;
+        if (chord == (Modifiers.Super, 'L')) return "Win+L is reserved for Windows lock";
         if (IsReserved(chord))
             return "this shortcut is reserved for pausing and quitting HyprWin";
 
@@ -322,7 +327,11 @@ public sealed class LuaConfig : IDisposable
                 {
                     case "enabled": animation = animation with { Enabled = Bool(value) }; break;
                     case "duration": animation = animation with { Duration = (int)Number(value, 1, 60000) }; break;
-                    case "curve": animation = animation with { Curve = _curves.GetValueOrDefault(Text(value)) ?? throw new FormatException("the name of a curve: " + string.Join(", ", _curves.Keys)) }; break;
+                    case "damping" when text is "open" or "windows":
+                        if (value is not ("default" or "underdamped" or "critical")) throw new FormatException("\"underdamped\" or \"critical\"");
+                        animation = animation with { Critical = value is "critical" };
+                        break;
+                    case "curve": animation = animation with { Spring = false, Critical = false, Curve = _curves.GetValueOrDefault(Text(value)) ?? throw new FormatException("the name of a curve: " + string.Join(", ", _curves.Keys)) }; break;
                     case "scale" when text == "open": animation = animation with { StartScale = Number(value, 0.5, 1) }; break;
                     case "style" when text == "workspaces" && value is ("slide" or "fade"): animation = animation with { Slide = value is "slide" }; break;
                     case "style" when text == "workspaces": throw new FormatException("\"slide\" or \"fade\"");

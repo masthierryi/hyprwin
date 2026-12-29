@@ -66,13 +66,15 @@ internal static class Program
 
         if (restore)
         {
-            Console.WriteLine($"Recovered {Session.Recover()} windows.");
+            Console.WriteLine($"Recovered {Session.Repair()} windows.");
             return 0;
         }
 
         if (!debug) CloseOwnConsole();
         Log.Verbose = debug;
         Log.Open();
+        if (Environment.GetEnvironmentVariable("HYPRWIN_IDLE_TRACE") is { Length: > 0 } trace)
+            _ = IdleTrace.Capture(trace);
         Log.Info($"HyprWin {typeof(Program).Assembly.GetName().Version} on {Environment.OSVersion.VersionString}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
@@ -80,13 +82,13 @@ internal static class Program
             _manager?.RestoreWindows();
         };
 
-        if (Session.Recover() is var lost and > 0) Log.Warn($"HyprWin did not exit normally last time, recovered {lost} windows");
         Session.StartWatchdog();
 
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.
         RegisterClass("HyprWin", Proc);
         _window = CreateWindowEx(WS_EX_TOOLWINDOW, "HyprWin", "HyprWin", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
         MainThread.Start(_window);
+        if (WTSRegisterSessionNotification(_window, 0) == 0) Log.Warn("Session notification registration failed");
         var mainThread = Thread.CurrentThread;
         void Quit(PosixSignalContext signal)
         {
@@ -132,9 +134,13 @@ internal static class Program
         }
         finally
         {
+            WTSUnRegisterSessionNotification(_window);
             _manager.Stop();
             _tray.Show(false, paused: false);
             UiThread.Stop();
+            // A normal close already unregistered the bars. The child cannot reliably
+            // query ExitCode for a process it opened by PID after that process exits.
+            AppBarRecovery.Cleanup(Environment.ProcessId, crashed: false);
         }
         return 0;
     }
@@ -145,6 +151,9 @@ internal static class Program
         {
             switch (msg)
             {
+                case 0xFF: // WM_INPUT, DefWindowProc performs cleanup
+                    _manager?.OnRawInput(lParam);
+                    break;
                 case WM_TIMER when wParam == Bar.Timer:
                     _bar?.Tick();
                     return 0;
@@ -174,7 +183,9 @@ internal static class Program
                     return 0;
                 case var _ when msg == _taskbarCreated && msg != 0: // Explorer was restarted
                     _tray?.Show(_config.TrayIcon, _manager is not { Running: true }, again: true);
+                    Taskbar.Reset();
                     _bar?.Reopen();
+                    _manager?.OnShellRestart();
                     return 0;
                 case WM_HOTKEY when wParam == HotkeyQuit:
                 case WM_CLOSE:
@@ -183,6 +194,12 @@ internal static class Program
                 case WM_SETTINGCHANGE when wParam == SPI_SETCLIENTAREAANIMATION:
                     _manager?.OnAnimationSettingChange();
                     return 0;
+                case 0x2B1 when wParam is 7 or 8: // WM_WTSSESSION_CHANGE, lock/unlock
+                    _manager?.OnDisplayChange(locked: wParam == 7);
+                    return 0;
+                case 0x218 when wParam is 4 or 6 or 7 or 18: // WM_POWERBROADCAST, suspend/resume
+                    _manager?.OnDisplayChange(asleep: wParam == 4);
+                    return 1;
                 case WM_DISPLAYCHANGE:
                 case WM_SETTINGCHANGE when wParam == SPI_SETWORKAREA:
                     _manager?.OnDisplayChange();

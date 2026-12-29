@@ -64,13 +64,19 @@ internal static unsafe partial class PrivateDesktop
     [LibraryImport("kernel32.dll")]
     private static partial int GetExitCodeProcess(nint process, out int code);
 
-    public static System.Diagnostics.Process OpenClient(string name)
+    public static System.Diagnostics.Process OpenClient(string name, int terminal = 0) =>
+        Start(name, terminal == 0 ? $"\"{Environment.ProcessPath}\" --client {name}"
+            : $"\"{Environment.SystemDirectory}\\cmd.exe\" /d /q /k title HyprWinConsole{terminal}", terminal != 0);
+
+    public static System.Diagnostics.Process OpenNotepad(string name) =>
+        Start(name, $"\"{Environment.SystemDirectory}\\notepad.exe\"", false);
+
+    private static System.Diagnostics.Process Start(string name, string command, bool newConsole)
     {
-        string command = $"\"{Environment.ProcessPath}\" --client {name}";
         fixed (char* desktopName = name, line = (command + '\0').ToCharArray())
         {
             var startup = new Startup { Size = sizeof(Startup), Desktop = desktopName };
-            if (CreateProcess(0, line, 0, 0, 0, 0, 0, 0, startup, out var child) == 0)
+            if (CreateProcess(0, line, 0, 0, 0, newConsole ? 0x10u : 0u /* CREATE_NEW_CONSOLE */, 0, 0, startup, out var child) == 0)
                 throw new Win32Exception();
             try { return System.Diagnostics.Process.GetProcessById((int)child.ProcessId); }
             finally

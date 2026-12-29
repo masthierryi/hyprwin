@@ -15,6 +15,8 @@ internal static class Log
         string name = Environment.GetEnvironmentVariable("HYPRWIN_TEST_DESKTOP") ?? "";
         PrivateDesktop.Verify(name);
         FilePath = Path.Combine(Path.GetTempPath(), name, "hyprwin.log");
+        if (Environment.GetCommandLineArgs() is [_, "--watchdog", var parent])
+            File.WriteAllText($"{FilePath}.{parent}.watchdog", Environment.ProcessId.ToString());
     }
 
     public static void Open() => Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);

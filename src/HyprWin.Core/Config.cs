@@ -6,6 +6,7 @@ namespace HyprWin.Core;
 public enum Modifiers { None = 0, Super = 1, Alt = 2, Ctrl = 4, Shift = 8 }
 
 public enum LayoutType { Dwindle, Master, Columns, Rows, Grid, Monocle }
+public enum AnimationBackend { Window, Ghost }
 
 /// <summary>Where dwindle puts a new window. Auto: across the longer side.</summary>
 public enum SplitDirection { Auto, Right, Down }
@@ -63,7 +64,9 @@ public sealed record Config
     public bool FocusFollowsMouse { get; init; } = true;
 
     /// <summary>Move the mouse along when the focus is moved with the keyboard.</summary>
-    public bool CursorWarping { get; init; }
+    public bool CursorWarping { get; init; } = true;
+    public bool BypassSizeLimits { get; init; }
+    public bool FloatOnMinimumSize { get; init; }
 
     public Gradient ActiveBorder { get; init; } = new(45, 0x89b4fa);
     public Gradient InactiveBorder { get; init; } = new(45, 0x45475a);
@@ -79,6 +82,7 @@ public sealed record Config
 
     /// <summary>Null follows the "Animation effects" switch in the Windows settings.</summary>
     public bool? Animations { get; init; }
+    public AnimationBackend AnimationBackend { get; init; } = AnimationBackend.Window;
     public double AnimationSpeed { get; init; } = 1;
 
     public static readonly IReadOnlyDictionary<string, Curve> DefaultCurves = new Dictionary<string, Curve>
@@ -94,11 +98,11 @@ public sealed record Config
 
     public static readonly IReadOnlyDictionary<string, Animation> DefaultAnimations = new Dictionary<string, Animation>
     {
-        ["open"] = new(true, 160, DefaultCurves["easeOutQuint"], StartScale: 0.94),
-        ["windows"] = new(true, 250, DefaultCurves["easeOutQuint"]),       // moving and resizing
+        ["open"] = new(true, 300, DefaultCurves["easeOutQuint"], StartScale: 0.87, Spring: true, Critical: true),
+        ["windows"] = new(true, 300, DefaultCurves["easeOutQuint"], Spring: true, Critical: true),
         ["fade"] = new(true, 150, DefaultCurves["almostLinear"]),          // opening, and opacity when the focus changes
-        ["workspaces"] = new(true, 200, DefaultCurves["easeOutQuint"]),
-        ["border"] = new(true, 250, DefaultCurves["easeOutQuint"]),        // colour when the focus changes
+        ["workspaces"] = new(true, 300, DefaultCurves["almostLinear"], Slide: true),
+        ["border"] = new(true, 539, DefaultCurves["easeOutQuint"]),        // colour when the focus changes
         ["borderangle"] = new(false, 5000, DefaultCurves["linear"]),       // turns the gradient forever
     };
 
@@ -191,7 +195,7 @@ public sealed record Config
         {
             foreach (int k in new[] { key, arrow })
             {
-                binds.Add(new(mod, k, "movefocus", direction));
+                if (mod != Modifiers.Super || k != 'L') binds.Add(new(mod, k, "movefocus", direction));
                 binds.Add(new(mod | Modifiers.Shift, k, "movewindow", direction));
                 binds.Add(new(alternate, k, "resize", direction));
             }

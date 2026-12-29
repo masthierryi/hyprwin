@@ -19,7 +19,9 @@ config = {
     drop_preview = true, -- outline the destination during a modifier drag
     snap_distance = 10, -- use 0 to disable floating snap
     focus_follows_mouse = true,
-    cursor_warping = false, -- move the mouse along when the keyboard moves the focus
+    cursor_follows_focus = true, -- center the pointer after keyboard focus, moves and workspace changes
+    bypass_size_limits = false, -- opt in to skipping native track limits on final tile placement
+    float_on_minimum_size = false, -- keep the split even when a client refuses to shrink
 
     border_size = 2,
     active_border = "#89b4fa",
@@ -31,9 +33,12 @@ config = {
 
     -- animations = false, -- without this, the "Animation effects" switch of Windows decides
     animation_speed = 1.0,
+    animation_backend = "window", -- "ghost" uses live thumbnails when available
 }
 
--- animation("open", { duration = 160, scale = 0.94 })
+-- animation("open", { duration = 300, scale = 0.87 })
+-- animation("windows", { duration = 300 })
+-- animation("windows", { damping = "underdamped" }) -- opt in to the original bounce
 -- animation("windows", { duration = 250, curve = "easeOutQuint" })
 -- animation("borderangle", { enabled = true }) -- turns the border gradient
 

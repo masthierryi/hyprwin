@@ -5,6 +5,9 @@ namespace HyprWin.Win32;
 /// <summary>Raw Win32 declarations. Names and constants match the Windows SDK headers.</summary>
 internal static unsafe partial class Native
 {
+    [LibraryImport("wtsapi32.dll")] public static partial int WTSRegisterSessionNotification(nint hwnd, uint flags);
+    [LibraryImport("wtsapi32.dll")] public static partial int WTSUnRegisterSessionNotification(nint hwnd);
+
     // Window messages
     public const uint WM_CLOSE = 0x10, WM_CANCELMODE = 0x1F, WM_ERASEBKGND = 0x14, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E,
         WM_QUIT = 0x12, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_RBUTTONDOWN = 0x204, WM_RBUTTONUP = 0x205, WM_MBUTTONDOWN = 0x207, WM_MBUTTONUP = 0x208, WM_MOUSEWHEEL = 0x20A, WM_HOTKEY = 0x312, WM_TIMER = 0x113, WM_APP = 0x8000,
@@ -24,14 +27,14 @@ internal static unsafe partial class Native
     public const uint WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     public const uint GA_ROOT = 2, GW_OWNER = 4;
-    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOREDRAW = 0x8, SWP_NOACTIVATE = 0x10, SWP_NOCOPYBITS = 0x100, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200, SWP_NOSENDCHANGING = 0x400, SWP_ASYNCWINDOWPOS = 0x4000;
     public const int SW_HIDE = 0, SW_SHOWMAXIMIZED = 3, SW_SHOWNOACTIVATE = 4, SW_SHOWMINNOACTIVE = 7, SW_SHOWNA = 8;
     public const uint WPF_RESTORETOMAXIMIZED = 2, WPF_ASYNCWINDOWPLACEMENT = 4;
     public const uint LWA_ALPHA = 2;
     public const uint DT_WORDBREAK = 0x10, DT_CALCRECT = 0x400, DT_NOPREFIX = 0x800;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
-    public const uint RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_FRAME = 0x400;
+    public const uint RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_NOERASE = 0x20, RDW_ALLCHILDREN = 0x80, RDW_FRAME = 0x400;
     public const uint SPI_GETCLIENTAREAANIMATION = 0x1042, SPI_SETCLIENTAREAANIMATION = 0x1043;
 
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9, DWMWA_CLOAKED = 14, DWMWA_USE_HOSTBACKDROPBRUSH = 17, DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -103,6 +106,7 @@ internal static unsafe partial class Native
 
     // Window queries. None of these send a message to the target, so a hung app cannot block us.
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool EnumWindows(EnumWindowsProc proc, nint lParam);
+    [LibraryImport("user32.dll")] public static partial int EnumChildWindows(nint parent, EnumWindowsProc proc, nint lParam);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsWindow(nint hwnd);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsWindowVisible(nint hwnd);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsIconic(nint hwnd);
@@ -131,9 +135,23 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool RedrawWindow(nint hwnd, nint rect, nint region, uint flags);
     [LibraryImport("dwmapi.dll")] public static partial int DwmSetWindowAttribute(nint hwnd, int attribute, in int value, int size);
     [LibraryImport("dwmapi.dll")] public static partial int DwmFlush();
-    [LibraryImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    [LibraryImport("user32.dll")] public static partial nint BeginDeferWindowPos(int count);
+    [LibraryImport("user32.dll")] public static partial nint DeferWindowPos(nint batch, nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool EndDeferWindowPos(nint batch);
+    internal static Action<string, nint>? TraceWrite { get; set; }
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowPos", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeSetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    public static bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags)
+    {
+        TraceWrite?.Invoke((flags & SWP_NOZORDER) == 0 ? "SetWindowPos/Z" : nameof(SetWindowPos), hwnd);
+        return NativeSetWindowPos(hwnd, after, x, y, cx, cy, flags);
+    }
     [LibraryImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWindowPlacement(nint hwnd, in WINDOWPLACEMENT placement);
-    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShowWindowAsync(nint hwnd, int cmd);
+    [LibraryImport("user32.dll", EntryPoint = "ShowWindowAsync")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeShowWindowAsync(nint hwnd, int cmd);
+    public static bool ShowWindowAsync(nint hwnd, int cmd)
+    {
+        TraceWrite?.Invoke(cmd == SW_HIDE ? "ShowWindowAsync/Hide" : nameof(ShowWindowAsync), hwnd);
+        return NativeShowWindowAsync(hwnd, cmd);
+    }
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetForegroundWindow(nint hwnd);
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostMessage(nint hwnd, uint msg, nint wParam, nint lParam);
 
@@ -142,13 +160,24 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial nint CreateWindowEx(uint exStyle, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool DestroyWindow(nint hwnd);
-    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShowWindow(nint hwnd, int cmd);
+    [LibraryImport("user32.dll", EntryPoint = "ShowWindow")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeShowWindow(nint hwnd, int cmd);
+    public static bool ShowWindow(nint hwnd, int cmd)
+    {
+        TraceWrite?.Invoke(cmd == SW_HIDE ? "ShowWindow/Hide" : nameof(ShowWindow), hwnd);
+        return NativeShowWindow(hwnd, cmd);
+    }
     [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")] public static partial nint DefWindowProc(nint hwnd, uint msg, nint wParam, nint lParam);
     [LibraryImport("user32.dll", EntryPoint = "GetMessageW", SetLastError = true)] public static partial int GetMessage(out MSG msg, nint hwnd, uint min, uint max);
     [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")] public static partial nint DispatchMessage(in MSG msg);
     [LibraryImport("user32.dll")] public static partial void PostQuitMessage(int code);
     [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostThreadMessage(uint thread, uint msg, nint wParam, nint lParam);
-    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    [LibraryImport("user32.dll", EntryPoint = "SetLayeredWindowAttributes")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeSetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    public static bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags)
+    {
+        TraceWrite?.Invoke(alpha == 0 ? "Alpha/Hide" : alpha == 255 ? "Alpha/Opaque" : nameof(SetLayeredWindowAttributes), hwnd);
+        return NativeSetLayeredWindowAttributes(hwnd, key, alpha, flags);
+    }
+    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetUpdateRect(nint hwnd, nint rect, int erase);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool InvalidateRect(nint hwnd, nint rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
     [LibraryImport("user32.dll")] public static partial int FillRect(nint hdc, in RECT rect, nint brush);
     [LibraryImport("user32.dll")] public static partial nint GetDC(nint hwnd);
@@ -168,6 +197,29 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")] public static partial nint MonitorFromWindow(nint hwnd, uint flags);
     [LibraryImport("user32.dll")] public static partial nint MonitorFromPoint(POINT pt, uint flags);
     [LibraryImport("shcore.dll")] public static partial int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTDEVICE { public ushort Page, Usage; public uint Flags; public nint Target; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTHEADER { public uint Type, Size; public nint Device, Param; }
+    [LibraryImport("user32.dll")] public static partial int RegisterRawInputDevices(RAWINPUTDEVICE* devices, uint count, int size);
+    [LibraryImport("user32.dll")] public static partial uint GetRawInputData(nint input, uint command, RAWINPUTHEADER* header, ref uint size, uint headerSize);
+    [LibraryImport("user32.dll")] public static partial int GetMessageTime();
+
+    public struct DISPLAY_DEVICE
+    {
+        public uint Size;
+        public fixed char Name[32], Description[128];
+        public uint Flags;
+        public fixed char Id[128], Key[128];
+    }
+    [LibraryImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int EnumDisplayDevices(string name, uint index, ref DISPLAY_DEVICE device, uint flags);
+
+    [LibraryImport("advapi32.dll")] public static partial int OpenProcessToken(nint process, uint access, out nint token);
+    [LibraryImport("advapi32.dll")] public static partial int GetTokenInformation(nint token, int kind, void* data, uint size, out uint needed);
+    [LibraryImport("advapi32.dll")] public static partial byte* GetSidSubAuthorityCount(nint sid);
+    [LibraryImport("advapi32.dll")] public static partial uint* GetSidSubAuthority(nint sid, uint index);
 
     // Hooks and input
     [LibraryImport("user32.dll", SetLastError = true)] public static partial nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
@@ -258,7 +310,7 @@ internal static unsafe partial class Native
         }
     }
 
-    public static void SendKeys(nint extraInfo, params ReadOnlySpan<(ushort Vk, bool Up)> keys)
+    public static uint SendKeys(nint extraInfo, params ReadOnlySpan<(ushort Vk, bool Up)> keys)
     {
         var inputs = stackalloc INPUT[keys.Length];
         for (int i = 0; i < keys.Length; i++)
@@ -266,7 +318,7 @@ internal static unsafe partial class Native
             inputs[i].Type = 1;
             inputs[i].U.Keyboard = new KEYBDINPUT { Vk = keys[i].Vk, Flags = keys[i].Up ? KEYEVENTF_KEYUP : 0, ExtraInfo = extraInfo };
         }
-        SendInput((uint)keys.Length, inputs, sizeof(INPUT));
+        return SendInput((uint)keys.Length, inputs, sizeof(INPUT));
     }
 
     /// <summary>Runs the calling thread's message loop until WM_QUIT.</summary>

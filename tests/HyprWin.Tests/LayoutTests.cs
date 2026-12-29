@@ -7,6 +7,52 @@ public class LayoutTests
 {
     private static readonly Rect Area = new(100, 50, 1600, 900);
 
+    [Theory]
+    [InlineData(LayoutType.Dwindle)]
+    [InlineData(LayoutType.Master)]
+    public void Thin_tiles_have_only_a_pixel_floor(LayoutType kind)
+    {
+        var layout = new Config { MasterRatio = 0.5 }.CreateLayout(kind);
+        layout.Add(1, 0);
+        layout.Add(2, 1);
+        layout.Arrange(Area);
+        Assert.True(layout.MoveEdge(1, Direction.Right, -799));
+        var thin = layout.Arrange(Area).Single(b => b.Window == 1).Box;
+        Assert.Equal(1, thin.Width);
+        Assert.Equal(1, Geometry.ApplyGaps(thin, Area, 12, 24).Width);
+        Assert.NotNull(layout.Capture().Restore(new Config(), layout.Windows));
+    }
+
+    [Fact]
+    public void Deep_forced_splits_redistribute_before_rounding_a_leaf_to_zero()
+    {
+        var tree = new DwindleLayout(SplitDirection.Right);
+        for (int i = 1; i <= 40; i++) tree.Add(i, i - 1);
+        var area = new Rect(-1920, -50, 1920, 1080);
+        var boxes = tree.Arrange(area);
+        Assert.Equal(40, boxes.Count);
+        Assert.All(boxes, b => Assert.True(b.Box.Width > 0));
+        var frames = tree.Arrange(area, 31).Select(b => Geometry.ApplyGaps(b.Box, area, 8, 15)).ToArray();
+        Assert.Equal((-1905, -15), (frames[0].X, frames[^1].Right));
+        Assert.All(frames.Zip(frames.Skip(1)), p => Assert.True(p.First.Right + 16 <= p.Second.X));
+    }
+
+    [Fact]
+    public void Master_preserves_resized_stack_shares_through_open_and_close()
+    {
+        var layout = new MasterLayout(.5, 1);
+        for (int i = 1; i <= 3; i++) layout.Add(i, 0);
+        Boxes(layout);
+        layout.MoveEdge(1, Direction.Right, 120);
+        layout.MoveEdge(2, Direction.Down, 90);
+        var before = Boxes(layout);
+        layout.Add(4, 3);
+        var during = Boxes(layout);
+        Assert.Equal(3 * during[3].Height, 2 * during[2].Height);
+        layout.Remove(4);
+        Assert.Equal(before, Boxes(layout));
+    }
+
     private static DwindleLayout With(int count)
     {
         var layout = new DwindleLayout();
@@ -15,6 +61,24 @@ public class LayoutTests
     }
 
     private static Dictionary<nint, Rect> Boxes(ILayout layout) => layout.Arrange(Area).ToDictionary(p => p.Window, p => p.Box);
+
+    [Fact]
+    public void Refocusing_an_older_leaf_splits_only_that_leaf_on_its_long_axis()
+    {
+        var layout = With(2);
+        var other = Boxes(layout)[2];
+        layout.Add(3, 1);
+        var tall = Boxes(layout);
+        Assert.Equal(other, tall[2]);
+        Assert.Equal(new Rect(100, 50, 800, 450), tall[1]);
+        Assert.Equal(new Rect(100, 500, 800, 450), tall[3]);
+        layout.Add(4, 1);
+        var wide = Boxes(layout);
+        Assert.Equal(other, wide[2]);
+        Assert.Equal(tall[3], wide[3]);
+        Assert.Equal(new Rect(100, 50, 400, 450), wide[1]);
+        Assert.Equal(new Rect(500, 50, 400, 450), wide[4]);
+    }
 
     [Fact]
     public void Splits_alternate_and_shrink_towards_the_newest_window()

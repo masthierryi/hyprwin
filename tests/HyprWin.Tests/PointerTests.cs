@@ -4,6 +4,16 @@ namespace HyprWin.Tests;
 
 public class PointerTests
 {
+    [Fact]
+    public void Divider_preview_moves_the_inner_edge_and_uses_total_delta()
+    {
+        var drag = new PointerDrag(new(500, 0, 500, 600), 990, 590, 4);
+        drag.Advance(1010, 510, out _, out _);
+        drag.Advance(1040, 540, out _, out _);
+        Assert.Equal((50, -50), drag.Delta);
+        Assert.Equal(new Rect(550, 0, 450, 600), drag.Position(true, 100, new Rect(0, 0, 1000, 600)));
+    }
+
     private static readonly Rect Frame = new(-800, -50, 600, 400);
 
     [Fact]

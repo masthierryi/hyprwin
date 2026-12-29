@@ -15,13 +15,27 @@ namespace HyprWin.WindowManagement;
 internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Session.Entry> Windows)
 {
     public sealed record SavedGroup(long Active, long[] Members);
-    public sealed record SavedLayout(LayoutType Default, LayoutState State, long Focus, string? Device, SavedGroup[]? Groups = null);
+    public sealed record SavedLayout(LayoutType Default, LayoutState State, long Focus, string? Device, SavedGroup[]? Groups = null, string? Home = null, bool WasActive = false);
     public Dictionary<string, SavedLayout>? Layouts { get; init; }
     public Dictionary<string, string>? Displays { get; init; }
 
     public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered,
-        bool Pinned = false, Rect? PseudoSize = null, string? Class = null, Placement? Original = null)
+        bool Pinned = false, Rect? PseudoSize = null, string? Class = null, bool RestoreAlpha = false)
     {
+        public bool Pending => Hidden || Layered || RestoreAlpha;
+
+        public Entry Observed()
+        {
+            nint hwnd = (nint)Hwnd;
+            if (!Matches(hwnd)) return this;
+            return this with
+            {
+                Hidden = Hidden && !IsWindowVisible(hwnd),
+                RestoreAlpha = RestoreAlpha && Win32.Layered.SimpleAlpha(hwnd, 0),
+                Layered = Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
+            };
+        }
+
         public bool Matches(nint hwnd) => hwnd == Hwnd && GetWindowThreadProcessId(hwnd, out uint pid) != 0 && pid == Pid
             && (Class is null || Class == Window.ClassName(hwnd));
     }
@@ -32,17 +46,13 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         public static Placement? From(WINDOWPLACEMENT? placement) => placement is { NormalPosition: var r } p
             ? new(r.Left, r.Top, r.Right, r.Bottom, p.ShowCmd == SW_SHOWMAXIMIZED) : null;
 
-        public unsafe bool Restore(nint hwnd, bool hidden)
+        public unsafe bool Applied(nint hwnd)
         {
-            if ((long)Right - Left is < 1 or > 65535 || (long)Bottom - Top is < 1 or > 65535) return false;
             var p = new WINDOWPLACEMENT { Length = (uint)sizeof(WINDOWPLACEMENT) };
             if (!GetWindowPlacement(hwnd, ref p)) return false;
-            p.NormalPosition = new RECT { Left = Left, Top = Top, Right = Right, Bottom = Bottom };
-            p.Flags = WPF_ASYNCWINDOWPLACEMENT;
-            p.ShowCmd = !hidden && !IsWindowVisible(hwnd) ? SW_HIDE
-                : IsIconic(hwnd) ? SW_SHOWMINNOACTIVE : Maximized ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE;
-            if (Maximized && p.ShowCmd == SW_SHOWMINNOACTIVE) p.Flags |= WPF_RESTORETOMAXIMIZED;
-            return SetWindowPlacement(hwnd, p);
+            var r = p.NormalPosition;
+            return (r.Left, r.Top, r.Right, r.Bottom) == (Left, Top, Right, Bottom)
+                && (IsIconic(hwnd) || !IsWindowVisible(hwnd) || IsZoomed(hwnd) == Maximized);
         }
     }
 
@@ -93,20 +103,46 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         {
             var w = windows[i];
             nint hwnd = (nint)w.Hwnd;
-            if ((!w.Hidden && !w.Layered && w.Original is null) || !w.Matches(hwnd)) continue;
-            if (w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0) Win32.Layered.Remove(hwnd);
-            bool restored = w.Original?.Restore(hwnd, w.Hidden) == true;
-            bool visible = !w.Hidden || restored || IsWindowVisible(hwnd) || ShowWindowAsync(hwnd, SW_SHOWNA);
-            windows[i] = w with
+            if (!w.Pending || !w.Matches(hwnd)) continue;
+            var pending = w.Observed();
+            if (pending.RestoreAlpha)
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            if (pending.Layered)
             {
-                Hidden = !visible,
-                Original = restored ? null : w.Original,
-                Layered = w.Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
-            };
+                // Restoring alpha is immediate. Removing the style can block in the client.
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                _ = Task.Run(() =>
+                {
+                    if (pending.Matches(hwnd)) Win32.Layered.Remove(hwnd);
+                });
+            }
+            if (pending.Hidden)
+                ShowWindowAsync(hwnd, SW_SHOWNA);
+            windows[i] = pending.Observed();
             if (windows[i] != w) count++;
         }
         if (count > 0) (session with { Windows = windows }).Save(path);
         return count;
+    }
+
+    // Only the standalone repair process can wait. Give queued requests a bounded
+    // opportunity to complete before this process and its background workers exit.
+    public static int Repair()
+    {
+        var before = Load(FilePath);
+        Recover();
+        var watch = Stopwatch.StartNew();
+        Session observed;
+        do
+        {
+            var windows = before.Windows.Select(e => e.Observed()).ToArray();
+            observed = before with { Windows = windows };
+            if (!windows.Any(e => e.Pending && e.Matches((nint)e.Hwnd))) break;
+            Thread.Sleep(25);
+        } while (watch.ElapsedMilliseconds < 1500);
+        if (before.Windows.SequenceEqual(observed.Windows)) return 0;
+        observed.Save(FilePath);
+        return before.Windows.Zip(observed.Windows).Count(pair => pair.First.Pending && !pair.Second.Pending);
     }
 
     /// <summary>Starts a second process that calls <see cref="Recover"/> as soon as this one is gone, for whatever reason.</summary>
@@ -132,7 +168,8 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         catch (ArgumentException) { } // it is gone already
         // If HyprWin was started again in the meantime, it has taken care of them.
         using var mutex = new Mutex(true, Program.MutexName, out bool first);
-        if (first) Recover();
+        if (first) Repair();
+        AppBarRecovery.Cleanup(pid, first);
         return 0;
     }
 }

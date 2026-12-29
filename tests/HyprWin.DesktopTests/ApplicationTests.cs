@@ -48,6 +48,7 @@ internal static partial class Program
         Console.WriteLine($"Private application logs: {folder}");
         File.WriteAllText(config, $$"""
             config = { animations = {{(animations ? "true" : "false")}}, tray_icon = false,
+                       animation_backend = "{{(seconds > 0 ? "ghost" : "window")}}",
                        focus_follows_mouse = false, split_direction = "right" }
             windowrule('ignore', { title = '' })
             windowrule('tile', { class = 'HyprWinFixture' })
@@ -97,26 +98,69 @@ internal static partial class Program
             Ask($"dispatchwindow {a} resize right");
             Check("IPC resizes both tiles", () => Tiled() && Window.Frame(a) != pair.Item2 && Window.Frame(b) != pair.Item1);
             Ask($"dispatchwindow {a} movetoworkspacesilent 99");
+            bool OnlyVisible(nint expected)
+            {
+                var clients = Ask("windows").EnumerateArray().ToDictionary(w => (nint)w.GetProperty("hwnd").GetInt64());
+                return clients.Count == 2 && clients.ContainsKey(a) && clients.ContainsKey(b)
+                    && clients[a].GetProperty("workspace").GetString() == "99"
+                    && clients[b].GetProperty("workspace").GetString() == home
+                    && clients.All(pair => pair.Value.GetProperty("visible").GetBoolean() == (pair.Key == expected)
+                        && IsWindowVisible(pair.Key) == (pair.Key == expected))
+                    && Window.IsShown(expected)
+                    && (!GetLayeredWindowAttributes(expected, out _, out byte alpha, out uint flags) || (flags & LWA_ALPHA) == 0 || alpha == 255);
+            }
             Check("silent transfer hides only A", () => !IsWindowVisible(a) && Window.IsShown(b));
+            for (int i = 0; i < 6; i++)
+            {
+                Ask("dispatch workspace 99");
+                Ask($"dispatch workspace {home}");
+            }
+            ShowWindowAsync(a, SW_SHOWNA);
+            Thread.Sleep(700);
+            Check("late unactivated show never reverses rapid transfer", () => OnlyVisible(b));
             Ask("dispatch workspace 99");
-            Check("only A shows on 99", () => Window.IsShown(a) && !IsWindowVisible(b));
+            Check("only A shows on 99", () => OnlyVisible(a));
+            original = (Window.OuterRect(a), Window.OuterRect(b));
             Ask("pause");
             Check("pause restores both", Restored);
             Ask("resume");
-            Check("resume preserves ownership", () => Window.IsShown(a) && !IsWindowVisible(b));
+            Check("resume preserves ownership", () => OnlyVisible(a));
             Ask($"dispatchwindow {a} movetoworkspace {home}");
-            Check("return to original workspace", Tiled);
+            // The first disjoint frame can still be moving inside the gap.
+            // Compare quit geometry only after both clients reach the IPC targets.
+            windows = Ask("windows").EnumerateArray().ToDictionary(w => (nint)w.GetProperty("hwnd").GetInt64());
+            var returned = (Target(a), Target(b));
+            Check("return to original workspace", () => Tiled() && (Window.Frame(a), Window.Frame(b)) == returned);
         }
+        original = (Window.OuterRect(a), Window.OuterRect(b));
         Ask("quit");
         Check("clean exit", () => manager.HasExited && manager.ExitCode == 0);
         Check("quit restores both", Restored);
+        if (seconds == 0)
+        {
+            // A momentarily absent mutex does not mean the recovery child has finished.
+            string marker = $"{log}.{manager.Id}.watchdog";
+            Check("first recovery child exited before relaunch", () =>
+            {
+                if (!File.Exists(marker) || !int.TryParse(File.ReadAllText(marker), out int pid)) return false;
+                try { using var child = Process.GetProcessById(pid); return child.HasExited; }
+                catch (ArgumentException) { return true; }
+            });
+            using var crash = Process.Start(start) ?? throw new Exception("Cannot start crash manager");
+            Request(crash, "status").GetAwaiter().GetResult();
+            Check("ready for watchdog recovery", Tiled);
+            Request(crash, "dispatch workspace 98").GetAwaiter().GetResult();
+            Check("hidden before killing manager", () => !IsWindowVisible(a) && !IsWindowVisible(b));
+            original = (Window.OuterRect(a), Window.OuterRect(b));
+            crash.Kill();
+            Check("real recovery child restores both clients", Restored);
+        }
         Check("no application errors", () => File.Exists(log) && !File.ReadLines(log).Any(line => line.Contains(" ERROR ")));
     }
 
-    // One writer on the sample window's message thread. Ignore Z-order updates and
-    // measure adjacent *changed* positions inside each animation, excluding idle gaps.
+    // Count changed real positions on the sample window's message thread.
+    // A thumbnail swap normally produces just one, at landing.
     private static nint _sampleWindow;
-    private static readonly long[] Times = new long[1024];
     private static int _count;
     private static Rect _last;
 
@@ -125,34 +169,38 @@ internal static partial class Program
         var frame = Window.OuterRect(hwnd);
         if (_last == frame) return;
         _last = frame;
-        Times[_count % Times.Length] = Stopwatch.GetTimestamp();
         Volatile.Write(ref _count, _count + 1);
     }
 
     private static void Soak(nint a, nint b, int seconds, Action<string> send)
     {
         var clock = Stopwatch.StartNew();
-        int swaps = 0;
-        List<double> intervals = [];
+        var target = (Window.Frame(a), Window.Frame(b));
+        int singleMoves = 0;
+        List<double> landings = [];
+        _last = Window.OuterRect(a);
         Volatile.Write(ref _sampleWindow, a);
+        static bool Visible(nint hwnd) => Window.IsShown(hwnd)
+            && (!GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out _) || alpha == 255);
         do
         {
-            var target = (Window.Frame(b), Window.Frame(a));
+            target = (target.Item2, target.Item1);
             int first = Volatile.Read(ref _count);
+            long start = Stopwatch.GetTimestamp();
             send($"dispatchwindow {a} swapsplit");
-            Thread.Sleep(300); // default motion lasts 250 ms
-            if ((Window.Frame(a), Window.Frame(b)) != target)
-                Check($"swap {swaps + 1} lands", () => (Window.Frame(a), Window.Frame(b)) == target);
-            int count = Volatile.Read(ref _count);
-            if (count - first > Times.Length) throw new Exception("Sample buffer overflow");
-            for (int i = first + 1; i < count; i++)
-                intervals.Add(Stopwatch.GetElapsedTime(Times[(i - 1) % Times.Length], Times[i % Times.Length]).TotalMilliseconds);
-            swaps++;
+            while (Volatile.Read(ref _count) == first || (Window.Frame(a), Window.Frame(b)) != target
+                || !Visible(a) || !Visible(b) || FindWindowEx(0, 0, "HyprWinThumbnail", null) != 0)
+            {
+                if (Stopwatch.GetElapsedTime(start).TotalSeconds > 4)
+                    throw new Exception($"Swap {landings.Count + 1} did not land visibly at both targets with no thumbnail host");
+                Thread.Sleep(5);
+            }
+            landings.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            if (Volatile.Read(ref _count) - first == 1) singleMoves++;
         } while (clock.Elapsed.TotalSeconds < seconds);
         Volatile.Write(ref _sampleWindow, 0);
-        if (intervals.Count == 0) throw new Exception("No animation intervals measured");
-        intervals.Sort();
-        double P(double q) => intervals[(int)Math.Ceiling(q * intervals.Count) - 1];
-        Console.WriteLine(FormattableString.Invariant($"Motion: {swaps} IPC swaps in {clock.Elapsed.TotalSeconds:F1} s, {intervals.Count} intervals, p50 {P(.50):F2} ms, p95 {P(.95):F2} ms, p99 {P(.99):F2} ms, max {P(1):F2} ms"));
+        landings.Sort();
+        double P(double q) => landings[(int)Math.Ceiling(q * landings.Count) - 1];
+        Console.WriteLine(FormattableString.Invariant($"Motion: {landings.Count} IPC swaps in {clock.Elapsed.TotalSeconds:F1} s, {singleMoves} single-move landings, command to landing p50 {P(.5):F2} ms, p95 {P(.95):F2} ms, p99 {P(.99):F2} ms, max {P(1):F2} ms"));
     }
 }

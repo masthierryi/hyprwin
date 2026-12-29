@@ -9,8 +9,14 @@ namespace HyprWin.WindowManagement;
 
 internal sealed partial class WindowManager
 {
-    private sealed record Gesture(ManagedWindow Window, PointerDrag Drag, bool Resize, int Minimum);
+    private sealed record Gesture(ManagedWindow Window, PointerDrag Drag, bool Resize, int Minimum, Rect? Bounds);
     private Gesture? _gesture;
+    private readonly List<Rect> _neighbors = [];
+
+    // The drag itself uses SWP_NOZORDER. Don't raise the client over a protected foreground first.
+    internal bool FocusForDrag(nint client, nint foreground) =>
+        foreground != client && (foreground == 0 || _windows.ContainsKey(foreground)
+            || (GetWindowLong(foreground, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0 && !_restricted(foreground));
 
     internal void OnPointer(InputHook.PointerEvent e)
     {
@@ -51,9 +57,24 @@ internal sealed partial class WindowManager
             return;
         }
 
-        if (GetForegroundWindow() != w.Hwnd) Focus(w);
-        var drag = new PointerDrag(Window.Frame(w.Hwnd), e.At.X, e.At.Y, Scaled(_config.DragThreshold, output));
-        _gesture = new(w, drag, e.Message == WM_RBUTTONDOWN, Scaled(100, output));
+        if (FocusForDrag(w.Hwnd, GetForegroundWindow())) Focus(w);
+        var frame = Window.Frame(w.Hwnd);
+        var drag = new PointerDrag(frame, e.At.X, e.At.Y, Scaled(_config.DragThreshold, output));
+        Rect? bounds = null;
+        if (e.Message == WM_RBUTTONDOWN && w.Tiled && w.PseudoSize == null)
+        {
+            int left = frame.X, top = frame.Y, right = frame.Right, bottom = frame.Bottom;
+            foreach (var o in _windows.Values)
+            {
+                if (!o.Tiled || !o.OnScreen || o.Workspace != w.Workspace || o == w) continue;
+                left = Math.Min(left, o.Target.X);
+                top = Math.Min(top, o.Target.Y);
+                right = Math.Max(right, o.Target.Right);
+                bottom = Math.Max(bottom, o.Target.Bottom);
+            }
+            bounds = new(left, top, right - left, bottom - top);
+        }
+        _gesture = new(w, drag, e.Message == WM_RBUTTONDOWN, 1, bounds);
         StartFrames();
     }
 
@@ -65,40 +86,38 @@ internal sealed partial class WindowManager
         Finish();
     }
 
-    private void TrackGesture(POINT cursor)
+    internal void TrackGesture(POINT cursor)
     {
         if (_gesture is not { } gesture) return;
-        var (w, drag, resize, minimum) = gesture;
+        var (w, drag, resize, minimum, bounds) = gesture;
         if (!w.OnScreen || !Window.IsShown(w.Hwnd) || IsZoomed(w.Hwnd) || _dragged != 0)
         {
             EndGesture();
             return;
         }
         bool first = !drag.Started;
-        if (!drag.Advance(cursor.X, cursor.Y, out int dx, out int dy)) return;
+        if (!drag.Advance(cursor.X, cursor.Y, out _, out _)) return;
         if (first)
         {
-            w.Motion = null;
+            if (!resize) w.Motion = null;
             UpdateMargins(w);
         }
-        if (resize && w.Tiled)
+        if (resize)
         {
-            if (w.PseudoSize is not null)
-            {
-                w.PseudoSize = drag.Position(true, minimum);
-                _dirty.Add(w.Workspace);
-            }
-            else if (drag.Resize(w.Workspace.Layout, w.Hwnd, dx, dy)) _dirty.Add(w.Workspace);
+            var outline = drag.Position(true, minimum, bounds);
+            if (first) _preview.Show(0, outline, Scaled(3, w.Workspace.Output!), 0, 1, false, _config.ActiveBorder, null, null);
+            else _preview.Move(outline, 1);
         }
         else
         {
             if (w.Tiled && _config.DropPreview) ShowDropPreview(w, cursor);
-            var frame = drag.Position(resize, minimum);
-            if (!resize && !w.Tiled && _config.SnapDistance > 0 && OutputAt(frame) is { } output)
+            var frame = drag.Position(false, minimum);
+            if (!w.Tiled && _config.SnapDistance > 0 && OutputAt(frame) is { } output)
             {
-                var neighbors = _windows.Values.Where(o => o != w && o.OnScreen && !o.Sticky && !o.Fullscreen
-                    && o.Workspace.Output == output).Select(o => o.Place);
-                frame = Geometry.Snap(frame, output.WorkArea, neighbors, Scaled(_config.SnapDistance, output),
+                _neighbors.Clear();
+                foreach (var o in _windows.Values)
+                    if (o != w && o.OnScreen && !o.Sticky && !o.Fullscreen && o.Workspace.Output == output) _neighbors.Add(o.Place);
+                frame = Geometry.Snap(frame, output.WorkArea, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_neighbors), Scaled(_config.SnapDistance, output),
                     2 * Scaled(_config.GapsIn, output));
             }
             Request(w, frame);
@@ -114,8 +133,13 @@ internal sealed partial class WindowManager
     private void ShowDropPreview(ManagedWindow w, POINT cursor)
     {
         var space = w.Workspace;
-        var over = _windows.Values.FirstOrDefault(o => o != w && o.Tiled && o.OnScreen && o.Workspace == space
-            && o.Target.Contains(cursor.X, cursor.Y));
+        ManagedWindow? over = null;
+        foreach (var o in _windows.Values)
+            if (o != w && o.Tiled && o.OnScreen && o.Workspace == space && o.Target.Contains(cursor.X, cursor.Y))
+            {
+                over = o;
+                break;
+            }
         if (over is null)
         {
             _preview.Hide();
@@ -133,7 +157,7 @@ internal sealed partial class WindowManager
         if (copy is DwindleLayout tree && side is { } edge) tree.MoveBeside(w.Hwnd, over.Hwnd, edge);
         else copy.Swap(w.Hwnd, over.Hwnd);
         var destination = Frames(space, copy).FirstOrDefault(pair => pair.Window == w).Frame;
-        _preview.Show(0, destination, Scaled(3, space.Output!), CornerRadius, 0.9f, false, _config.ActiveBorder, null, null);
+        _preview.Show(0, destination, Scaled(3, space.Output!), 0, 1, false, _config.ActiveBorder, null, null);
     }
 
     private void CancelGesture()
@@ -147,13 +171,30 @@ internal sealed partial class WindowManager
     {
         if (_gesture is not { } gesture) return;
         CancelGesture();
-        var (w, drag, resize, minimum) = gesture;
+        var (w, drag, resize, minimum, _) = gesture;
         if (!drag.Started || !w.OnScreen) return;
+        if (resize && drop is null) return;
         if (w.Tiled)
         {
-            if (!resize && drop is { } cursor) Drop(w, cursor);
-            _dirty.Add(w.Workspace);
+            if (resize)
+            {
+                var (dx, dy) = drag.Delta;
+                if (w.PseudoSize != null) w.PseudoSize = drag.Position(true, minimum);
+                else drag.Resize(w.Workspace.Layout, w.Hwnd, dx, dy);
+            }
+            else if (drop is { } cursor) Drop(w, cursor);
+            if (resize) MarkResize(w.Workspace);
+            else _dirty.Add(w.Workspace);
         }
-        else AdoptOutput(w, drag.Position(resize, minimum));
+        else
+        {
+            var destination = drag.Position(resize, minimum);
+            AdoptOutput(w, destination);
+            if (!resize) return;
+            var from = Window.Frame(w.Hwnd);
+            if (from == destination) return;
+            if (AnimationFor("windows", w, resizing: true) is { } animation) StartMotion(w, from, destination, animation);
+            else Request(w, destination);
+        }
     }
 }

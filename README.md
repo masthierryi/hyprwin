@@ -96,6 +96,18 @@ Edit `%USERPROFILE%\.config\hyprwin\init.lua`, which is created on the first sta
 [docs/CONFIG.md](docs/CONFIG.md). For a status bar, add `bar = {}`. Scripts can control HyprWin with
 [`hyprwin msg`](docs/IPC.md).
 
+**Administrator windows and UAC.** HyprWin skips higher-integrity windows and logs the
+process once. Windows can withhold keyboard and mouse shortcuts from a normal process
+while an administrator window has focus. Return to a regular window to resume control.
+The secure desktop belongs to Windows.
+
+An optional workaround for a trusted setup is to start HyprWin elevated for that session.
+This also gives the Lua configuration and programs it launches elevated privileges.
+Review them first. A future UIAccess build would need signing, a protected installation
+location and an eligible launch context. UIAccess alone cannot guarantee control of
+elevated apps. See [Microsoft's UI Automation security overview](https://learn.microsoft.com/windows/win32/winauto/uiauto-securityoverview).
+The standard build requests neither change.
+
 **`Win+L` locks the PC.** Windows does not let programs block it, so use `Win+Right`. The other shortcuts
 above replace their Windows versions (such as clipboard history on `Win+V`) while HyprWin runs.
 
