@@ -52,6 +52,8 @@ The four Win+mouse release orders passed on screen. The 15-minute stop was the r
 
 **Quit geometry regression check.** The first disjoint animation frame still had a client at x=962 with width 948. Its actual target was x=965 with width 945. Wait for both target rectangles before recording the baseline and keep the exact post-quit comparison. Two animated IPC reruns and one still rerun passed, including watchdog recovery. No shutdown behavior changed.
 
+**Frame handoff check.** The desktop fixture reported 49,200 bytes once after a one-call warm-up while the motion profile recorded zero on both threads. Isolate the complete 10,000-iteration loop, measure warm-up separately and keep the zero-byte assertion for all 10,000 measured handoffs. The next run measured zero in both passes. The original one-off allocation has not been attributed.
+
 ## Task 3 on Windows 10 19045
 
 **Start on Win release, verified on both buttons in both orders.** The paired Ctrl build still opened Start on Win-first left and right drags. A temporary hook trace with injected input recorded Win down at 20589265, left down and both tagged Ctrl events at 20589359, Win up at 20589640 and left up at 20589671 ms. Mouse-first gave 20588390, 20588500, 20588781 and 20588812 ms respectively. Keyboard flags were 0x10 down and 0x90 up, mouse 0x01. The normal synthetic cases retained foreground. A same-tick burst lost foreground to Explorer despite the mask. These traces cannot establish the shell's treatment of physical input.

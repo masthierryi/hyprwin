@@ -477,17 +477,22 @@ internal static partial class Program
         shell.Reset();
         shell.Mark(a, false);
         Check("reconnect and reinitialize taskbar", () => creates == 3 && marks == 2);
-        var slot = new HyprWin.Rendering.FrameSlot<Rect>();
-        slot.Publish(original.Item1);
-        slot.Read(out _);
-        long allocated = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++)
+        // Warm the same loop that we measure, including the wake-up and the
+        // rectangle translation. Keep the measured 10,000 handoffs separate.
+        static long Handoff(HyprWin.Rendering.FrameSlot<Rect> slot, Rect basis)
         {
-            slot.Publish(original.Item1.Moved(i, 0));
-            if (!slot.Read(out var frame) || frame.X != original.Item1.X + i) throw new Exception("lost frame");
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++)
+            {
+                slot.Publish(basis.Moved(i, 0));
+                if (!slot.Read(out var frame) || frame.X != basis.X + i) throw new Exception("lost frame");
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
-        long frameBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        Console.WriteLine($"Frame handoff bytes {frameBytes}");
+        var slot = new HyprWin.Rendering.FrameSlot<Rect>();
+        long coldBytes = Handoff(slot, original.Item1);
+        long frameBytes = Handoff(slot, original.Item1);
+        Console.WriteLine($"Frame handoff bytes {frameBytes}, warmup bytes {coldBytes}");
         Check("warm visual frame handoff allocates zero bytes", () => frameBytes == 0, 100);
         Check("watchdog never removes a reused live appbar handle", () => !AppBarRecovery.Orphan(a));
         var gate = new WindowManager.DisplayGate();
