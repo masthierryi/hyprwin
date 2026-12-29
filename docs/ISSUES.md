@@ -4,6 +4,22 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**Daily executable, supersedes the shortcut setup below.** The Daily publish profile packages
+one self-contained Windows x64 GUI executable. Both shortcuts point directly to it without
+arguments. The reviewed Lua is the embedded first-run file. The timed PowerShell script is
+only a test harness. Normal launches have no deadline, trace capture or recovery child.
+After a force-stop, start HyprWin again or run `hyprwin.exe --restore` for recovery.
+
+**Binary verification.** The new embedded-settings test initially saw unset animations.
+The final EXE contained the exact reviewed Lua bytes, matching the existing user file.
+On a private desktop it ran with no arguments, tiled two consoles, swapped them by handle,
+paused, resumed and quit with a single manager process. The invisible desktop had no focused
+console for an untargeted swap. Release built cleanly and all 181 unit tests passed.
+The animated restart check initially contacted the pipe too soon. Waiting for the restarted
+manager to create its config fixed the test. Both restart and standalone repair passed.
+Manual check on the main desktop: launch Daily and verify motion and continued operation
+past 15 minutes, then quit with Ctrl+Alt+Shift+Q.
+
 **Daily startup.** Both Daily shortcuts launched a standalone EXE without arguments. The EXE,
 manager DLLs and Lua contents matched the running review, but the shortcuts bypassed the launcher.
 Git now tracks the original script at `artifacts/task3-review.ps1`. The desktop and Daily folder

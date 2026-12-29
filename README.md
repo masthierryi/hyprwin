@@ -4,21 +4,9 @@ A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hy
 
 ## Start HyprWin
 
-From the repository root, run the [launcher](artifacts/task3-review.ps1) with PowerShell 7.2 or later.
-
-```powershell
-pwsh -NoProfile -File .\artifacts\task3-review.ps1
-```
-
-Use this exact command for shortcuts too, with the repository root as the working directory.
-The launcher uses the existing Release build in `src/HyprWin/bin/Release/net10.0-windows10.0.17763.0`
-and sets `DOTNET_ROOT` to `artifacts/dotnet`. It does not rebuild or publish the app.
-On a fresh checkout, put the Windows x64 .NET 10 SDK in `artifacts/dotnet` and build once with
-`.\artifacts\dotnet\dotnet.exe build HyprWin.slnx -c Release`.
-
-Quit any running HyprWin or GlazeWM first. Leave PowerShell open. Each session traces the first
-five minutes to `artifacts/task3-review/idle-*.log` and ends automatically within **15 minutes**.
-Press **Ctrl+Alt+Shift+Q** to quit early or **Ctrl+Alt+Shift+P** to pause or resume.
+Quit any running HyprWin or GlazeWM first. Double-click **hyprwin.exe**. The Windows x64
+Daily build includes the runtime and the reviewed settings in one file. It runs until you quit.
+Press **Ctrl+Alt+Shift+Q** to quit or **Ctrl+Alt+Shift+P** to pause or resume.
 
 ## Overview
 
@@ -45,9 +33,8 @@ The icon next to the clock has a menu to pause and quit. These work even if the 
 | `Ctrl+Alt+Shift+P` | Pause: put all windows back and free all shortcuts. Again to resume. |
 | `Ctrl+Alt+Shift+Q` | Quit and put all windows back. |
 
-A second `hyprwin.exe` waits for the manager to exit. After an unexpected exit it attempts to recover
-hidden windows, opacity and saved positions. If both processes were stopped, run `hyprwin.exe --restore`
-to recover without starting a manager, or start HyprWin again. Prefer the normal quit shortcut.
+After a forced stop, reopen HyprWin to recover hidden windows and opacity. Run
+`hyprwin.exe --restore` to recover without starting the manager. Recovery keeps current window frames.
 
 ### Keys
 
@@ -83,9 +70,10 @@ The focus follows the mouse by default. The six layouts are Dwindle, master, gri
 
 ### Configure
 
-The launcher generates `artifacts/task3-review/review.lua` from [src/HyprWin.Core/init.lua](src/HyprWin.Core/init.lua)
-on every start. It enables ghost animations, critical damping for moves and opens, sliding workspaces
-and `bypass_size_limits`. Edits to the generated file apply to this session only.
+On first start HyprWin writes the [embedded settings](src/HyprWin.Core/init.lua) to
+`%USERPROFILE%\.config\hyprwin\init.lua`. These enable ghost animations, critical damping for moves
+and opens, sliding workspaces and `bypass_size_limits`. Existing files are preserved. Save edits
+to apply them immediately and keep them across restarts.
 See [configuration](docs/CONFIG.md) and [script commands](docs/IPC.md).
 
 **Administrator windows and UAC.** HyprWin skips higher-integrity windows and logs the
@@ -96,12 +84,18 @@ The secure desktop belongs to Windows.
 **`Win+L` locks the PC.** Windows does not let programs block it, so use `Win+Right`. The other shortcuts
 above replace their Windows versions (such as clipboard history on `Win+V`) while HyprWin runs.
 
-Append `-ValidateOnly` to the launch command to check the generated settings and shutdown request
-without starting a manager. The log is in `%LOCALAPPDATA%\HyprWin\hyprwin.log`.
+The log is in `%LOCALAPPDATA%\HyprWin\hyprwin.log`.
 
 ## Development
 
 With the [.NET 10 SDK](https://dotnet.microsoft.com/download):
+
+```powershell
+dotnet publish src/HyprWin -c Release -p:PublishProfile=Daily -p:DebugType=embedded -o artifacts/daily-exe
+```
+
+Only `artifacts/daily-exe/hyprwin.exe` is needed to run the app. For an offline build with
+cached runtime packs and no ILLink analyzer package, add `-p:EnableSingleFileAnalyzer=false`.
 
 ```
 dotnet run --project src/HyprWin -- --list     # shows how each window would be treated, changes nothing

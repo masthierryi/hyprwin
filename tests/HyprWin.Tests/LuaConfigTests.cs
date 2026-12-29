@@ -28,13 +28,31 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
-    public void The_generated_config_is_valid_and_matches_the_defaults()
+    public void The_embedded_config_matches_the_review_session()
     {
         var config = Load(LuaConfig.DefaultText);
         Assert.Empty(config.Warnings);
         Assert.Empty(_log);
         Assert.Equal(new Config().Keybinds, config.Config.Keybinds);
-        Assert.Equal(new Config() with { Keybinds = config.Config.Keybinds, WindowRules = config.Config.WindowRules, WorkspaceRules = config.Config.WorkspaceRules, AnimationRules = config.Config.AnimationRules, MonitorRules = config.Config.MonitorRules, Bar = config.Config.Bar }, config.Config);
+        Assert.True(config.Config.Animations);
+        Assert.Equal(AnimationBackend.Ghost, config.Config.AnimationBackend);
+        Assert.True(config.Config.BypassSizeLimits);
+        Assert.False(config.Config.FloatOnMinimumSize);
+        Assert.True(config.Config.AnimationRules["open"].Critical);
+        Assert.True(config.Config.AnimationRules["windows"].Critical);
+        Assert.True(config.Config.AnimationRules["workspaces"].Slide);
+        Assert.Equal(new Config() with
+        {
+            Animations = true,
+            AnimationBackend = AnimationBackend.Ghost,
+            BypassSizeLimits = true,
+            Keybinds = config.Config.Keybinds,
+            WindowRules = config.Config.WindowRules,
+            WorkspaceRules = config.Config.WorkspaceRules,
+            AnimationRules = config.Config.AnimationRules,
+            MonitorRules = config.Config.MonitorRules,
+            Bar = config.Config.Bar,
+        }, config.Config);
         Assert.Equal(new Config().AnimationRules, config.Config.AnimationRules);
     }
 
@@ -50,11 +68,10 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
-    public void Ghost_requires_explicit_opt_in()
+    public void Custom_configs_choose_the_backend_and_native_limits_independently()
     {
-        Assert.Equal(AnimationBackend.Window, Load(LuaConfig.DefaultText).Config.AnimationBackend);
-        Assert.False(Load(LuaConfig.DefaultText).Config.BypassSizeLimits);
-        Assert.False(Load(LuaConfig.DefaultText).Config.FloatOnMinimumSize);
+        Assert.Equal(AnimationBackend.Window, Load("config = {}").Config.AnimationBackend);
+        Assert.False(Load("config = {}").Config.BypassSizeLimits);
         Assert.True(Load("config = { bypass_size_limits = true }").Config.BypassSizeLimits);
         Assert.Equal(AnimationBackend.Ghost, Load("config = { animation_backend = 'ghost' }").Config.AnimationBackend);
         Assert.Contains("window", Error("config = { animation_backend = 'other' }"));

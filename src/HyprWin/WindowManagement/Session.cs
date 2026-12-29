@@ -144,32 +144,4 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
         observed.Save(FilePath);
         return before.Windows.Zip(observed.Windows).Count(pair => pair.First.Pending && !pair.Second.Pending);
     }
-
-    /// <summary>Starts a second process that calls <see cref="Recover"/> as soon as this one is gone, for whatever reason.</summary>
-    public static void StartWatchdog()
-    {
-        try
-        {
-            using var _ = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["--watchdog", Environment.ProcessId.ToString()]) { CreateNoWindow = true });
-        }
-        catch (System.ComponentModel.Win32Exception e)
-        {
-            Log.Warn($"No watchdog: {e.Message}. After a crash, start HyprWin again to get hidden windows back");
-        }
-    }
-
-    public static int RunWatchdog(int pid)
-    {
-        try
-        {
-            using var main = Process.GetProcessById(pid);
-            main.WaitForExit();
-        }
-        catch (ArgumentException) { } // it is gone already
-        // If HyprWin was started again in the meantime, it has taken care of them.
-        using var mutex = new Mutex(true, Program.MutexName, out bool first);
-        if (first) Repair();
-        AppBarRecovery.Cleanup(pid, first);
-        return 0;
-    }
 }

@@ -3,24 +3,28 @@ using static HyprWin.Win32.Native;
 
 namespace HyprWin.Win32;
 
-/// <summary>A killed process receives no OnClosed. Let the recovery child remove
-/// just the orphan registrations, then have Explorer recalculate the work area.</summary>
+/// <summary>Reclaim orphan registrations on the next start in this Windows session.</summary>
 internal static unsafe class AppBarRecovery
 {
-    private static string Marker(int pid) => Log.FilePath + $".bars-{pid}";
+    private static readonly string Marker = MarkerPath();
+    private static string MarkerPath()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return Log.FilePath + $".bars-session-{process.SessionId}";
+    }
     private static readonly WndProc Proc = DefWindowProc;
 
     public static void Record(nint hwnd)
     {
-        try { File.AppendAllText(Marker(Environment.ProcessId), $"{hwnd}\n"); }
+        try { File.AppendAllText(Marker, $"{hwnd}\n"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn(e.Message); }
     }
 
     public static bool Orphan(nint hwnd) => hwnd != 0 && !IsWindow(hwnd);
 
-    public static void Cleanup(int pid, bool crashed)
+    public static void Cleanup(bool crashed)
     {
-        var path = Marker(pid);
+        var path = Marker;
         try
         {
             if (!File.Exists(path)) return;

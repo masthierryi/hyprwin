@@ -11,7 +11,7 @@ internal static class Log
     [ModuleInitializer]
     internal static void RequirePrivateDesktop()
     {
-        // This also runs in --watchdog before it can attempt recovery.
+        // Flag any regression that launches a separate watchdog.
         string name = Environment.GetEnvironmentVariable("HYPRWIN_TEST_DESKTOP") ?? "";
         PrivateDesktop.Verify(name);
         FilePath = Path.Combine(Path.GetTempPath(), name, "hyprwin.log");

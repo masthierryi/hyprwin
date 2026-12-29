@@ -37,16 +37,14 @@ $env:DOTNET_ROOT = Join-Path $artifacts 'dotnet'
 $exe = Join-Path $root 'src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe'
 $review = New-Item -ItemType Directory -Path (Join-Path $artifacts 'task3-review') -Force
 $config = Join-Path $review.FullName 'review.lua'
-$lua = (Get-Content -LiteralPath (Join-Path $root 'src/HyprWin.Core/init.lua') -Raw).Replace('animation_backend = "window"','animations = true, animation_backend = "ghost"')
-if (!$NativeLimits) { $lua = $lua.Replace('bypass_size_limits = false', 'bypass_size_limits = true') }
-$lua += "`n" + 'animation("windows", { damping = "critical" })' + "`n" + 'animation("open", { damping = "critical" })'
-$lua += "`n" + 'animation("workspaces", { style = "slide" })'
+$lua = Get-Content -LiteralPath (Join-Path $root 'src/HyprWin.Core/init.lua') -Raw
+if ($NativeLimits) { $lua = $lua.Replace('bypass_size_limits = true', 'bypass_size_limits = false') }
 if (!$ValidateOnly -and (Get-Process -Name glazewm -ErrorAction SilentlyContinue)) { throw 'Close GlazeWM before the review.' }
 if (!$ValidateOnly -and (Get-Process -Name hyprwin -ErrorAction SilentlyContinue)) {
     throw 'HyprWin is already running. Quit it with Ctrl+Alt+Shift+Q, then retry.'
 }
 if ($ValidateOnly) { $config = Join-Path $review.FullName 'validation.lua' }
-Set-Content -LiteralPath $config -Value $lua -Encoding utf8NoBOM
+Set-Content -LiteralPath $config -Value $lua -Encoding utf8NoBOM -NoNewline
 $info = [Diagnostics.ProcessStartInfo]::new($exe)
 $info.WorkingDirectory = $root
 $info.CreateNoWindow = $true
