@@ -12,34 +12,161 @@ namespace HyprWin.Rendering;
 /// <summary>Composition is optional. A failed visual must never block tiling or window recovery.</summary>
 internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDisposable
 {
-    private CompositionBorder? _visual;
-    private bool _failed;
+    private readonly record struct State(nint Above, Rect Frame, int Size, int Radius, float Opacity,
+        bool Blur, Gradient Colors, Animation? Change, Animation? Turning);
 
+    private sealed class Visual(Func<CompositionBorder>? factory) : VisualThread.IVisual
+    {
+        public readonly FrameSlot<State> Slot = new();
+        public volatile bool Disposed;
+        public volatile nint Hwnd;
+        public volatile int Owner;
+        private CompositionBorder? _border;
+        private Preview? _preview;
+
+        public bool Draw(long now)
+        {
+            Owner = Environment.CurrentManagedThreadId;
+            try
+            {
+                if (!Disposed)
+                {
+                    if (!Slot.Read(out var state)) return true;
+                    if (state.Frame.Width <= 0 || state.Frame.Height <= 0)
+                    {
+                        _border?.Hide();
+                        _preview?.Hide();
+                    }
+                    else if (state.Above == 0)
+                    {
+                        _preview ??= new Preview();
+                        _preview.Show(state.Frame, state.Size, state.Colors.Colors[0]);
+                    }
+                    else
+                    {
+                        TraceWrite?.Invoke("Border", state.Above);
+                        _border ??= factory?.Invoke() ?? new CompositionBorder();
+                        _border.Show(state.Above, state.Frame, state.Size, state.Radius, state.Opacity,
+                            state.Blur, state.Colors, state.Change, state.Turning);
+                    }
+                    Hwnd = _preview?.Hwnd ?? _border?.Hwnd ?? 0;
+                    return true;
+                }
+            }
+            catch (Exception e) { Log.Warn($"Disabling border: {e.GetBaseException().Message}"); }
+            Hwnd = 0;
+            _preview?.Dispose();
+            _border?.Dispose();
+            return false;
+        }
+    }
+
+    // Unlike a composition surface, these four solid strips never cover a client interior.
+    // Only one drag can be active. The visual thread owns the class and its paint colour.
+    private sealed class Preview : IDisposable
+    {
+        private const string Class = "HyprWinPreview";
+        private static readonly WndProc Proc = Paint;
+        private static uint _color;
+        private readonly nint[] _edges = new nint[4];
+        public nint Hwnd { get; private set; }
+
+        static Preview() => RegisterClass(Class, Proc);
+
+        private static nint Paint(nint hwnd, uint msg, nint wp, nint lp)
+        {
+            if (msg == 0x84) return -1; // HTTRANSPARENT
+            if (msg != WM_ERASEBKGND) return DefWindowProc(hwnd, msg, wp, lp);
+            GetWindowRect(hwnd, out var r);
+            var brush = CreateSolidBrush(_color);
+            FillRect(wp, new RECT { Right = r.Right - r.Left, Bottom = r.Bottom - r.Top }, brush);
+            DeleteObject(brush);
+            return 1;
+        }
+
+        public void Show(Rect r, int size, uint rgb)
+        {
+            _color = (rgb & 255) << 16 | (rgb & 0xff00) | (rgb >> 16 & 255);
+            Span<Rect> bars = [
+                new(r.X - size, r.Y - size, r.Width + size * 2, size),
+                new(r.X - size, r.Bottom, r.Width + size * 2, size),
+                new(r.X - size, r.Y, size, r.Height),
+                new(r.Right, r.Y, size, r.Height)];
+            // Only these four non-activating strips can rise above the client.
+            // Move the edges in one batch so a shrinking outline never tears apart.
+            for (int i = 0; i < bars.Length; i++)
+            {
+                if (_edges[i] == 0)
+                    _edges[i] = CreateWindowEx(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
+                        Class, "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
+                if (_edges[i] == 0) { Hide(); return; }
+            }
+            nint batch = BeginDeferWindowPos(bars.Length);
+            const nint Topmost = -1;
+            for (int i = 0; i < bars.Length && batch != 0; i++)
+            {
+                var b = bars[i];
+                batch = DeferWindowPos(batch, _edges[i], Topmost, b.X, b.Y, b.Width, b.Height,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+            if (batch == 0 || !EndDeferWindowPos(batch)) { Hide(); return; }
+            TraceWrite?.Invoke("PreviewBatch", _edges[0]);
+            Hwnd = _edges[0];
+        }
+
+        public void Hide()
+        {
+            foreach (var edge in _edges) if (edge != 0) ShowWindow(edge, SW_HIDE);
+            Hwnd = 0;
+        }
+
+        public void Dispose()
+        {
+            foreach (var edge in _edges) if (edge != 0) DestroyWindow(edge);
+        }
+    }
+
+    private Visual? _visual;
+    private State _last;
+    public int OwnerThread => _visual?.Owner ?? 0;
     public nint Hwnd => _visual?.Hwnd ?? 0;
 
     public void Show(nint above, Rect frame, int size, int radius, float opacity, bool blur, Gradient colors, Animation? change, Animation? turning)
     {
-        if (_failed || frame.Width <= 0 || frame.Height <= 0) return;
-        try
-        {
-            _visual ??= create?.Invoke() ?? new CompositionBorder();
-            _visual.Show(above, frame, size, radius, opacity, blur, colors, change, turning);
-        }
-        catch (Exception e)
-        {
-            _failed = true;
-            Log.Warn($"Disabling this border because composition failed: {e.GetBaseException().Message}");
-            Dispose();
-        }
+        if (_visual == null) VisualThread.Add(_visual = new Visual(create));
+        var next = new State(above, frame, size, radius, opacity, blur, colors, change, turning);
+        if (_last == next) return;
+        _last = next;
+        _visual.Slot.Publish(_last);
     }
 
-    public void Hide() => _visual?.Hide();
+    // Only the stack audit knows that another window moved between this border and its owner.
+    public void Restack()
+    {
+        if (_last.Frame.Width > 0) _visual?.Slot.Publish(_last);
+    }
+
+    public void Move(Rect frame, float opacity)
+    {
+        if (_visual == null || _last.Frame.Width <= 0 || (_last.Frame == frame && _last.Opacity == opacity)) return;
+        _last = _last with { Frame = frame, Opacity = opacity };
+        _visual.Slot.Publish(_last);
+    }
+
+    public void Hide()
+    {
+        if (_last.Frame == default) return;
+        _last = default;
+        _visual?.Slot.Publish(default);
+    }
 
     public void Dispose()
     {
-        try { _visual?.Dispose(); }
-        catch (Exception e) { Log.Warn($"Cannot release composition target: {e.Message}"); }
-        finally { _visual = null; }
+        if (_visual == null) return;
+        _visual.Disposed = true;
+        _visual = null;
+        _last = default;
+        VisualThread.Signal();
     }
 }
 
@@ -47,7 +174,7 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
 /// The coloured frame around a window: a click-through window of ours, kept directly beneath it. It has no bitmap of
 /// its own. Windows' compositor draws the shapes on the GPU, and runs the colour animations without our help.
 /// </summary>
-internal sealed unsafe class CompositionBorder : IDisposable
+internal sealed unsafe partial class CompositionBorder : IDisposable
 {
     private const string ClassName = "HyprWinBorder";
     private const int Stops = 13; // every gradient is resampled to this, so that any two can blend into each other

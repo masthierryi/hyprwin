@@ -59,11 +59,11 @@ internal sealed partial class WindowManager
                 Preselect = (w.Layout as DwindleLayout)?.Preselect?.ToString().ToLowerInvariant(),
             }).ToList(),
         "monitors" => _spaces.Ordered.Select((o, i) => new
-            {
-                Number = i + 1, o.Device, o.Bounds.X, o.Bounds.Y, o.Bounds.Width, o.Bounds.Height, o.Scale,
-                Workspace = o.Active.Name, Focused = o == _spaces.Focused, Previous = o.Previous?.Name,
-                o.WorkArea,
-            }).ToList(),
+        {
+            Number = i + 1, o.Device, o.Bounds.X, o.Bounds.Y, o.Bounds.Width, o.Bounds.Height, o.Scale,
+            Workspace = o.Active.Name, Focused = o == _spaces.Focused, Previous = o.Previous?.Name,
+            o.WorkArea,
+        }).ToList(),
         _ => null,
     };
 

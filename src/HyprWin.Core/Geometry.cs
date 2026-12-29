@@ -103,7 +103,7 @@ public static class Geometry
     }
 
     /// <summary>Snap independently along each axis. Only facing edges with a shared span attract.</summary>
-    public static Rect Snap(Rect frame, Rect work, IEnumerable<Rect> neighbors, int threshold, int gap)
+    public static Rect Snap(Rect frame, Rect work, ReadOnlySpan<Rect> neighbors, int threshold, int gap)
     {
         if (threshold <= 0) return frame;
         int dx = threshold + 1, dy = threshold + 1;

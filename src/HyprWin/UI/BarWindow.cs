@@ -149,7 +149,7 @@ internal sealed class BarWindow : System.Windows.Window
             return 0;
         });
         var data = Data();
-        SHAppBarMessage(ABM_NEW, ref data);
+        if (SHAppBarMessage(ABM_NEW, ref data) != 0) Win32.AppBarRecovery.Record(_hwnd);
         Reserve();
     }
 

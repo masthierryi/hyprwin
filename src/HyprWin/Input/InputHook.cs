@@ -15,15 +15,13 @@ namespace HyprWin.Input;
 /// </summary>
 internal sealed unsafe class InputHook : IDisposable
 {
-    private const int VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
-    private const ushort VK_UNASSIGNED = 0xE8;
     private const nint OwnInput = 0x48595052; // marks keys we inject ourselves
 
     private sealed class Bindings(Config config)
     {
         public readonly Config Config = config;
         public readonly Dictionary<(Modifiers, int), Keybind> Keys = config.Keybinds.ToDictionary(b => (b.Mods, b.Key));
-        public readonly WheelSteps Wheel = new();
+        public WheelSteps Wheel = new();
     }
 
     private volatile Bindings _bindings;
@@ -32,12 +30,79 @@ internal sealed unsafe class InputHook : IDisposable
     private readonly Action<Keybind> _execute;
     private readonly Action<PointerEvent> _pointer;
     private uint _release;
-    private volatile bool _disposed, _passthrough;
-    public bool Passthrough { get => _passthrough; set => _passthrough = value; }
-    private readonly HashSet<uint> _swallowed = [];
+    private volatile bool _disposed;
+    public bool Passthrough { get => _keys.Passthrough; set => _keys.Passthrough = value; }
     private readonly HookProc _proc;
     private readonly Thread _thread;
     private uint _threadId;
+    private const uint ResetMessage = WM_APP + 40, MaskStart = WM_APP + 41, SampleTarget = WM_APP + 42;
+    private sealed record Pair(nint Keyboard, nint Mouse);
+    private volatile Pair _hooks = new(0, 0);
+    internal (nint Keyboard, nint Mouse) Handles
+    {
+        get { var pair = _hooks; return (pair.Keyboard, pair.Mouse); }
+    }
+
+    // Raw input is independent of low-level hooks. Compare message times, allowing
+    // for ordering differences between the two queues and DWORD clock rollover.
+    private sealed class Heartbeat
+    {
+        private int _last = unchecked(Environment.TickCount - 1000);
+        private int _pending;
+        public void Seen(uint time)
+        {
+            Volatile.Write(ref _last, (int)time);
+            Interlocked.Exchange(ref _pending, 0);
+        }
+
+        public void Raw(int time)
+        {
+            if (unchecked(time - Volatile.Read(ref _last)) > 80)
+                Interlocked.CompareExchange(ref _pending, time, 0);
+        }
+
+        public bool Missed => Volatile.Read(ref _pending) is int time && time != 0
+            && unchecked(Environment.TickCount - time) > 250 && unchecked(time - Volatile.Read(ref _last)) > 80;
+    }
+
+    private readonly Heartbeat _keyboard = new(), _mouse = new();
+    private readonly ShortcutState _keys = new();
+    private (nint Hwnd, bool Resize, bool Desktop) _hit;
+
+    internal void ObserveRaw(bool keyboard, int time) => (keyboard ? _keyboard : _mouse).Raw(time);
+    public void Reset()
+    {
+        _keys.Invalidate();
+        PostThreadMessage(_threadId, ResetMessage, 0, 0);
+    }
+
+    private int Install()
+    {
+        var old = _hooks;
+        if (old.Keyboard != 0) UnhookWindowsHookEx(old.Keyboard);
+        if (old.Mouse != 0) UnhookWindowsHookEx(old.Mouse);
+        _keys.Invalidate();
+        _keys.BeginInput();
+        _release = 0;
+        _bindings.Wheel = new();
+        _keyboard.Seen((uint)(Environment.TickCount - 1000));
+        _mouse.Seen((uint)(Environment.TickCount - 1000));
+        nint key = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(0), 0);
+        nint mouse = key == 0 ? 0 : SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, GetModuleHandle(0), 0);
+        int error = mouse == 0 ? Marshal.GetLastPInvokeError() : 0;
+        _hooks = new(key, mouse);
+        return error;
+    }
+
+    // Run native hit testing between callbacks. Never query another window inside a hook.
+    private void Sample()
+    {
+        if (!GetCursorPos(out var point)) { _hit = default; return; }
+        nint hwnd = GetAncestor(WindowFromPoint(point), GA_ROOT);
+        bool desktop = !_targets.ContainsKey(hwnd) && Window.ClassName(hwnd) is "Progman" or "WorkerW";
+        if (!IsWindowEnabled(hwnd) || IsZoomed(hwnd) || IsHungAppWindow(hwnd)) hwnd = 0;
+        _hit = (hwnd, (GetWindowLong(hwnd, GWL_STYLE) & 0x40000) != 0, desktop);
+    }
 
     public InputHook(Config config, Action<Keybind> execute, Action<PointerEvent> pointer)
     {
@@ -48,17 +113,39 @@ internal sealed unsafe class InputHook : IDisposable
         int error = 0;
         _thread = new Thread(() =>
         {
-            nint hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(0), 0);
-            nint mouse = hook == 0 ? 0 : SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, GetModuleHandle(0), 0);
-            error = mouse == 0 ? Marshal.GetLastPInvokeError() : 0;
             _threadId = GetCurrentThreadId();
+            var timer = SetTimer(0, 0, 250, 0);
+            error = Install();
             ready.Set();
-            if (mouse != 0)
+            while (error == 0 && GetMessage(out var message, 0, 0, 0) > 0)
             {
-                RunMessageLoop();
-                UnhookWindowsHookEx(mouse);
+                switch (message.Message)
+                {
+                    case MaskStart:
+                        if (!_keys.Accepts((int)message.LParam)) break;
+                        // Never intercept or replay Win-up. Do not deliver a late mask
+                        // to an app after Win-up, or release a physically held key.
+                        ushort mask = (ushort)message.WParam;
+                        if (mask == ShortcutState.GestureMask && (_keys.Pressed != Modifiers.Super || GetAsyncKeyState(mask) < 0)) break;
+                        if (SendKeys(OwnInput, (mask, false), (mask, true)) == 1)
+                            SendKeys(OwnInput, (mask, true));
+                        break;
+                    case SampleTarget: Sample(); break;
+                    case WM_TIMER when _hooks.Mouse != 0 && !_keyboard.Missed && !_mouse.Missed:
+                        if (_keys.Accepts(_keys.BeginInput()) && _keys.Pressed == _bindings.Config.ModKey) Sample();
+                        break;
+                    case WM_TIMER:
+                    case ResetMessage:
+                        MainThread.Post(() => { if (!_disposed) _pointer(new(0, default, WM_CANCELMODE)); });
+                        if (Install() != 0) Logging.Log.Warn("Input hook reinstall failed, retrying");
+                        else Logging.Log.Info("Reinstalled input hooks");
+                        break;
+                    default: DispatchMessage(message); break;
+                }
             }
-            if (hook != 0) UnhookWindowsHookEx(hook);
+            KillTimer(0, timer);
+            if (_hooks.Mouse != 0) UnhookWindowsHookEx(_hooks.Mouse);
+            if (_hooks.Keyboard != 0) UnhookWindowsHookEx(_hooks.Keyboard);
         })
         { IsBackground = true, Name = "input hooks", Priority = ThreadPriority.Highest };
         _thread.Start();
@@ -86,23 +173,29 @@ internal sealed unsafe class InputHook : IDisposable
         var key = (KBDLLHOOKSTRUCT*)lParam;
         if (code < 0 || _disposed || key->ExtraInfo == OwnInput) return CallNextHookEx(0, code, wParam, lParam);
 
-        if ((uint)wParam is WM_KEYUP or WM_SYSKEYUP)
-            return _swallowed.Remove(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
+        _keyboard.Seen(key->Time);
+        int generation = _keys.BeginInput();
+        if (!_keys.Accepts(generation)) return CallNextHookEx(0, code, wParam, lParam);
+        bool up = (uint)wParam is WM_KEYUP or WM_SYSKEYUP;
+        if (_keys.Key(key->VkCode, up)) return 1;
+        if (!up && _keys.Pressed == _bindings.Config.ModKey) PostThreadMessage(_threadId, SampleTarget, 0, 0);
+        if (up)
+            return _keys.Swallowed.Remove(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
 
         var bindings = _bindings;
-        var mods = PressedModifiers();
+        var mods = _keys.Pressed;
         if (mods == Modifiers.Super && key->VkCode == 'L') return CallNextHookEx(0, code, wParam, lParam);
-        if (_passthrough || !bindings.Keys.TryGetValue((mods, (int)key->VkCode), out var bind))
-            return _swallowed.Contains(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
+        if (!bindings.Keys.TryGetValue((mods, (int)key->VkCode), out var bind))
+            return _keys.Swallowed.Contains(key->VkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
 
-        if (_swallowed.Add(key->VkCode) || bind.Command == "resize") // Add is false while the key auto-repeats
+        if (_keys.Swallowed.Add(key->VkCode) || bind.Command == "resize") // Add is false while the key auto-repeats
         {
             // Windows must see some key between Win down and Win up, or it opens the Start menu.
-            SendKeys(OwnInput, (VK_UNASSIGNED, false), (VK_UNASSIGNED, true));
+            PostThreadMessage(_threadId, MaskStart, 0xE8, generation);
             MainThread.Post(() =>
             {
                 // A reload may have freed the Lua function while the keystroke was queued.
-                if (!_disposed && bindings == _bindings) _execute(bind);
+                if (!_disposed && _keys.Accepts(generation) && bindings == _bindings) _execute(bind);
             });
         }
         return 1;
@@ -113,6 +206,12 @@ internal sealed unsafe class InputHook : IDisposable
     private nint OnMouse(int code, nint wParam, nint lParam)
     {
         uint message = (uint)wParam;
+        if (code >= 0 && !_disposed)
+        {
+            _mouse.Seen(((MSLLHOOKSTRUCT*)lParam)->Time);
+            if (message == 0x200 && _release == 0 && _keys.Pressed == _bindings.Config.ModKey)
+                PostThreadMessage(_threadId, SampleTarget, 0, 0);
+        }
         if (code >= 0 && !_disposed && message is (WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_LBUTTONUP or WM_RBUTTONUP or WM_MBUTTONDOWN or WM_MBUTTONUP or WM_MOUSEWHEEL))
         {
             if (HandleMouse(message, *(MSLLHOOKSTRUCT*)lParam)) return 1;
@@ -123,9 +222,10 @@ internal sealed unsafe class InputHook : IDisposable
     private bool HandleMouse(uint message, MSLLHOOKSTRUCT mouse)
     {
         var bindings = _bindings;
+        int generation = _keys.BeginInput();
         void Post(PointerEvent e) => MainThread.Post(() =>
         {
-            if (!_disposed && bindings == _bindings) _pointer(e);
+            if (!_disposed && _keys.Accepts(generation) && bindings == _bindings) _pointer(e);
         });
 
         // Pair a consumed down with its up, even if the modifier was released or the target vanished.
@@ -145,19 +245,15 @@ internal sealed unsafe class InputHook : IDisposable
         }
         var config = bindings.Config;
         bool wheel = message == WM_MOUSEWHEEL;
-        if (_passthrough || !(wheel ? config.MouseWheelWorkspaces : config.MouseBinds) || PressedModifiers() != config.ModKey) return false;
-        nint hwnd = GetAncestor(WindowFromPoint(mouse.Pt), GA_ROOT);
+        if (!_keys.Accepts(generation) || !(wheel ? config.MouseWheelWorkspaces : config.MouseBinds) || _keys.Pressed != config.ModKey) return false;
+        var (hwnd, resize, desktop) = _hit;
         if (!_targets.TryGetValue(hwnd, out bool tiled))
         {
-            // An empty workspace still needs a way back. The desktop is never a drag target.
-            if (!wheel || Window.ClassName(hwnd) is not ("Progman" or "WorkerW")) return false;
+            if (!wheel || !desktop) return false;
             hwnd = 0;
         }
-        else if (!IsWindowEnabled(hwnd) || IsZoomed(hwnd) || IsHungAppWindow(hwnd)) return false;
-        if (message == WM_MBUTTONDOWN && !tiled) return false;
-        if (message == WM_RBUTTONDOWN && (GetWindowLong(hwnd, GWL_STYLE) & 0x40000) == 0) return false;
-
-        SendKeys(OwnInput, (VK_UNASSIGNED, false), (VK_UNASSIGNED, true));
+        if (message == WM_MBUTTONDOWN && !tiled || message == WM_RBUTTONDOWN && !resize) return false;
+        PostThreadMessage(_threadId, MaskStart, _keys.BeginMouseGesture(), generation);
         if (wheel)
         {
             int steps = bindings.Wheel.Add((short)(mouse.MouseData >> 16), mouse.Time);
@@ -169,12 +265,5 @@ internal sealed unsafe class InputHook : IDisposable
             Post(new(hwnd, mouse.Pt, message));
         }
         return true;
-    }
-
-    private static Modifiers PressedModifiers()
-    {
-        static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
-        return (Down(VK_LWIN) || Down(VK_RWIN) ? Modifiers.Super : 0) | (Down(VK_MENU) ? Modifiers.Alt : 0)
-            | (Down(VK_CONTROL) ? Modifiers.Ctrl : 0) | (Down(VK_SHIFT) ? Modifiers.Shift : 0);
     }
 }

@@ -28,6 +28,7 @@ config = {
 | `snap_distance` | `10` | Snap floating modifier drags to the work area and nearby windows within this distance. Set zero to disable |
 | `drag_threshold` | `4` | Movement in pixels before a modifier drag starts |
 | `gaps_in`, `gaps_out` | `5`, `10` | Space around each window, and at the screen edge |
+| `float_on_minimum_size` | `false` | Leave the split alone if an app refuses a size. Opt in to retry, adjust the split and finally float if necessary. |
 | `smart_gaps` | `false` | No gaps or border when a monitor has only one tiled window |
 | `border_size` | `2` | `0` turns borders off |
 | `active_border`, `inactive_border` | `"#89b4fa"`, `"#45475a"` | A colour, or a gradient of up to ten: `{ "#89b4fa", "#cba6f7", angle = 45 }` |
@@ -36,6 +37,7 @@ config = {
 | `blur` | `false` | Blur what is behind translucent windows. Experimental, see below |
 | `animations` | not set | `true` or `false`. If not set, the "Animation effects" switch in the Windows settings decides |
 | `animation_speed` | `1.0` | `2.0` is twice as fast |
+| `animation_backend` | `"window"` | `"ghost"` uses a live DWM thumbnail and one real move for eligible clients. Refused thumbnails or hiding fall back to real-window motion. |
 | `layout` | `"dwindle"` | Also `"master"`, `"grid"`, `"columns"`, `"rows"` or `"monocle"` |
 | `workspaces` | `10` | How many have shortcuts and take part in `next` and `prev` |
 | `split_direction` | `"auto"` | Dwindle: where new windows go. `"right"`, `"down"`, or `"auto"` for the longer side |
@@ -43,7 +45,7 @@ config = {
 | `master_ratio` | `0.55` | Master: share of the width for the master, 0.1 to 0.9 |
 | `master_count` | `1` | Master: number of master windows |
 | `focus_follows_mouse` | `true` | |
-| `cursor_warping` | `false` | Move the mouse along when the keyboard moves the focus |
+| `cursor_follows_focus` | `true` | Center the pointer on keyboard focus, swap, move or workspace change. Existing `cursor_warping` settings still work. Use one spelling. |
 | `wallpaper` | not set | An image file for all monitors. Windows remembers it, also after HyprWin quits |
 | `tray_icon` | `true` | The icon next to the clock, with a menu to pause, reload and quit |
 
@@ -274,17 +276,21 @@ animation("borderangle", { enabled = true, duration = 5000 })
 
 | Animation | Default | |
 |---|---|---|
-| `open` | 160 ms, `easeOutQuint` | New tiles grow from the center. `scale` sets the starting fraction from 0.5 to 1, default 0.94 |
-| `windows` | 250 ms, `easeOutQuint` | Moving and resizing |
+| `open` | 470 ms, spring | New tiles grow from the center. `scale` sets the starting fraction from 0.5 to 1, default 0.87 |
+| `windows` | 470 ms, spring | Moving and resizing |
 | `fade` | 150 ms, `almostLinear` | A window opens, or its opacity changes with the focus |
-| `workspaces` | 200 ms, `easeOutQuint` | `style` is `"slide"` (a short way, while fading) or `"fade"` |
-| `border` | 250 ms, `easeOutQuint` | Colour changes with the focus |
+| `workspaces` | 194 ms, `almostLinear`, `"slide"` | Slide one monitor width using clipped thumbnails independently of the window backend. Use `style = "fade"` for opacity only. Unavailable thumbnails fall back to a fade. |
+| `border` | 539 ms, `easeOutQuint` | Colour changes with the focus |
 | `borderangle` | off, 5000 ms, `linear` | Turns the gradient of the active border. The duration is one full turn |
 
-Each has `enabled`, `duration` in milliseconds and `curve`. The curves are `linear`, `almostLinear`, `easeOutQuint`,
+Windows and opening use critical damping with unit mass and stiffness 238.12.
+Use `animation("windows", { damping = "underdamped" })` for the original 24.21 damping.
+The same setting works for `open`. The legacy spelling `"default"` still selects the original spring.
+Choosing a `curve` replaces the spring. Each animation accepts `enabled` and `duration` in milliseconds.
+The curves are `linear`, `almostLinear`, `easeOutQuint`,
 `easeInOutCubic`, `quick`, and your own: `curve(name, { x1, y1, x2, y2 })` takes the same numbers as `cubic-bezier` in CSS.
 
-Drag updates track the pointer directly. Window animation resumes on drop. When `animations` is unset,
+Win+right drag moves an outline. Releasing the button commits one layout change. When `animations` is unset,
 changes to the Windows animation setting take effect while HyprWin runs.
 
 If a program flickers, turns black or resizes slowly, give it `windowrule("noanimation", ...)`. Without opacity

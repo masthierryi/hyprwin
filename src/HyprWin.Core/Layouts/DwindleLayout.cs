@@ -7,7 +7,6 @@ namespace HyprWin.Core.Layouts;
 /// </summary>
 public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto, bool preserveSplit = false) : ILayout
 {
-    private const double MinRatio = 0.1, MaxRatio = 0.9;
 
     private sealed class Node
     {
@@ -15,6 +14,7 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
         public nint Window;
         public double Ratio = 0.5;
         public Rect Box;
+        public int MinWidth, MinHeight;
         public bool SideBySide, Placed, Manual, Suspended;
     }
 
@@ -126,17 +126,24 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
             if (split.First!.Suspended || split.Second!.Suspended) continue;
             if (split.SideBySide != horizontal || (split.First == node) != windowIsFirst) continue;
             int extent = Math.Max(1, horizontal ? split.Box.Width : split.Box.Height);
-            split.Ratio = Math.Clamp(split.Ratio + (double)delta / extent, MinRatio, MaxRatio);
+            double pixel = 1.0 / Math.Max(2, extent);
+            split.Ratio = Math.Clamp(split.Ratio + (double)delta / extent, pixel, 1 - pixel);
             return true;
         }
         return false;
     }
 
-    public IReadOnlyList<(nint Window, Rect Box)> Arrange(Rect area)
+    public IReadOnlyList<(nint Window, Rect Box)> Arrange(Rect area) => Arrange(area, 1);
+
+    public IReadOnlyList<(nint Window, Rect Box)> Arrange(Rect area, int minimum)
     {
         if (_root is null) return [];
         MarkSuspended(_root);
-        Place(_root, area);
+        Place(_root, area, false);
+        // Measure the chosen split axes bottom-up. Reserve enough pixels for
+        // both subtrees without modifying the user's ratios or rotating them.
+        Measure(_root, minimum);
+        Place(_root, area, true);
         return Leaves(_root).Where(n => !n.Suspended).Select(n => (n.Window, n.Box)).ToList();
     }
 
@@ -147,30 +154,45 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
         return node.Suspended;
     }
 
-    private void Place(Node node, Rect box)
+    private static void Measure(Node node, int minimum)
+    {
+        if (node.Suspended) { node.MinWidth = node.MinHeight = 0; return; }
+        if (node.First is not { } a) { node.MinWidth = node.MinHeight = minimum; return; }
+        var b = node.Second!;
+        Measure(a, minimum);
+        Measure(b, minimum);
+        node.MinWidth = node.SideBySide ? a.MinWidth + b.MinWidth : Math.Max(a.MinWidth, b.MinWidth);
+        node.MinHeight = node.SideBySide ? Math.Max(a.MinHeight, b.MinHeight) : a.MinHeight + b.MinHeight;
+    }
+
+    private void Place(Node node, Rect box, bool constrained)
     {
         if (node.Suspended) return;
         node.Box = box;
         if (node.First is null) return;
         if (node.First.Suspended || node.Second!.Suspended)
         {
-            Place(node.First.Suspended ? node.Second! : node.First, box);
+            Place(node.First.Suspended ? node.Second! : node.First, box, constrained);
             return;
         }
-        if (!node.Manual && (!node.Placed || !preserveSplit))
+        if (!constrained && !node.Manual && (!node.Placed || !preserveSplit))
             node.SideBySide = direction == SplitDirection.Auto ? box.Width >= box.Height : direction == SplitDirection.Right;
         node.Placed = true;
         if (node.SideBySide)
         {
             int first = (int)Math.Round(box.Width * node.Ratio);
-            Place(node.First, box with { Width = first });
-            Place(node.Second!, box with { X = box.X + first, Width = box.Width - first });
+            if (constrained && node.MinWidth <= box.Width)
+                first = Math.Clamp(first, node.First.MinWidth, box.Width - node.Second!.MinWidth);
+            Place(node.First, box with { Width = first }, constrained);
+            Place(node.Second!, box with { X = box.X + first, Width = box.Width - first }, constrained);
         }
         else
         {
             int first = (int)Math.Round(box.Height * node.Ratio);
-            Place(node.First, box with { Height = first });
-            Place(node.Second!, box with { Y = box.Y + first, Height = box.Height - first });
+            if (constrained && node.MinHeight <= box.Height)
+                first = Math.Clamp(first, node.First.MinHeight, box.Height - node.Second!.MinHeight);
+            Place(node.First, box with { Height = first }, constrained);
+            Place(node.Second!, box with { Y = box.Y + first, Height = box.Height - first }, constrained);
         }
     }
 
@@ -208,12 +230,15 @@ public sealed class DwindleLayout(SplitDirection direction = SplitDirection.Auto
         }
         foreach (var s in splits)
         {
-            if (s is null || !(s.Ratio is >= 0.099999 and <= 0.900001)
+            if (s is null || !(s.Ratio is > 0 and < 1)
                 || !roots.Remove(s.First, out var a) || !roots.Remove(s.Second, out var b)) return false;
             int depth = Math.Max(a.Depth, b.Depth) + 1;
             if (depth > 256) return false;
-            var split = new Node { First = a.Node, Second = b.Node, Ratio = s.Ratio,
-                SideBySide = s.SideBySide, Manual = s.Manual, Placed = true };
+            var split = new Node
+            {
+                First = a.Node, Second = b.Node, Ratio = s.Ratio,
+                SideBySide = s.SideBySide, Manual = s.Manual, Placed = true
+            };
             a.Node.Parent = b.Node.Parent = split;
             roots.Add(s.First, (split, depth));
         }

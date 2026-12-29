@@ -39,6 +39,57 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Critical_damping_is_per_animation()
+    {
+        Assert.True(new Config().AnimationRules["windows"].Critical);
+        Assert.True(new Config().AnimationRules["open"].Critical);
+        var rules = Load("animation('windows', { damping = 'critical' })\nanimation('open', { damping = 'default' })").Config.AnimationRules;
+        Assert.True(rules["windows"].Spring && rules["windows"].Critical);
+        Assert.False(rules["open"].Critical);
+        Assert.Contains("critical", Error("animation('open', { damping = 'invalid' })"));
+    }
+
+    [Fact]
+    public void Ghost_requires_explicit_opt_in()
+    {
+        Assert.Equal(AnimationBackend.Window, Load(LuaConfig.DefaultText).Config.AnimationBackend);
+        Assert.False(Load(LuaConfig.DefaultText).Config.BypassSizeLimits);
+        Assert.False(Load(LuaConfig.DefaultText).Config.FloatOnMinimumSize);
+        Assert.True(Load("config = { bypass_size_limits = true }").Config.BypassSizeLimits);
+        Assert.Equal(AnimationBackend.Ghost, Load("config = { animation_backend = 'ghost' }").Config.AnimationBackend);
+        Assert.Contains("window", Error("config = { animation_backend = 'other' }"));
+    }
+
+    [Fact]
+    public void Cursor_follows_keyboard_by_default_and_respects_existing_opt_out()
+    {
+        Assert.True(Load(LuaConfig.DefaultText).Config.CursorWarping);
+        Assert.False(Load("config = { cursor_follows_focus = false }").Config.CursorWarping);
+        Assert.False(Load("config = { cursor_warping = false }").Config.CursorWarping);
+    }
+
+    [Fact]
+    public void Fresh_workspace_defaults_to_dwindle_but_can_restore_a_saved_master_layout()
+    {
+        var config = Load(LuaConfig.DefaultText).Config;
+        var spaces = new Workspaces(config);
+        var workspace = spaces["1"];
+        Assert.Equal(LayoutType.Dwindle, workspace.LayoutType);
+        workspace.Layout.Add(1, 0);
+        workspace.Layout.Add(2, 1);
+        spaces.SetLayout(workspace, LayoutType.Master);
+        var saved = workspace.Layout.Capture();
+
+        var restarted = new Workspaces(config);
+        var restored = restarted["1"];
+        restored.Layout.Add(1, 0);
+        restored.Layout.Add(2, 1);
+        Assert.True(restarted.RestoreLayout(restored, saved));
+        Assert.Equal(LayoutType.Master, restored.LayoutType);
+        Assert.Equal(LayoutType.Dwindle, restarted["2"].LayoutType);
+    }
+
+    [Fact]
     public void The_example_from_the_project_brief_loads()
     {
         var config = Load("""
@@ -106,7 +157,7 @@ public sealed class LuaConfigTests : IDisposable
     [InlineData("config = { gaps_in = 'big' }", "config.gaps_in must be a whole number from 0 to 1000, not \"big\"")]
     [InlineData("config = { active_border = 'blue' }", "config.active_border must be a colour")]
     [InlineData("config = { layout = 'spiral' }", "config.layout must be \"dwindle\" or \"master\" or \"columns\"")]
-    [InlineData("config = { master_ratio = 2 }", "config.master_ratio must be a number from 0.1 to 0.9")]
+    [InlineData("config = { master_ratio = 2 }", "config.master_ratio must be a number from 0 to 1")]
     [InlineData("config = 5", "config must be a table")]
     [InlineData("require('missing')", "no file 'missing.lua'")]
     [InlineData("while true do end", "init.lua:1: this took too long")]
@@ -236,10 +287,57 @@ public sealed class LuaConfigTests : IDisposable
     }
 
     [Fact]
+    public void Readme_keys_match_the_default_bindings()
+    {
+        var bindings = new Config().Keybinds.ToDictionary(b => (b.Mods, b.Key));
+        const Modifiers win = Modifiers.Super, alt = win | Modifiers.Alt, shift = win | Modifiers.Shift;
+        void Expect(Modifiers mods, int key, string command, string arg = "")
+        {
+            Assert.True(bindings.Remove((mods, key), out var actual));
+            Assert.Equal((command, arg), (actual.Command, actual.Arg));
+        }
+        foreach (var (letter, arrow, dir) in new[] { ('H', 37, "left"), ('K', 38, "up"), ('L', 39, "right"), ('J', 40, "down") })
+            foreach (int key in new[] { letter, arrow })
+            {
+                if (key != 'L') Expect(win, key, "movefocus", dir);
+                Expect(shift, key, "movewindow", dir);
+                Expect(alt, key, "resize", dir);
+            }
+        for (int i = 1; i <= 10; i++)
+        {
+            Expect(win, '0' + i % 10, "workspace", i.ToString());
+            Expect(shift, '0' + i % 10, "movetoworkspace", i.ToString());
+        }
+        foreach (var (key, arg) in new[] { (0xBC, "prev"), (0xBE, "next") })
+        {
+            Expect(win, key, "cycle", arg);
+            Expect(alt, key, "changegroupactive", arg);
+        }
+        Expect(win, 8, "workspace", "previous");
+        Expect(win, 13, "exec", "wt.exe");
+        Expect(win, 'T', "layout", "toggle");
+        Expect(win, 'S', "togglespecialworkspace");
+        Expect(alt, 'S', "movetoworkspace", "special");
+        Expect(win, 'R', "launcher");
+        Expect(win, 'V', "togglefloating");
+        Expect(win, 'F', "fullscreen");
+        Expect(win, 'Q', "close");
+        Expect(shift, 'T', "togglesplit");
+        Expect(shift, 'R', "reload");
+        Expect(alt, 'G', "togglegroup");
+        Expect(alt, 'C', "centerwindow");
+        Expect(alt, 'V', "pseudo");
+        Expect(alt, 'T', "swapsplit");
+        Expect(alt, 'P', "pin");
+        Assert.Empty(bindings);
+        Assert.Contains("Win+L", Error("bind('SUPER', 'L', 'close')"));
+    }
+
+    [Fact]
     public void Default_shortcuts_work_with_any_modkey()
     {
         foreach (string mod in new[] { "SUPER", "ALT", "CTRL" })
-            Assert.Equal(new Config().Keybinds.Count, Load($"config = {{ modkey = '{mod}' }}").Config.Keybinds.Count);
+            Assert.Equal(new Config().Keybinds.Count + (mod == "SUPER" ? 0 : 1), Load($"config = {{ modkey = '{mod}' }}").Config.Keybinds.Count);
         // Must not take the emergency shortcut for quitting.
         var all = Modifiers.Ctrl | Modifiers.Alt | Modifiers.Shift;
         Assert.Null(Find(Load("config = { modkey = 'CTRL ALT SHIFT' }"), all, 'Q'));

@@ -95,6 +95,8 @@ internal sealed unsafe partial class WindowManager
             default: Log.Warn($"Unknown command \"{command}\""); return false;
         }
         Finish();
+        if (_keyboard && command is "movewindow" or "swapsplit" && selected is { Tiled: true, OnScreen: true }
+            && GetForegroundWindow() == selected.Hwnd) WarpCursor(selected);
         return true;
     }
 
@@ -123,7 +125,7 @@ internal sealed unsafe partial class WindowManager
     }
 
     /// <summary>Commands only ever act on windows we manage, so never on the taskbar, desktop or other shell windows.</summary>
-    private ManagedWindow? Active() => _windows.GetValueOrDefault(GetForegroundWindow()) is { OnScreen: true } w ? w : null;
+    private ManagedWindow? Active() => _windows.GetValueOrDefault(GetForegroundWindow()) is { OnScreen: true, Sticky: false, NativeFullscreen: false } w ? w : null;
 
     private void MoveFocus(Direction direction)
     {
@@ -139,16 +141,26 @@ internal sealed unsafe partial class WindowManager
             return;
         }
         Focus(_windows[hwnd]);
-        if (!_config.CursorWarping) return;
-        var frame = _windows[hwnd].Place;
-        SetCursorPos(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
     }
 
-    private static void Focus(ManagedWindow w)
+    private void WarpCursor(ManagedWindow w, Rect? destination = null)
+    {
+        if (!_keyboard || !_config.CursorWarping || !w.OnScreen || w.Sticky) return;
+        var frame = destination ?? w.Place;
+        if (frame.Width <= 0 || frame.Height <= 0 || !SetCursorPos(frame.X + frame.Width / 2, frame.Y + frame.Height / 2)) return;
+        // The hover timer samples positions. Consume this move here, including any clipping by Windows.
+        GetCursorPos(out _cursor);
+        _cursorOutput = w.Workspace.Output;
+        _hover.Warp(w.Hwnd, frame);
+    }
+
+    private void Focus(ManagedWindow w)
     {
         // Windows only lets the process that received the last input change the foreground window.
         SendKeys(0, ((ushort)0xE8, true));
         if (!SetForegroundWindow(w.Hwnd)) Log.Warn($"Windows refused to focus {w}");
+        else WarpCursor(w);
+        ScheduleStackCheck();
     }
 
     private void MoveWindow(ManagedWindow w, Direction direction)
@@ -157,7 +169,9 @@ internal sealed unsafe partial class WindowManager
         if (!w.Tiled)
         {
             var (x, y) = Step(w, direction);
-            AdoptOutput(w, Nudge(w, x, y, 0, 0));
+            var destination = Nudge(w, x, y, 0, 0);
+            AdoptOutput(w, destination);
+            WarpCursor(w, destination);
             return;
         }
         nint? next = Geometry.Neighbor(w.Target, direction,
@@ -165,6 +179,12 @@ internal sealed unsafe partial class WindowManager
         if (next is { } hwnd && _windows[hwnd].Workspace == w.Workspace)
         {
             w.Workspace.Layout.Swap(w.Hwnd, hwnd);
+            if (GetForegroundWindow() == w.Hwnd)
+            {
+                w.Workspace.LastFocused = w.Hwnd;
+                if (_config.FocusFollowsMouse && GetCursorPos(out var cursor))
+                    _hover.Swap(w.Target, hwnd, cursor.X, cursor.Y);
+            }
             _dirty.Add(w.Workspace);
         }
         else if (!w.Workspace.IsSpecial && NeighborOutput(w.Workspace.Output!, direction) is { } output)
@@ -217,14 +237,14 @@ internal sealed unsafe partial class WindowManager
         }
         if (w.PseudoSize is { } size)
         {
-            w.PseudoSize = size with { Width = Math.Max(100, size.Width + x), Height = Math.Max(100, size.Height + y) };
-            _dirty.Add(w.Workspace);
+            w.PseudoSize = size with { Width = Math.Max(1, size.Width + x), Height = Math.Max(1, size.Height + y) };
+            MarkResize(w.Workspace);
             return;
         }
         var layout = w.Workspace.Layout;
         if (x != 0 ? layout.MoveEdge(w.Hwnd, Direction.Right, x) || layout.MoveEdge(w.Hwnd, Direction.Left, x)
                    : layout.MoveEdge(w.Hwnd, Direction.Down, y) || layout.MoveEdge(w.Hwnd, Direction.Up, y))
-            _dirty.Add(w.Workspace);
+            MarkResize(w.Workspace);
     }
 
     private (int X, int Y) Step(ManagedWindow w, Direction direction)
@@ -245,9 +265,9 @@ internal sealed unsafe partial class WindowManager
         if (IsZoomed(w.Hwnd) || IsFullscreen(w)) return from;
         // Build on the previous destination, so rapid key repeats never lose a step.
         var r = w.Motion?.To ?? from;
-        var target = new Rect(r.X + x, r.Y + y, Math.Max(100, r.Width + width), Math.Max(100, r.Height + height));
+        var target = new Rect(r.X + x, r.Y + y, Math.Max(1, r.Width + width), Math.Max(1, r.Height + height));
         UpdateMargins(w);
-        if (AnimationFor("windows", w) is { } animation) StartMotion(w, from, target, animation);
+        if (AnimationFor("windows", w, resizing: width != 0 || height != 0) is { } animation) StartMotion(w, from, target, animation);
         else
         {
             w.Motion = null;
@@ -275,8 +295,10 @@ internal sealed unsafe partial class WindowManager
             MoveToTarget(w);
         }
         else Restore(w);
+        ScheduleSave();
         UpdateOpacity(w);
-        if (w.Fullscreen || !Restack(w)) UpdateBorder(w);
+        UpdateBorder(w);
+        if (!w.Fullscreen) ScheduleStackCheck();
     }
 
     private void ChangeLayout(string arg)
@@ -294,10 +316,19 @@ internal sealed unsafe partial class WindowManager
         w.Pin = null;
         w.PseudoSize = null;
         w.Floating = !w.Floating;
+        ScheduleStackCheck();
         ScheduleSave();
         if (w.Floating)
         {
-            Untile(w);
+            if (w.Tiled && w.Group == null)
+            {
+                // Keep the leaf and its ratios. Like a minimized tile it takes no space.
+                w.Tiled = false;
+                w.Parked = true;
+                w.Workspace.Suspend(w.Hwnd, true);
+                _dirty.Add(w.Workspace);
+            }
+            else Untile(w);
             if (w.OnScreen && !w.Hidden && w.Workspace.Output is { } output
                 && w.Original is { ShowCmd: not SW_SHOWMAXIMIZED } original && w.NaturalSize is { Width: > 0, Height: > 0 }
                 && !IsZoomed(w.Hwnd) && !IsFullscreen(w) && AnimationFor("windows", w) is { } animation)
@@ -308,7 +339,7 @@ internal sealed unsafe partial class WindowManager
                 UpdateMargins(w);
                 StartMotion(w, Window.Frame(w.Hwnd), home.Reachable(output.WorkArea), animation);
                 w.Motion!.ReturningFromTile = original;
-                w.Original = null;
+                // Retain the placement until the final asynchronous move is observed.
             }
             else Restore(w);
         }

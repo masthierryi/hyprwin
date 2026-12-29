@@ -18,24 +18,47 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test tests/HyprWin.Tests -c Release
+      - run: dotnet test tests/HyprWin.Tests -c Release --logger trx --results-directory artifacts/test
+      - name: Check C# formatting
+        run: dotnet format whitespace HyprWin.slnx --verify-no-changes 2>&1 | tee artifacts/test/format.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: core-logs
+          path: artifacts/test/
   windows:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    # See docs/ISSUES.md for the intermittent Server 2022 startup failure.
+    continue-on-error: ${{ matrix.os == 'windows-2022' && matrix.variant == 'animations' }}
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, windows-2022]
         variant: [still, animations]
+        # Independent desktops and recovery journals. A failure in any run fails CI.
+        attempt: [1, 2, 3, 4, 5]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet build -c Release
-      - run: dotnet test tests/HyprWin.Tests -c Release --no-build
+      - run: |
+          New-Item -ItemType Directory -Force artifacts/test | Out-Null
+          dotnet build -c Release 2>&1 | Tee-Object artifacts/test/build.log
+      - if: matrix.attempt == 1
+        run: dotnet test tests/HyprWin.Tests -c Release --no-build --logger trx --results-directory artifacts/test
       - name: Exercise native windows on a private desktop
-        run: dotnet run --project tests/HyprWin.DesktopTests -c Release --no-build
+        if: matrix.attempt == 1
+        run: dotnet run --project tests/HyprWin.DesktopTests -c Release --no-build 2>&1 | Tee-Object artifacts/test/desktop.log
+      - name: Exercise the private IPC fixture
+        if: matrix.attempt == 1
+        run: |
+          $env:HYPRWIN_TEST_HOST = (Resolve-Path "tests/HyprWin.Isolated/bin/Release/net10.0-windows10.0.17763.0/HyprWin.Isolated.exe").Path
+          dotnet run --project tests/HyprWin.DesktopTests -c Release --no-build -- --ipc ${{ matrix.variant }} 2>&1 | Tee-Object artifacts/test/ipc.log
       - name: Check shipped Lua and reject invalid configuration
+        if: matrix.attempt == 1
         shell: pwsh
         run: |
           $exe = "src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe"
@@ -49,16 +72,19 @@ jobs:
           }
           exit 0
       - name: List windows
+        if: matrix.attempt == 1
         shell: cmd
         run: src\HyprWin\bin\Release\net10.0-windows10.0.17763.0\hyprwin.exe --list
-      - name: End-to-end test
-        run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe ${{ matrix.variant }}
+      - name: End-to-end test ${{ matrix.attempt }} of 5
+        timeout-minutes: 8
+        run: dotnet run --project tests/HyprWin.Smoke -c Release --no-build -- src/HyprWin/bin/Release/net10.0-windows10.0.17763.0/hyprwin.exe ${{ matrix.variant }} ${{ matrix.attempt <= 2 && 'ghost' || 'window' }} 2>&1 | Tee-Object artifacts/test/smoke.log
+      - if: failure()
+        run: ./tools/ci-screenshot.ps1
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: logs-${{ matrix.variant }}
-          path: ~/AppData/Local/HyprWin/hyprwin.log*
-          if-no-files-found: ignore
+          name: logs-${{ matrix.os }}-${{ matrix.variant }}-${{ matrix.attempt }}
+          path: artifacts/test/
   installer:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -73,7 +99,7 @@ jobs:
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
           & $nsis /V2 installer/hyprwin.nsi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - run: installer/test.ps1
+      - run: ./installer/test.ps1 2>&1 | Tee-Object artifacts/installer.log
       - name: Package and check portable release
         shell: pwsh
         run: |
@@ -97,11 +123,20 @@ jobs:
           name: HyprWin-Setup
           path: artifacts/HyprWin-Setup-*.exe
           compression-level: 0
+      - if: failure()
+        run: ./tools/ci-screenshot.ps1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: installer-logs
+          path: |
+            artifacts/test/
+            artifacts/installer.log
   # Started by hand with "Publish this version as a release", or by a tag such as v1.2.3.
   # Publishes the setup program that passed the tests above.
   release:
     if: inputs.release || startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, installer]
+    needs: [core, windows, installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write

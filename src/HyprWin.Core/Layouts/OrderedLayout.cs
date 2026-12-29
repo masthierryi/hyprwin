@@ -9,20 +9,23 @@ public abstract class OrderedLayout : ILayout
     protected List<nint> Visible => _suspended.Count == 0 ? _windows : _windows.Where(w => !_suspended.Contains(w)).ToList();
     protected bool HasSuspended => _suspended.Count > 0;
 
-    protected virtual void SlotsChanged() { }
+    protected virtual void SlotsChanged(int index, bool added) { }
     protected virtual void VisibilityChanged() { }
 
     public void Add(nint window, nint near)
     {
         if (_windows.Contains(window)) return;
         _windows.Add(window);
-        SlotsChanged();
+        SlotsChanged(_windows.Count - 1, true);
     }
 
     public void Remove(nint window)
     {
         _suspended.Remove(window);
-        if (_windows.Remove(window)) SlotsChanged();
+        int index = _windows.IndexOf(window);
+        if (index < 0) return;
+        _windows.RemoveAt(index);
+        SlotsChanged(index, false);
     }
 
     public void Suspend(nint window, bool suspended)
