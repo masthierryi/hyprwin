@@ -126,7 +126,11 @@ internal static partial class Program
             Ask("resume");
             Check("resume preserves ownership", () => OnlyVisible(a));
             Ask($"dispatchwindow {a} movetoworkspace {home}");
-            Check("return to original workspace", Tiled);
+            // The first disjoint frame can still be moving inside the gap.
+            // Compare quit geometry only after both clients reach the IPC targets.
+            windows = Ask("windows").EnumerateArray().ToDictionary(w => (nint)w.GetProperty("hwnd").GetInt64());
+            var returned = (Target(a), Target(b));
+            Check("return to original workspace", () => Tiled() && (Window.Frame(a), Window.Frame(b)) == returned);
         }
         original = (Window.OuterRect(a), Window.OuterRect(b));
         Ask("quit");
