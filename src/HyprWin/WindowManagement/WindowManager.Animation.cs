@@ -73,6 +73,8 @@ internal sealed unsafe partial class WindowManager
         var previous = w.Motion;
         // Reverse from the last submitted slide frame, even if session I/O delayed this command.
         if (workspace && previous is { WorkspaceSlide: true, Published: { } frame }) from = frame;
+        else if (previous is { Published: { } held } && (previous.Exchange != null || previous.DeferredPaint && !previous.PaintReady))
+            from = held;
         else if (previous != null) from = previous.Sample(start, out velocity);
         var ghost = w.Motion?.Ghost;
         if (ghost != null && ghost.Screen != w.Workspace.Output?.Bounds)
@@ -368,6 +370,15 @@ internal sealed unsafe partial class WindowManager
                         motion.PaintReady = Painted(w, motion, now);
                         if (!motion.PaintReady && (motion.Opening || motion.DeferredPaint)) return;
                     }
+                    if (motion.Exchange is { } peer)
+                    {
+                        // The second ready folder releases both for the next batched
+                        // frame. A failed or interrupted peer cannot hold up landing.
+                        if (!peer.PaintReady && peer.Ghost is { Failed: false } && elapsed < startupBudget) return;
+                        motion.Exchange = peer.Exchange = null;
+                        if (peer.PaintReady) motion.Start = peer.Start = now;
+                    }
+                    if (motion.DeferredPaint && motion.Start == now) return;
                 }
                 var frame = motion.Sample(now, out _);
                 motion.Published = frame;

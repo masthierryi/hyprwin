@@ -40,6 +40,7 @@ internal sealed class Motion
     public bool Landing, Direct;
     public bool WorkspaceSlide, Opening;
     public bool SingleResize, Redrawn, DeferredPaint, PaintReady;
+    public Motion? Exchange;
     private bool _acknowledged;
 
     public bool CanReveal(double now, bool atTarget, bool paintPending = false)
@@ -134,6 +135,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
         get;
         set
         {
+            if (field?.Exchange is { } peer) peer.Exchange = null;
             // An interrupted covered resize may have suppressed the native repaint.
             if (field is { DeferredPaint: true, Redrawn: false } pending && StillExists) Redraw(pending);
             if (field?.Ghost != value?.Ghost) field?.Ghost?.Dispose();

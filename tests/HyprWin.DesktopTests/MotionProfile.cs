@@ -32,7 +32,7 @@ internal static partial class Program
         var left = Window.Frame(a);
         var right = Window.Frame(c);
         Rect movedA = default, movedC = default;
-        Ghost.TraceFrame = (hwnd, frame) =>
+        Ghost.TraceFrame = (hwnd, frame, _) =>
         {
             if (hwnd == a) movedA = frame;
             if (hwnd == c) movedC = frame;

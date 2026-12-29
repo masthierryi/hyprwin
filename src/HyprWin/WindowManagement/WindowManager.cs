@@ -1304,6 +1304,7 @@ internal sealed unsafe partial class WindowManager
 
     private void Arrange(Workspace workspace, bool resizing)
     {
+        Motion? folder = null;
         foreach (var (w, target, box) in Frames(workspace, workspace.Layout))
         {
             if (target.Width <= 0 || target.Height <= 0)
@@ -1333,6 +1334,16 @@ internal sealed unsafe partial class WindowManager
             w.Target = target;
             if (!MoveToTarget(w, resizing, placement)) Refused(w);
             else VerifyLater(w);
+            if (w.Info.Class == "CabinetWClass" && w.Motion is { SingleResize: true, Opening: false, Ghost: not null, Sent: null } motion)
+            {
+                if (folder != null && folder.From == motion.To && folder.To == motion.From)
+                {
+                    folder.Exchange = motion;
+                    motion.Exchange = folder;
+                    folder = null;
+                }
+                else folder = motion;
+            }
             UpdateBorder(w);
         }
     }

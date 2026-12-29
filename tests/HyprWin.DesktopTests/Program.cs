@@ -410,8 +410,69 @@ internal static partial class Program
                 if (early != 0 || _viewPainted == 0 || frames == 0 || writes != 1 || redraws != 1 || reveals != 1 || _erases != 0)
                     throw new Exception("Covered folder resize exposed an erase or moved before its child repainted");
             }
+
+            TraceWrite = null;
+            wm.Execute("movetoworkspacesilent", "2", browser);
+            var other = Open("Second covered folder", 320, cls: "CabinetWClass");
+            timer.Restart();
+            wm.ApplyConfig(config);
+            Check("two folder views", () => timer.ElapsedMilliseconds >= 650 && HyprWin.Rendering.Ghost.Count == 0);
+            wm.Execute("resize", "right", covered);
+            timer.Restart();
+            Check("unequal folder slots", () => timer.ElapsedMilliseconds >= 450 && Window.Frame(covered).Width != Window.Frame(other).Width);
+            TestFolderExchange(wm, covered, other);
         }
         finally { TraceWrite = null; }
+    }
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmQueryThumbnailSourceSize(nint thumbnail, out POINT size);
+
+    private static void TestFolderExchange(WindowManager wm, nint a, nint b)
+    {
+        var fromA = Window.Frame(a);
+        var fromB = Window.Frame(b);
+        Rect frameA = default, frameB = default;
+        int count = 0, paired = 0, partial = 0, drift = 0, writes = 0, reveals = 0;
+        int stale = 0;
+        HyprWin.Rendering.Ghost.TraceFrame = (hwnd, frame, thumbnail) =>
+        {
+            if (hwnd == a) frameA = frame;
+            else if (hwnd == b) frameB = frame;
+            else return;
+            var destination = hwnd == a ? fromB : fromA;
+            var outer = Window.OuterRect(hwnd);
+            if (Window.Frame(hwnd) != destination || DwmQueryThumbnailSourceSize(thumbnail, out var size) != 0
+                || (size.X, size.Y) != (destination.Width, destination.Height) && (size.X, size.Y) != (outer.Width, outer.Height))
+                stale++;
+            count++;
+        };
+        HyprWin.Rendering.VisualThread.FrameBytes = _ =>
+        {
+            if (count == 2)
+            {
+                paired++;
+                if (frameA.X + frameB.X != fromA.X + fromB.X || frameA.Width + frameB.Width != fromA.Width + fromB.Width) drift++;
+            }
+            else if (count != 0 && Volatile.Read(ref reveals) == 0) partial++;
+            count = 0;
+        };
+        TraceWrite = (name, hwnd) =>
+        {
+            if (hwnd != a && hwnd != b) return;
+            if (name == "SetWindowPos") Interlocked.Increment(ref writes);
+            if (name == "Reveal") Interlocked.Increment(ref reveals);
+        };
+        try
+        {
+            Volatile.Write(ref _delayPaint, 1);
+            wm.Execute("movewindow", fromA.X < fromB.X ? "right" : "left", a);
+            Check("swapped both folders", () => Window.Frame(a) == fromB && Window.Frame(b) == fromA && HyprWin.Rendering.Ghost.Count == 0);
+            Console.WriteLine($"Folder pairs {paired}, partial {partial}, drift {drift}, stale sources {stale}, writes {writes}, reveals {reveals}");
+            if (paired == 0 || partial != 0 || drift != 0 || stale != 0 || writes != 2 || reveals != 2)
+                throw new Exception("Folder thumbnails did not exchange sizes together");
+        }
+        finally { TraceWrite = null; HyprWin.Rendering.VisualThread.FrameBytes = null; HyprWin.Rendering.Ghost.TraceFrame = null; }
     }
 
     private static void TestTerminals(nint target, string desktop)
