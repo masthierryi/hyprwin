@@ -4,6 +4,41 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**Daily executable, supersedes the shortcut setup below.** The Daily publish profile packages
+one self-contained Windows x64 GUI executable. Both shortcuts point directly to it without
+arguments. The reviewed Lua is the embedded first-run file. The timed PowerShell script is
+only a test harness. Normal launches have no deadline, trace capture or recovery child.
+After a force-stop, start HyprWin again or run `hyprwin.exe --restore` for recovery.
+
+**Binary verification.** The new embedded-settings test initially saw unset animations.
+The final EXE contained the exact reviewed Lua bytes, matching the existing user file.
+On a private desktop it ran with no arguments, tiled two consoles, swapped them by handle,
+paused, resumed and quit with a single manager process. The invisible desktop had no focused
+console for an untargeted swap. Release built cleanly and all 181 unit tests passed.
+The animated restart check initially contacted the pipe too soon. Waiting for the restarted
+manager to create its config fixed the test. Both restart and standalone repair passed.
+Manual check on the main desktop: launch Daily and verify motion and continued operation
+past 15 minutes, then quit with Ctrl+Alt+Shift+Q.
+
+**Daily startup.** Both Daily shortcuts launched a standalone EXE without arguments. The EXE,
+manager DLLs and Lua contents matched the running review, but the shortcuts bypassed the launcher.
+Git now tracks the original script at `artifacts/task3-review.ps1`. The desktop and Daily folder
+shortcuts both run `pwsh -NoProfile -File .\artifacts\task3-review.ps1` from the repository root.
+The standalone copy is archived under `HyprWin Daily\old\Standalone Daily`.
+
+**Startup check.** Compare each shortcut's target, arguments and working directory to that command.
+With no manager running, start either shortcut and check for the repository's Release EXE with
+`--config` pointing to `artifacts/task3-review/review.lua`, a new `idle-*.log`, the recovery watchdog
+and the PowerShell deadline guard. Quit with Ctrl+Alt+Shift+Q before checking the other shortcut.
+CI uses `-ValidateOnly` to check the generated Lua and verify the shutdown pipe owner.
+
+**Verification.** Both saved command lines matched the live PowerShell process. The original script
+and Release build produced byte-identical Lua in validation. A temporary checkout built without
+warnings or errors and passed all 181 unit tests. Both IPC modes and the three-second motion test
+initially refused to run alongside the active manager, then passed after its scheduled exit.
+The remaining local stages passed on the first run. The shortcuts were inspected without launching
+another desktop session.
+
 **22:23 review, scheduled stop.** The manager started at 22:23:00. The launcher printed its timeout warning and the recovery file changed at 22:38:00. The old launcher killed the process, skipping normal tray cleanup. The origin of all three icons is unconfirmed. The launcher now requests a normal quit about five seconds before the independent kill deadline. Both review modes passed `-ValidateOnly` with a disposable pipe verifying the server PID. At the next timed review, check for a clean exit and a cleared tray.
 
 **22:23 review checks.** Release built with zero warnings and errors. All 181 unit tests and all private desktop stages passed, including recovery, 10 single-move landings in a three-second sample and zero steady frame allocations on both threads. The local report records a whitespace failure in the browser fixture. Corrected the initializer and reran the solution whitespace check successfully. Physical presentation, the 15-minute deadline, global input and a long soak were not exercised. Explorer can flash independently of HyprWin.
@@ -30,7 +65,7 @@ The four Win+mouse release orders passed on screen. The 15-minute stop was the r
 
 **4.** Pause, quit and crash recovery now keep the current geometry. The private IPC test reproduced the old pause reset and verifies all three paths, including the real recovery child. Only explicit in-session commands restore a previous placement.
 
-**2g1 / AFK.** An invisible helper caused a Border draw at 1148 ms and SetWindowPos/Z at 1149 ms. The same 10 s idle test now has zero writes and thumbnails. Sweep repairs only a reversal or a crossing with another client. Run `pwsh -NoProfile -File tools/task3-review.ps1 -TraceIdle` and stay idle for 35 s. The timestamped `artifacts/task3-review/idle-*.log` includes 5 s startup, 30 s idle, WinEvents, sweeps and native writes. Ghost hiding uses alpha, not DWM cloak. Live desktop blink still needs confirmation.
+**2g1 / AFK.** An invisible helper caused a Border draw at 1148 ms and SetWindowPos/Z at 1149 ms. The same 10 s idle test now has zero writes and thumbnails. Sweep repairs only a reversal or a crossing with another client. Run `pwsh -NoProfile -File .\artifacts\task3-review.ps1 -TraceIdle` and stay idle for 35 s. The timestamped `artifacts/task3-review/idle-*.log` includes 5 s startup, 30 s idle, WinEvents, sweeps and native writes. Ghost hiding uses alpha, not DWM cloak. Live desktop blink still needs confirmation.
 
 **2a3 / Explorer.** A private opening moved its thumbnail before placement. Openings now register at zero opacity, place the hidden source once and wait for paint. Resizes keep the live cover while the client has an update region and through the next frame, bounded at 120 ms. The backing DIB is transparent and reveal precedes teardown. This checks Win32 sequencing only. Explorer and GPU presentation still need visual confirmation.
 

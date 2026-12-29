@@ -100,8 +100,8 @@ komorebi and GlazeWM can also cloak through an undocumented shell interface, whi
 update. It could become an option, but not the only way.
 
 **Recovery journal.** `session.json` lists hidden workspace and group members and is written
-*before* they are hidden. A watchdog process shows them when the main process is gone for any reason, and the next
-start does the same. The file also keeps windows on their workspace over a pause or restart.
+*before* they are hidden. The next start or `--restore` repairs an interrupted session.
+The file also keeps windows on their workspace over a pause or restart.
 
 **Layouts and groups.** A minimized or cloaked tile retains a suspended leaf. Its sibling gets the free
 space until it returns. One member per group owns a leaf. Switching members replaces the handle at that
@@ -163,7 +163,7 @@ gradients on the GPU and runs colour animations inside the compositor. It comes 
 third-party dependency, and it sets the minimum version to Windows 10 1809.
 
 **Opacity needs the same care as hiding.** A window left transparent after a crash is as lost as a hidden one, so
-`session.json` records it and the watchdog undoes it. Changing a window style waits for the app, so that happens on a
+`session.json` records it for recovery on the next start. Changing a window style waits for the app, so that happens on a
 background thread.
 
 **The bar and launcher use WPF on a thread of their own.** Text, rounded shapes and input fields are what WPF is good

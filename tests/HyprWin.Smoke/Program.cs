@@ -409,7 +409,10 @@ try
     var reserved = Window.ToRect(MonitorInfo().Work);
     var originalArea = Window.ToRect(monitor.Work);
     hyprwin.Kill();
-    Check("after HyprWin is killed, hidden windows come back", () => rest.All(IsWindowVisible) && !rest.Any(IsLayered));
+    Check("killed manager exits", () => hyprwin.HasExited);
+    using var recovery = Process.Start(new ProcessStartInfo(args[0], ["--restore"]) { UseShellExecute = false })!;
+    Check("standalone repair exits cleanly", () => recovery.HasExited && recovery.ExitCode == 0);
+    Check("repair brings back hidden windows", () => rest.All(IsWindowVisible) && !rest.Any(IsLayered));
     Check("crashed bar is gone", () => hyprwin.HasExited && FindWindowEx(0, 0, null, "HyprWin bar") == 0);
     Check("and the space of the bar is free again", () => Window.ToRect(MonitorInfo().Work) == originalArea);
     // A stale work area must not prevent any of the recovered clients moving.

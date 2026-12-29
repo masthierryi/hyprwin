@@ -2,6 +2,14 @@
 
 A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hypr.land). C# on .NET 10.
 
+## Start HyprWin
+
+Quit any running HyprWin or GlazeWM first. Double-click **hyprwin.exe**. The Windows x64
+Daily build includes the runtime and the reviewed settings in one file. It runs until you quit.
+Press **Ctrl+Alt+Shift+Q** to quit or **Ctrl+Alt+Shift+P** to pause or resume.
+
+## Overview
+
 ![Three tiled windows with gaps, a gradient border around the active one, and a status bar on top](docs/images/tiled.png)
 
 Tiling, floating, fullscreen, two layouts, workspaces with a scratchpad, animations, gradient borders, opacity, a
@@ -16,35 +24,6 @@ Windows glide to their place when you swap them, change the layout or switch wor
 
 ![The launcher with "vis" typed in, listing Visual Studio and other matching apps](docs/images/launcher.png)
 
-## Install
-
-For the portable build, download **HyprWin-Portable** from a green Actions run. Extract the inner versioned ZIP to a writable folder, quit an older instance with
-`Ctrl+Alt+Shift+Q`, then launch `hyprwin.exe`. Settings carry over. The optional installer is built in CI.
-
-Needs 64-bit Windows 10 version 1809 or later. Nothing else: .NET is included.
-
-Download `HyprWin-Setup-<version>.exe` from the [latest release](https://github.com/wcif/hyprwin/releases/latest) and run
-it. It installs for your user only, without administrator rights.
-
-The program is not signed, so Windows SmartScreen may warn about it: "More info", then "Run anyway".
-
-To update, run a newer setup. It closes HyprWin first and puts your windows back. Uninstall it like any other
-program. Your settings in `.config\hyprwin` are kept.
-
-### Try the desktop profile
-
-With the previous manager closed, run this from the extracted portable folder in PowerShell.
-
-```powershell
-.\hyprwin.exe --config .\examples\desktop.lua
-```
-
-The [optional profile](examples/desktop.lua) adds a slim bar with clickable tabs, keeps the Windows motion
-preference, and removes gaps around a single tile. `Win+Alt+F1` through `F6` select Dwindle, master, grid,
-columns, rows and monocle in order. `Win+Alt+PageUp/PageDown` moves focus left or right across monitors.
-Add Shift to move the window too. The profile leaves your usual Lua file alone. It shares the workspace
-journal with normal launches, so a saved layout can carry over.
-
 ### Get out
 
 The icon next to the clock has a menu to pause and quit. These work even if the normal shortcuts do not:
@@ -54,9 +33,8 @@ The icon next to the clock has a menu to pause and quit. These work even if the 
 | `Ctrl+Alt+Shift+P` | Pause: put all windows back and free all shortcuts. Again to resume. |
 | `Ctrl+Alt+Shift+Q` | Quit and put all windows back. |
 
-A second `hyprwin.exe` waits for the manager to exit. After an unexpected exit it attempts to recover
-hidden windows, opacity and saved positions. If both processes were stopped, run `hyprwin.exe --restore`
-to recover without starting a manager, or start HyprWin again. Prefer the normal quit shortcut.
+After a forced stop, reopen HyprWin to recover hidden windows and opacity. Run
+`hyprwin.exe --restore` to recover without starting the manager. Recovery keeps current window frames.
 
 ### Keys
 
@@ -92,34 +70,35 @@ The focus follows the mouse by default. The six layouts are Dwindle, master, gri
 
 ### Configure
 
-Edit `%USERPROFILE%\.config\hyprwin\init.lua`, which is created on the first start. Everything it can do is in
-[docs/CONFIG.md](docs/CONFIG.md). For a status bar, add `bar = {}`. Scripts can control HyprWin with
-[`hyprwin msg`](docs/IPC.md).
+On first start HyprWin writes the [embedded settings](src/HyprWin.Core/init.lua) to
+`%USERPROFILE%\.config\hyprwin\init.lua`. These enable ghost animations, critical damping for moves
+and opens, sliding workspaces and `bypass_size_limits`. Existing files are preserved. Save edits
+to apply them immediately and keep them across restarts.
+See [configuration](docs/CONFIG.md) and [script commands](docs/IPC.md).
 
 **Administrator windows and UAC.** HyprWin skips higher-integrity windows and logs the
 process once. Windows can withhold keyboard and mouse shortcuts from a normal process
 while an administrator window has focus. Return to a regular window to resume control.
 The secure desktop belongs to Windows.
 
-An optional workaround for a trusted setup is to start HyprWin elevated for that session.
-This also gives the Lua configuration and programs it launches elevated privileges.
-Review them first. A future UIAccess build would need signing, a protected installation
-location and an eligible launch context. UIAccess alone cannot guarantee control of
-elevated apps. See [Microsoft's UI Automation security overview](https://learn.microsoft.com/windows/win32/winauto/uiauto-securityoverview).
-The standard build requests neither change.
-
 **`Win+L` locks the PC.** Windows does not let programs block it, so use `Win+Right`. The other shortcuts
 above replace their Windows versions (such as clipboard history on `Win+V`) while HyprWin runs.
 
-Run `hyprwin.exe --check-config` to check your settings without installing hooks. The log is in `%LOCALAPPDATA%\HyprWin\hyprwin.log`.
+The log is in `%LOCALAPPDATA%\HyprWin\hyprwin.log`.
 
 ## Development
 
 With the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 
+```powershell
+dotnet publish src/HyprWin -c Release -p:PublishProfile=Daily -p:DebugType=embedded -o artifacts/daily-exe
+```
+
+Only `artifacts/daily-exe/hyprwin.exe` is needed to run the app. For an offline build with
+cached runtime packs and no ILLink analyzer package, add `-p:EnableSingleFileAnalyzer=false`.
+
 ```
 dotnet run --project src/HyprWin -- --list     # shows how each window would be treated, changes nothing
-dotnet run --project src/HyprWin -- --debug    # starts it, with a live log
 dotnet test tests/HyprWin.Tests      # layout and classification logic, runs on any OS
 dotnet run --project tests/HyprWin.DesktopTests -c Release   # real windows, private Windows desktop
 ```

@@ -1,7 +1,8 @@
 # Configuration
 
-HyprWin reads `%USERPROFILE%\.config\hyprwin\init.lua` and creates it on the first start. It is a normal
-[Lua 5.4](https://www.lua.org/manual/5.4/) program. Saving it applies the changes immediately.
+HyprWin reads `%USERPROFILE%\.config\hyprwin\init.lua`. On first start it creates this file from
+the [embedded settings](../src/HyprWin.Core/init.lua). Saving the [Lua 5.4](https://www.lua.org/manual/5.4/)
+file applies changes immediately. Your edits persist across restarts.
 
 If it has an error, a red banner shows what and where, and the previous settings stay active. Misspelled
 settings and commands are skipped with a warning. `print()` writes to the log.
@@ -35,9 +36,10 @@ config = {
 | `rounding` | not set | Windows 11 only has three corner sizes: `0` is square, `1` to `5` small (4 pixels), more is normal (8 pixels) |
 | `active_opacity`, `inactive_opacity` | `1.0` | `0.1` to `1.0` |
 | `blur` | `false` | Blur what is behind translucent windows. Experimental, see below |
-| `animations` | not set | `true` or `false`. If not set, the "Animation effects" switch in the Windows settings decides |
+| `animations` | `true` | If omitted, the Windows "Animation effects" switch decides |
 | `animation_speed` | `1.0` | `2.0` is twice as fast |
-| `animation_backend` | `"window"` | `"ghost"` uses a live DWM thumbnail and one real move for eligible clients. Refused thumbnails or hiding fall back to real-window motion. |
+| `animation_backend` | `"ghost"` | Uses a live DWM thumbnail and one real move for eligible clients. Refused thumbnails or hiding fall back to real-window motion. Use `"window"` for direct movement. |
+| `bypass_size_limits` | `true` | The bundled file opts in to bypassing native track limits on final placement of responsive tiles. Omit or set to `false` to respect native limits. |
 | `layout` | `"dwindle"` | Also `"master"`, `"grid"`, `"columns"`, `"rows"` or `"monocle"` |
 | `workspaces` | `10` | How many have shortcuts and take part in `next` and `prev` |
 | `split_direction` | `"auto"` | Dwindle: where new windows go. `"right"`, `"down"`, or `"auto"` for the longer side |

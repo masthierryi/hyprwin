@@ -31,8 +31,6 @@ internal static class Program
     [STAThread] // for the taskbar COM object
     private static int Main(string[] args)
     {
-        if (args is ["--watchdog", var main] && int.TryParse(main, out int mainId)) return Session.RunWatchdog(mainId);
-
         if (args is ["msg", .. var request]) return IpcServer.RunClient(string.Join(' ', request));
 
         bool debug = args.Contains("--debug");
@@ -64,6 +62,8 @@ internal static class Program
             return 1;
         }
 
+        // The session mutex makes it safe to reclaim a previous instance's bar.
+        AppBarRecovery.Cleanup(crashed: true);
         if (restore)
         {
             Console.WriteLine($"Recovered {Session.Repair()} windows.");
@@ -81,8 +81,6 @@ internal static class Program
             Log.Error("Crashed, restoring windows", e.ExceptionObject as Exception);
             _manager?.RestoreWindows();
         };
-
-        Session.StartWatchdog();
 
         // A normal (never shown) top-level window: message-only windows do not get WM_DISPLAYCHANGE.
         RegisterClass("HyprWin", Proc);
@@ -138,9 +136,7 @@ internal static class Program
             _manager.Stop();
             _tray.Show(false, paused: false);
             UiThread.Stop();
-            // A normal close already unregistered the bars. The child cannot reliably
-            // query ExitCode for a process it opened by PID after that process exits.
-            AppBarRecovery.Cleanup(Environment.ProcessId, crashed: false);
+            AppBarRecovery.Cleanup(crashed: false);
         }
         return 0;
     }

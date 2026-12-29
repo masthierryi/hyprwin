@@ -138,22 +138,34 @@ internal static partial class Program
         Check("quit restores both", Restored);
         if (seconds == 0)
         {
-            // A momentarily absent mutex does not mean the recovery child has finished.
-            string marker = $"{log}.{manager.Id}.watchdog";
-            Check("first recovery child exited before relaunch", () =>
-            {
-                if (!File.Exists(marker) || !int.TryParse(File.ReadAllText(marker), out int pid)) return false;
-                try { using var child = Process.GetProcessById(pid); return child.HasExited; }
-                catch (ArgumentException) { return true; }
-            });
+            Check("no watchdog process started", () => !File.Exists($"{log}.{manager.Id}.watchdog"));
             using var crash = Process.Start(start) ?? throw new Exception("Cannot start crash manager");
             Request(crash, "status").GetAwaiter().GetResult();
-            Check("ready for watchdog recovery", Tiled);
+            Check("ready for recovery", Tiled);
             Request(crash, "dispatch workspace 98").GetAwaiter().GetResult();
             Check("hidden before killing manager", () => !IsWindowVisible(a) && !IsWindowVisible(b));
             original = (Window.OuterRect(a), Window.OuterRect(b));
             crash.Kill();
-            Check("real recovery child restores both clients", Restored);
+            Check("crashed manager exited", () => crash.HasExited);
+            if (animations)
+            {
+                // A fresh config exercises the embedded daily settings on restart.
+                File.Delete(config);
+                using var restart = Process.Start(start) ?? throw new Exception("Cannot restart manager");
+                Check("first start writes the embedded config", () => File.Exists(config) && File.ReadAllText(config) == LuaConfig.DefaultText);
+                Request(restart, "pause").GetAwaiter().GetResult();
+                Check("restart and pause recover both clients", () => Window.IsShown(a) && Window.IsShown(b));
+                Request(restart, "quit").GetAwaiter().GetResult();
+                Check("restarted manager exits cleanly", () => restart.HasExited && restart.ExitCode == 0);
+            }
+            else
+            {
+                var repair = new ProcessStartInfo(host, ["--restore"]) { CreateNoWindow = true, UseShellExecute = false };
+                repair.Environment["HYPRWIN_TEST_DESKTOP"] = desktop;
+                using var recovery = Process.Start(repair) ?? throw new Exception("Cannot start repair");
+                Check("standalone repair exits cleanly", () => recovery.HasExited && recovery.ExitCode == 0);
+                Check("repair restores both clients without changing their frames", Restored);
+            }
         }
         Check("no application errors", () => File.Exists(log) && !File.ReadLines(log).Any(line => line.Contains(" ERROR ")));
     }

@@ -7,7 +7,7 @@
     <ApplicationManifest>../../src/HyprWin/app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Run the application entry point, pipe, hooks and recovery child unchanged.
+    <!-- Run the application entry point, pipe, hooks and recovery unchanged.
          Only the logger (which also determines Session.FilePath) is test-specific. -->
     <Compile Include="../../src/HyprWin/**/*.cs"
              Exclude="../../src/HyprWin/obj/**;../../src/HyprWin/bin/**;../../src/HyprWin/Logging/Log.cs" />

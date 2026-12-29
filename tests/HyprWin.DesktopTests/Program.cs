@@ -640,7 +640,7 @@ internal static partial class Program
         long frameBytes = Handoff(slot, original.Item1);
         Console.WriteLine($"Frame handoff bytes {frameBytes}, warmup bytes {coldBytes}");
         Check("warm visual frame handoff allocates zero bytes", () => frameBytes == 0, 100);
-        Check("watchdog never removes a reused live appbar handle", () => !AppBarRecovery.Orphan(a));
+        Check("recovery never removes a reused live appbar handle", () => !AppBarRecovery.Orphan(a));
         var gate = new WindowManager.DisplayGate();
         var aPanel = new WindowManager.Display(1, "A", "id1", default, new(0, 0, 100, 100), 1);
         var bPanel = aPanel with { Handle = 2, Name = "B", Id = "id2" };
