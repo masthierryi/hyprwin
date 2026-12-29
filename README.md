@@ -4,6 +4,8 @@ A tiling window manager for Windows 10 and 11, inspired by [Hyprland](https://hy
 
 ## Start HyprWin
 
+Download [hyprwin.exe](https://github.com/masthierryi/hyprwin/releases/latest/download/hyprwin.exe)
+or choose the [installer or portable ZIP](https://github.com/masthierryi/hyprwin/releases/latest).
 Quit any running HyprWin or GlazeWM first. Double-click **hyprwin.exe**. The Windows x64
 Daily build includes the runtime and the reviewed settings in one file. It runs until you quit.
 Press **Ctrl+Alt+Shift+Q** to quit or **Ctrl+Alt+Shift+P** to pause or resume.
@@ -120,5 +122,5 @@ pwsh -File installer/portable.ps1    # optional portable ZIP and SHA-256 from th
 
 CI runs the tests on a real Windows desktop, and also installs, updates and uninstalls the setup program there. To
 publish a release, raise the version in `src/HyprWin/HyprWin.csproj`, update `docs/RELEASE_NOTES.md`, push, and start
-the [CI workflow](https://github.com/wcif/hyprwin/actions/workflows/ci.yml) by hand with "Publish this version as a
+the [CI workflow](https://github.com/masthierryi/hyprwin/actions/workflows/ci.yml) by hand with "Publish this version as a
 release" ticked. It publishes once all tests pass. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

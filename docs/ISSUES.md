@@ -4,6 +4,12 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**0.9.1 packaging.** [CI run 52519212285](https://github.com/masthierryi/hyprwin/actions/runs/52519212285)
+failed on the removed PARITY.md file and on a pending pipe write in the smoke fixture.
+Validate the shipped README in the portable ZIP and wait for the startup status write to complete.
+The installer job also builds and checks the standalone Daily executable. Release assets include
+Daily, Setup, the portable ZIP and a SHA-256 manifest.
+
 **Daily executable, supersedes the shortcut setup below.** The Daily publish profile packages
 one self-contained Windows x64 GUI executable. Both shortcuts point directly to it without
 arguments. The reviewed Lua is the embedded first-run file. The timed PowerShell script is

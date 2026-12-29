@@ -38,7 +38,7 @@ finally { $stream.Dispose() }
 
 $archive = [System.IO.Compression.ZipFile]::OpenRead("$path.partial")
 try {
-    foreach ($file in ($required + @('docs/CONFIG.md', 'docs/PARITY.md', 'example-init.lua', 'examples/desktop.lua'))) {
+    foreach ($file in ($required + @('docs/CONFIG.md', 'README.md', 'example-init.lua', 'examples/desktop.lua'))) {
         if ($archive.GetEntry($file).Length -lt 1) { throw "Invalid ZIP entry $file" }
     }
 }

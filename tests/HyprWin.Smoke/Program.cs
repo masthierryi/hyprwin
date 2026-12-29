@@ -65,7 +65,7 @@ try
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         pipe.ConnectAsync(deadline.Token).GetAwaiter().GetResult();
-        pipe.WriteAsync("status\n"u8.ToArray(), deadline.Token).GetAwaiter().GetResult();
+        pipe.WriteAsync("status\n"u8.ToArray(), deadline.Token).AsTask().GetAwaiter().GetResult();
         using var reader = new StreamReader(pipe);
         var reply = reader.ReadLineAsync(deadline.Token).AsTask().GetAwaiter().GetResult();
         using var status = JsonDocument.Parse(reply ?? throw new IOException("Missing startup status"));
