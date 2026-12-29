@@ -20,9 +20,9 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
     public Dictionary<string, string>? Displays { get; init; }
 
     public sealed record Entry(long Hwnd, uint Pid, string Workspace, bool Floating, bool Hidden, bool Layered,
-        bool Pinned = false, Rect? PseudoSize = null, string? Class = null)
+        bool Pinned = false, Rect? PseudoSize = null, string? Class = null, bool RestoreAlpha = false)
     {
-        public bool Pending => Hidden || Layered;
+        public bool Pending => Hidden || Layered || RestoreAlpha;
 
         public Entry Observed()
         {
@@ -31,6 +31,7 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
             return this with
             {
                 Hidden = Hidden && !IsWindowVisible(hwnd),
+                RestoreAlpha = RestoreAlpha && Win32.Layered.SimpleAlpha(hwnd, 0),
                 Layered = Layered && (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
             };
         }
@@ -104,6 +105,8 @@ internal sealed record Session(IReadOnlyList<string> Visible, IReadOnlyList<Sess
             nint hwnd = (nint)w.Hwnd;
             if (!w.Pending || !w.Matches(hwnd)) continue;
             var pending = w.Observed();
+            if (pending.RestoreAlpha)
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
             if (pending.Layered)
             {
                 // Restoring alpha is immediate. Removing the style can block in the client.

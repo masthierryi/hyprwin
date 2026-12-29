@@ -17,6 +17,11 @@ internal sealed class Motion
         velocity = default;
         double t = Math.Clamp((now - Start) / Animation.Duration, 0, 1);
         if (t == 1) return To;
+        if (WorkspaceSlide && From.Width == To.Width && From.Height == To.Height)
+        {
+            double progress = Animation.Curve.At(t);
+            return From.Moved((int)Math.Round((To.X - From.X) * progress), (int)Math.Round((To.Y - From.Y) * progress));
+        }
         if (!Animation.Spring) return Rect.Glide(From, To, Animation.Curve.At(t));
         double scale = (double)Spring.Duration / Animation.Duration;
         double seconds = Spring.Duration * t / 1000;
@@ -142,6 +147,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
 
     // Written by the style worker. A pending request may have been refused by an already-layered app.
     public volatile bool OwnsLayer;
+    public bool BorrowedAlpha; // Workspace slides only. Never remove the app's layered style.
     public LayerState Layer { get; set; }
     public Task LayerTask { get; set; } = Task.CompletedTask;
     public double Alpha { get; set; } = 1;

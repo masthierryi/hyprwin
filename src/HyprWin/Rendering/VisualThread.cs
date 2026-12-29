@@ -25,8 +25,30 @@ internal static class VisualThread
     internal static Action<long>? FrameBytes { get; set; }
     public static void Add(IVisual item) { New.Enqueue(item); Signal(); }
 
+    // Don't wake the renderer half way through the manager's list of windows.
+    // The expiry timer and other producers remain independent.
+    [ThreadStatic] private static int _batch;
+    [ThreadStatic] private static bool _changed;
+
+    // One manager publishes frames. Latch a single committed frame for each
+    // visual pass, including timer ticks that race a batch still being written.
+    private static long _committed;
+    public static long Writing => _batch == 0 ? 0 : Volatile.Read(ref _committed) + 1;
+    public static long Reading { get; private set; }
+
+    public static void BeginFrame() => _batch++;
+
+    public static void EndFrame()
+    {
+        if (--_batch != 0 || !_changed) return;
+        _changed = false;
+        Interlocked.Increment(ref _committed);
+        Signal();
+    }
+
     public static void Signal()
     {
+        if (_batch != 0) { _changed = true; return; }
         uint id = Volatile.Read(ref _thread);
         if (id != 0 && Interlocked.Exchange(ref _pending, 1) == 0 && !PostThreadMessage(id, Wake, 0, 0))
             Interlocked.Exchange(ref _pending, 0);
@@ -44,6 +66,7 @@ internal static class VisualThread
             long before = measure == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
             Interlocked.Exchange(ref _pending, 0);
             while (New.TryDequeue(out var item)) Active.Add(item);
+            Reading = Volatile.Read(ref _committed);
             long now = Environment.TickCount64;
             for (int i = Active.Count - 1; i >= 0; i--)
             {
@@ -59,12 +82,17 @@ internal static class VisualThread
 /// <summary>Single writer, single reader. Skip a torn sample and take the next one.</summary>
 internal sealed class FrameSlot<T> where T : struct
 {
-    private T _value;
-    private int _version, _read;
+    private T _value, _previous;
+    private long _frame, _previousFrame;
+    private int _version, _read, _previousVersion;
 
     public void Publish(T value)
     {
-        Interlocked.Increment(ref _version);
+        long frame = VisualThread.Writing;
+        int version = Interlocked.Increment(ref _version);
+        if (frame != 0 && frame != _frame)
+            (_previous, _previousFrame, _previousVersion) = (_value, _frame, version - 1);
+        _frame = frame;
         _value = value;
         Interlocked.Increment(ref _version);
         VisualThread.Signal();
@@ -73,10 +101,13 @@ internal sealed class FrameSlot<T> where T : struct
     public bool Read(out T value)
     {
         int version = Volatile.Read(ref _version);
-        value = _value;
+        bool previous = _frame > VisualThread.Reading;
+        value = previous ? _previous : _value;
+        int sample = previous ? _previousVersion : version;
+        bool available = !previous || _previousFrame <= VisualThread.Reading;
         Thread.MemoryBarrier();
-        if (version == _read || (version & 1) != 0 || version != Volatile.Read(ref _version)) return false;
-        _read = version;
+        if (!available || sample == _read || (version & 1) != 0 || version != Volatile.Read(ref _version)) return false;
+        _read = sample;
         return true;
     }
 }

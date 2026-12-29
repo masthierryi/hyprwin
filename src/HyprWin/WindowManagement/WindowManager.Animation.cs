@@ -86,8 +86,11 @@ internal sealed unsafe partial class WindowManager
         if (!workspace && OutputAt(from) != w.Workspace.Output) w.Motion.Direct = true;
         if (previous != null) w.Motion.Published = previous.Published;
         PrepareGhost(w, w.Motion);
-        w.Requested = to;
-        w.Corrections = 0;
+        if (!workspace)
+        {
+            w.Requested = to;
+            w.Corrections = 0;
+        }
         StartFrames();
         if (previous != null) _clock.RequestFrame();
     }
@@ -104,15 +107,20 @@ internal sealed unsafe partial class WindowManager
         StartFrames();
     }
 
+    private static bool CanSlide(ManagedWindow w) => w.Layer == LayerState.Ready
+        && (!w.BorrowedAlpha || Layered.SimpleAlpha(w.Hwnd, w.Motion?.Ghost?.Hidden == true ? (byte)0 : Byte(w.Alpha)));
+
     /// <summary>Shows a window whose workspace became visible.</summary>
     private void Appear(ManagedWindow w)
     {
         bool interrupted = w.Leaving; // it was still on its way out
-        var home = Home(w);
+        // A slide translates the displayed window, including a native minimum
+        // that exceeded its slot. Never animate that discrepancy as a resize.
+        var home = interrupted && w.Motion is { WorkspaceSlide: true } ? Window.Frame(w.Hwnd) : Home(w);
         w.Hidden = w.Leaving = false;
         w.Rest = null;
         bool movable = !IsZoomed(w.Hwnd) && !IsFullscreen(w);
-        if (w.Layer != LayerState.Ready || AnimationFor("workspaces", w) is not { } animation)
+        if (!CanSlide(w) || AnimationFor("workspaces", w) is not { } animation)
         {
             w.Motion = null;
             w.Fade = null;
@@ -139,7 +147,7 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Hides a window whose workspace is no longer visible.</summary>
     private void Leave(ManagedWindow w)
     {
-        if (w.Group is not null || w.Layer != LayerState.Ready || AnimationFor("workspaces", w) is not { } animation)
+        if (w.Group is not null || !CanSlide(w) || AnimationFor("workspaces", w) is not { } animation)
         {
             w.Motion = null;
             w.Fade = null;
@@ -152,7 +160,8 @@ internal sealed unsafe partial class WindowManager
         {
             if (!w.Tiled) w.Rest = home;
             var (x, y) = SlideDistance(w, animation);
-            if (x != 0 || y != 0) StartMotion(w, Window.Frame(w.Hwnd), home.Moved(-x, -y), animation, workspace: true);
+            var visible = Window.Frame(w.Hwnd);
+            if (x != 0 || y != 0) StartMotion(w, visible, visible.Moved(-x, -y), animation, workspace: true);
             else w.Motion = null;
         }
         StartFade(w, 0, animation);
@@ -176,6 +185,8 @@ internal sealed unsafe partial class WindowManager
     /// <summary>Where the window is when nothing is animating it.</summary>
     private Rect Home(ManagedWindow w)
     {
+        if (w.Tiled && !w.Fullscreen && !_config.FloatOnMinimumSize && w.Corrections == MaxCorrections)
+            return Window.Frame(w.Hwnd);
         if (w.Tiled || w.Fullscreen) return w.Target;
         var outer = Window.OuterRect(w.Hwnd);
         var home = w.Rest ?? w.Motion?.To ?? new Rect(outer.X - w.Margins.X, outer.Y - w.Margins.Y, outer.Width - w.Margins.Width, outer.Height - w.Margins.Height);
@@ -220,6 +231,28 @@ internal sealed unsafe partial class WindowManager
         OnFrame();
     }
 
+    // A slide may need a number of DWM registrations on one host. Hold only
+    // that transition until all are ready or the bounded fallback deadline.
+    private double _waitingSlide;
+
+    private void StartReadySlides(double now)
+    {
+        if (_waitingSlide == 0) return;
+        if (now - _waitingSlide < 80)
+        {
+            foreach (var w in _windows.Values)
+                if (w.Motion is { WorkspaceSlide: true, Ghost: { Ready: false, Failed: false } } m && m.Start == _waitingSlide)
+                    return;
+        }
+        foreach (var w in _windows.Values)
+        {
+            if (w.Motion is not { WorkspaceSlide: true } m || m.Start != _waitingSlide) continue;
+            m.Start = now;
+            if (w.Fade is { } fade) fade.Start = now;
+        }
+        _waitingSlide = 0;
+    }
+
     private void OnFrame()
     {
         if (!Running) return;
@@ -230,16 +263,23 @@ internal sealed unsafe partial class WindowManager
             if (GetCursorPos(out var cursor)) TrackGesture(cursor);
             else EndGesture();
         }
-        bool active = _gesture is not null;
-        foreach (var w in _windows.Values)
+        StartReadySlides(start);
+        bool active = _gesture is not null || _waitingSlide != 0;
+        VisualThread.BeginFrame();
+        try
         {
-            if (w.Motion is null && w.Fade is null) continue;
-            if (w.Motion is not null) StepMotion(w, w.Motion, start);
-            if (w.Fade is not null) StepFade(w, w.Fade, start);
-            if (w.Motion == null && w.Fade == null) UpdateBorder(w);
-            else w.Border.Move(w.Motion?.Published ?? Window.Frame(w.Hwnd), (float)Math.Min(1, w.Alpha / OpacityOf(w)));
-            active |= w.Motion is not null || w.Fade is not null;
+            foreach (var w in _windows.Values)
+            {
+                if (w.Motion is null && w.Fade is null) continue;
+                if (_waitingSlide != 0 && w.Motion is { WorkspaceSlide: true } slide && slide.Start == _waitingSlide) continue;
+                if (w.Motion is not null) StepMotion(w, w.Motion, start);
+                if (w.Fade is not null) StepFade(w, w.Fade, start);
+                if (w.Motion == null && w.Fade == null) UpdateBorder(w);
+                else w.Border.Move(w.Motion?.Published ?? Window.Frame(w.Hwnd), (float)Math.Min(1, w.Alpha / OpacityOf(w)));
+                active |= w.Motion is not null || w.Fade is not null;
+            }
         }
+        finally { VisualThread.EndFrame(); }
         if (!active) StopFrames();
         if (Now - start > 30) Log.Debug($"Slow frame: {Now - start:0} ms");
         if (_dirty.Count > 0 || _events.Count > 0 || _tabsChanged) Finish();
@@ -247,7 +287,8 @@ internal sealed unsafe partial class WindowManager
 
     private void PrepareGhost(ManagedWindow w, Motion motion)
     {
-        if ((!motion.WorkspaceSlide && _config.AnimationBackend != AnimationBackend.Ghost) || motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready || !w.OwnsLayer
+        if ((!motion.WorkspaceSlide && _config.AnimationBackend != AnimationBackend.Ghost) || motion.Direct || motion.Ghost != null || w.Layer != LayerState.Ready
+            || !w.OwnsLayer && !(motion.WorkspaceSlide && w.BorrowedAlpha)
             || w.Workspace.Output is not { } output || motion.From == motion.To) return;
         motion.Ghost = new Ghost(w.Hwnd, w.Pid, output.Bounds, _clock);
         motion.Ghost.Publish(motion.From, motion.Opening ? (byte)0 : Byte(w.Alpha));
@@ -288,9 +329,9 @@ internal sealed unsafe partial class WindowManager
             motion.Ghost?.Publish(motion.To, Byte(motion.WorkspaceSlide ? OpacityOf(w) : w.Alpha));
             return;
         }
-        if (motion.WorkspaceSlide) w.Alpha = w.Leaving ? 0 : OpacityOf(w);
+        if (motion.WorkspaceSlide && motion.Ghost is { Hidden: true }) w.Alpha = w.Leaving ? 0 : OpacityOf(w);
         w.Motion = null;
-        SetAlpha(w, w.Alpha);
+        SetAlpha(w, motion.WorkspaceSlide && !w.Leaving ? OpacityOf(w) : w.Alpha);
         if (motion.ReturningFromTile != null) ScheduleSave();
         TellTaskbar(w);
     }
@@ -312,7 +353,7 @@ internal sealed unsafe partial class WindowManager
         PrepareGhost(w, motion);
         if (motion.Ghost is { } ghost)
         {
-            if (!ghost.Ready && !ghost.Failed && elapsed < startupBudget) return;
+            if (!motion.WorkspaceSlide && !ghost.Ready && !ghost.Failed && elapsed < startupBudget) return;
             byte opacity = Byte(motion.WorkspaceSlide ? OpacityOf(w) : w.Alpha);
             if (ghost.Hide(motion.WorkspaceSlide && w.Leaving ? (byte)0 : opacity))
             {
@@ -387,7 +428,7 @@ internal sealed unsafe partial class WindowManager
     // ---- Opacity ------------------------------------------------------------------------------
 
     private double OpacityOf(ManagedWindow w) =>
-        w.Fullscreen || w.NativeFullscreen ? 1
+        w.BorrowedAlpha || w.Fullscreen || w.NativeFullscreen ? 1
         : w.Effects.Opacity
             ?? (w.Hwnd == _active ? _config.ActiveOpacity : _config.InactiveOpacity);
 
@@ -424,6 +465,12 @@ internal sealed unsafe partial class WindowManager
 
     private static void RemoveLayer(ManagedWindow w)
     {
+        if (w.BorrowedAlpha)
+        {
+            if (w.StillExists && Layered.SimpleAlpha(w.Hwnd, 0))
+                SetLayeredWindowAttributes(w.Hwnd, 0, 255, LWA_ALPHA);
+            w.BorrowedAlpha = false;
+        }
         (w.Layer, w.Fade, w.Alpha) = (LayerState.None, null, 1);
         w.LayerTask = w.LayerTask.ContinueWith(_ =>
         {
@@ -435,8 +482,11 @@ internal sealed unsafe partial class WindowManager
     private void OnLayered(ManagedWindow w)
     {
         if (_windows.GetValueOrDefault(w.Hwnd) != w || w.Layer != LayerState.Pending) return;
-        if (!w.OwnsLayer || !SaveSession())
+        w.BorrowedAlpha = !w.OwnsLayer && w.StillExists && Layered.SimpleAlpha(w.Hwnd, 255);
+        if (w.BorrowedAlpha) (w.Alpha, w.Fade) = (1, null);
+        if ((!w.OwnsLayer && !w.BorrowedAlpha) || !SaveSession())
         {
+            w.BorrowedAlpha = false;
             if (w.OwnsLayer) RemoveLayer(w);
             (w.Layer, w.Fade, w.Alpha) = (LayerState.Refused, null, 1);
             Log.Debug($"{w} cannot be made translucent");
@@ -450,6 +500,14 @@ internal sealed unsafe partial class WindowManager
     private static void SetAlpha(ManagedWindow w, double alpha)
     {
         if (w.Layer is LayerState.None or LayerState.Refused) return;
+        if (w.BorrowedAlpha)
+        {
+            if (alpha is not (0 or 1)) return;
+            if (alpha != w.Alpha && w.Motion?.Ghost?.Hidden != true && Layered.SimpleAlpha(w.Hwnd, Byte(w.Alpha)))
+                SetLayeredWindowAttributes(w.Hwnd, 0, Byte(alpha), LWA_ALPHA);
+            w.Alpha = alpha;
+            return;
+        }
         if (w.Layer == LayerState.Ready && w.Motion?.Ghost?.Hidden != true)
         {
             byte wanted = Byte(alpha);

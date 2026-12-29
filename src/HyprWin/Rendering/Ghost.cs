@@ -14,6 +14,7 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
     private static readonly Dictionary<Rect, Host> Hosts = [];
     private static bool _registered;
     private static int _count;
+    internal static Action<nint, Rect>? TraceFrame { get; set; }
     public static int Count => Volatile.Read(ref _count);
 
     private sealed class Host(nint hwnd)
@@ -123,7 +124,11 @@ internal sealed unsafe partial class Ghost : VisualThread.IVisual, IDisposable
                 _ready = true;
                 _clock?.RequestFrame();
             }
-            else if (Hidden) TraceWrite?.Invoke("ThumbnailFrame", _source);
+            else if (Hidden)
+            {
+                TraceFrame?.Invoke(_source, sample.Frame);
+                TraceWrite?.Invoke("ThumbnailFrame", _source);
+            }
             return keep = true;
         }
         finally

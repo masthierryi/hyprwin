@@ -15,6 +15,9 @@ internal static partial class Program
     private static void TestSlides(nint target)
     {
         nint a = Open("Slide A", 50), b = Open("Slide B", 100);
+        nint c = Open("Slide C", 150, WS_EX_LAYERED);
+        SetLayeredWindowAttributes(c, 0, 255, LWA_ALPHA);
+        bool Opaque() => GetLayeredWindowAttributes(c, out _, out byte value, out uint flags) && value == 255 && flags == LWA_ALPHA;
         var config = new Config { Animations = false, AnimationBackend = AnimationBackend.Ghost, FocusFollowsMouse = false };
         var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
         wm.Start();
@@ -22,10 +25,39 @@ internal static partial class Program
         Check("separate workspaces", () => IsWindowVisible(a) && !IsWindowVisible(b));
         wm.ApplyConfig(config with { Animations = true });
         Check("layered pair", () => Session.Load(Journal).Windows.Count(e => e.Layered) == 2 && Ghost.Count == 0);
-        int removed = 0, revealed = 0;
+        int removed = 0, revealed = 0, ready = 0, early = 0;
+        // Simulate an app enforcing its own width after placement, like the review browser.
+        var outer = Window.OuterRect(c);
+        SetWindowPos(c, 0, 0, 0, outer.Width + 36, outer.Height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        var left = Window.Frame(a);
+        var right = Window.Frame(c);
+        Rect movedA = default, movedC = default;
+        Ghost.TraceFrame = (hwnd, frame) =>
+        {
+            if (hwnd == a) movedA = frame;
+            if (hwnd == c) movedC = frame;
+        };
+        int frames = 0, split = 0, together = 0, drift = 0;
+        VisualThread.FrameBytes = _ =>
+        {
+            if (frames == 3)
+            {
+                together++;
+                int dx = movedA.X - left.X;
+                if (movedA != left.Moved(dx, 0) || movedC != right.Moved(dx, 0)) drift++;
+            }
+            else if (frames > 0 && Volatile.Read(ref revealed) == 0) split++;
+            frames = 0;
+        };
         TraceWrite = (name, hwnd) =>
         {
-            if (hwnd != a && hwnd != b) return;
+            if (hwnd != a && hwnd != b && hwnd != c) return;
+            if (name == "ThumbnailReady" && Interlocked.Increment(ref ready) == 2) Thread.Sleep(45);
+            if (name == "ThumbnailFrame")
+            {
+                frames++;
+                if (Volatile.Read(ref ready) < 3) Interlocked.Increment(ref early);
+            }
             if (name == "ThumbnailRemoved") Interlocked.Increment(ref removed);
             if (name == "Reveal") Interlocked.Increment(ref revealed);
         };
@@ -33,20 +65,33 @@ internal static partial class Program
         {
             var timer = Stopwatch.StartNew();
             wm.Execute("workspace", "2");
-            Check("both slides in flight", () => Ghost.Count == 2 && timer.ElapsedMilliseconds >= 65);
+            Check("workspace in flight", () => timer.ElapsedMilliseconds >= 115);
+            if (ready != 3 || early != 0 || Ghost.Count != 3)
+                throw new Exception($"Workspace split up: {ready} ready, {early} early frames, {Ghost.Count} registered");
             wm.Execute("workspace", "1");
             timer.Restart();
             Check("reversal in flight", () => timer.ElapsedMilliseconds >= 50);
-            if (removed != 0 || revealed != 0 || Ghost.Count != 2)
+            if (removed != 0 || revealed != 0 || Ghost.Count != 3)
                 throw new Exception($"Reversal exposed a client mid-slide ({revealed} reveals, {removed} removed, {Ghost.Count} left)");
-            Check("reverse lands once per client", () => Ghost.Count == 0 && removed == 2 && revealed == 2
-                && IsWindowVisible(a) && !IsWindowVisible(b)
+            Check("reverse lands once per client", () => Ghost.Count == 0 && removed == 3 && revealed == 3 && Opaque()
+                && IsWindowVisible(a) && !IsWindowVisible(b) && IsWindowVisible(c)
                 && GetLayeredWindowAttributes(a, out _, out var alpha, out _) && alpha == 255);
+            Console.WriteLine($"Workspace updates: {together} complete, {split} partial");
+            if (drift != 0) throw new Exception($"Tile size or relative position changed in {drift} workspace frames");
+            if (split > 0 || together == 0) throw new Exception("One slide frame reached the visual thread in pieces");
             wm.Execute("workspace", "2");
-            Check("next slide finishes cleanly", () => !IsWindowVisible(a) && IsWindowVisible(b) && Ghost.Count == 0);
+            Check("next slide finishes cleanly", () => !IsWindowVisible(a) && IsWindowVisible(b) && !IsWindowVisible(c) && Ghost.Count == 0);
         }
-        finally { TraceWrite = null; }
+        finally { TraceWrite = null; VisualThread.FrameBytes = null; Ghost.TraceFrame = null; }
+        var recovery = Journal + ".slide";
+        var session = Session.Load(Journal);
+        (session with { Windows = session.Windows.Where(e => e.Hwnd == c).ToArray() }).Save(recovery);
         wm.Stop();
+        Check("quit preserves the app layer", () => IsWindowVisible(c) && Opaque());
+        SetLayeredWindowAttributes(c, 0, 0, LWA_ALPHA);
+        Session.Recover(recovery);
+        Check("crash recovery restores alpha without stripping the app layer", Opaque);
+        File.Delete(recovery);
     }
 
     private static void ProfileMotion(nint target)

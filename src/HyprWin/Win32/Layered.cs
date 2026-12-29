@@ -8,6 +8,11 @@ namespace HyprWin.Win32;
 /// </summary>
 internal static class Layered
 {
+    // An app-owned, constant-alpha surface can join a workspace slide without
+    // changing its style. Never take over color keys or per-pixel transparency.
+    public static bool SimpleAlpha(nint hwnd, byte value) =>
+        GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint flags) && flags == LWA_ALPHA && alpha == value;
+
     /// <returns>False if the app already uses the style for itself, hangs, or Windows does not allow it.</returns>
     public static bool Add(nint hwnd, byte alpha)
     {

@@ -146,6 +146,7 @@ internal sealed unsafe partial class WindowManager
         _outputs.Clear();
         _dirty.Clear();
         _resizeWorkspace = null;
+        _waitingSlide = 0;
         _dragged = _active = 0;
         _hover = default;
         _cursorOutput = null;
@@ -945,7 +946,7 @@ internal sealed unsafe partial class WindowManager
         {
             if (w.Motion is { WorkspaceSlide: true } slide && slide.Start >= preparing)
             {
-                slide.Start = start;
+                _waitingSlide = slide.Start = start;
                 if (w.Fade is { } fade) fade.Start = start;
             }
             UpdateBorder(w);
@@ -1082,7 +1083,8 @@ internal sealed unsafe partial class WindowManager
         var session = new Session(
             _spaces.Outputs.Select(o => o.Active.Name).ToList(),
             _windows.Values.Select(w => new Session.Entry(w.Hwnd, w.Pid, w.Workspace.Name, w.Floating, w.Hidden, w.OwnsLayer,
-                w.Pin is not null, w.PseudoSize, w.Info.Class))
+                w.Pin is not null, w.PseudoSize, w.Info.Class,
+                RestoreAlpha: w.BorrowedAlpha && (w.Hidden || w.Alpha == 0 || w.Motion is { WorkspaceSlide: true })))
                 .Concat(_palettes.Values.Select(p => p.Entry))
                 .Concat(_session.Windows.Where(e => e.Pending && !_palettes.ContainsKey((nint)e.Hwnd) && !_windows.ContainsKey((nint)e.Hwnd) && e.Matches((nint)e.Hwnd))
                     .Select(e => e.Observed()).Where(e => e.Pending)).ToList())

@@ -37,7 +37,7 @@ public class AnimationTests
     {
         var workspace = Config.DefaultAnimations["workspaces"];
         Assert.True(workspace.Slide);
-        Assert.Equal((194, new Curve(.5, .5, .75, 1)), (workspace.Duration, workspace.Curve));
+        Assert.Equal((300, new Curve(.5, .5, .75, 1)), (workspace.Duration, workspace.Curve));
         var border = Config.DefaultAnimations["border"];
         Assert.Equal((539, new Curve(.23, 1, .32, 1)), (border.Duration, border.Curve));
     }
