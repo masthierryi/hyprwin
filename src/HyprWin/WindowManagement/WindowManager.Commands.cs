@@ -21,7 +21,13 @@ internal sealed unsafe partial class WindowManager
         Log.Debug($"Command: {command} {arg}");
         switch (command)
         {
-            case "close": if (selected is { } c) PostMessage(c.Hwnd, WM_CLOSE, 0, 0); break;
+            case "close":
+                if (selected is { } c)
+                {
+                    bool active = GetForegroundWindow() == c.Hwnd;
+                    if (PostMessage(c.Hwnd, WM_CLOSE, 0, 0) && active) c.ActiveCloseAt = Environment.TickCount64;
+                }
+                break;
             case "togglefloating": if (selected is { Sticky: false } f) ToggleFloating(f); break;
             case "movefocus": MoveFocus(Enum.Parse<Direction>(arg, ignoreCase: true)); break;
             case "movewindow": if (selected is { } m) MoveWindow(m, Enum.Parse<Direction>(arg, ignoreCase: true)); break;

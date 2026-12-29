@@ -666,6 +666,12 @@ internal static partial class Program
         denied.Sticky = true;
         Check("close selects last focusable client", () => WindowManager.Previous([older, recent, denied], focusSpace) == recent);
         older.Tiled = recent.Tiled = true;
+        recent.ActiveCloseAt = 100;
+        Check("close survives a foreground change before destruction", () => WindowManager.CloseHandoff(recent, older, 105));
+        Check("cancelled close and unrelated foreground cannot take focus", () =>
+            !WindowManager.CloseHandoff(recent, older, 1000) && !WindowManager.CloseHandoff(recent, null, 105)
+            && !WindowManager.CloseHandoff(recent, denied, 105));
+        recent.ActiveCloseAt = null;
         older.Target = new(0, 0, 500, 500);
         recent.Target = new(500, 0, 500, 500);
         Check("close prefers tile expanding under stationary pointer", () =>

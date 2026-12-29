@@ -85,6 +85,7 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
     public Rect? PseudoSize { get; set; }
     public Rect NaturalSize { get; set; } = Window.Frame(hwnd);
     public long FocusOrder { get; set; }
+    public long? ActiveCloseAt { get; set; }
 
     /// <summary>Has a slot in the layout, possibly suspended while minimized or cloaked.</summary>
     public bool Parked { get; set; }

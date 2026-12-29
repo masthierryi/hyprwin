@@ -386,6 +386,7 @@ internal sealed unsafe partial class WindowManager
         w.Shown = shown;
         if (!shown)
         {
+            if (hwnd == _active && !IsWindowVisible(hwnd)) w.ActiveCloseAt = Environment.TickCount64;
             if (_gesture?.Window == w) CancelGesture();
             w.Motion = null;
             DetachTab(w);
@@ -397,6 +398,7 @@ internal sealed unsafe partial class WindowManager
         }
         else
         {
+            w.ActiveCloseAt = null;
             if (w.Tiled)
             {
                 w.Workspace.Suspend(hwnd, native);
@@ -459,6 +461,13 @@ internal sealed unsafe partial class WindowManager
 
     private Workspace? _closedOn;
 
+    // Windows may activate a neighbor between WM_CLOSE / HIDE and DESTROY.
+    // Only follow that handoff briefly, and never across workspaces or into another app's dialog.
+    internal static bool CloseHandoff(ManagedWindow closing, ManagedWindow? successor, long now) =>
+        closing.ActiveCloseAt is { } at && now - at is >= 0 and <= SettleTime
+        && successor is { Tiled: true } && successor.Workspace == closing.Workspace
+        && !closing.Hidden && !closing.Leaving;
+
     private void Forget(ManagedWindow w, bool destroyed = false)
     {
         if (_gesture?.Window == w) CancelGesture();
@@ -472,11 +481,12 @@ internal sealed unsafe partial class WindowManager
         w.Border.Dispose();
         _windows.Remove(w.Hwnd);
         w.Workspace.Windows.Remove(w.Hwnd);
+        bool wasActive = _active == w.Hwnd && w.Workspace.LastFocused == w.Hwnd;
         if (w.Workspace.LastFocused == w.Hwnd)
-        {
             w.Workspace.LastFocused = Previous(_windows.Values, w.Workspace)?.Hwnd ?? 0;
-            if (_active == w.Hwnd && (destroyed || !w.StillExists)) _closedOn = w.Workspace;
-        }
+        if ((destroyed || !w.StillExists) && (wasActive ||
+            CloseHandoff(w, _windows.GetValueOrDefault(GetForegroundWindow()), Environment.TickCount64)))
+            _closedOn = w.Workspace;
     }
 
     private bool _keyboard;
@@ -1149,6 +1159,7 @@ internal sealed unsafe partial class WindowManager
             if (space.Visible && Previous(_windows.Values, space, cursor, hit) is { OnScreen: true, Hidden: false } next)
             {
                 space.LastFocused = next.Hwnd;
+                if (Log.Verbose) Log.Debug($"Focus after close: {next.Hwnd:X}, pointer {cursor?.X},{cursor?.Y}, hit {hit:X}");
                 if (GetForegroundWindow() != next.Hwnd) Focus(next);
             }
         }

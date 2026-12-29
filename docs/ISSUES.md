@@ -4,6 +4,12 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**Win+Q focus race.** Run 52536091418 showed Windows activating the previous tile
+between hide and destruction. Remember an active close for up to 250 ms and accept
+only a tiled successor on the same workspace. Check expiry on a private desktop.
+The hosted test minimizes its overlapping fixtures and verifies the actual pointer
+target again immediately before Win+Q.
+
 **Hosted desktop focus.** The screenshot from [run 52535318027](https://github.com/masthierryi/hyprwin/actions/runs/52535318027)
 also showed Character Map and the runner console above the tiles. Wait for the launched window
 before closing it and confirm its process exits. Start hover from a managed foreground window

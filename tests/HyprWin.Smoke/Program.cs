@@ -374,8 +374,11 @@ try
     Press(Win, 'S');
     Check("(empty scratchpad)", () => Tiled(a, b, c, d));
 
-    // An empty scratchpad can leave the hosted runner console in front of the tiles.
-    // Begin the hover test with the target exposed and another managed window active.
+    // As in the drag check, remove the floating anchors so raising a tile cannot
+    // restack it behind the hosted runner's console along with the dialog.
+    ShowWindowAsync(dialog, SW_SHOWMINNOACTIVE);
+    ShowWindowAsync(tool, SW_SHOWMINNOACTIVE);
+    Check("float and tool clear the pointer path", () => IsIconic(dialog) && IsIconic(tool));
     var pointerTarget = remaining.Where(h => h != x).OrderBy(h => Window.Frame(h).Y).First();
     Focus(pointerTarget);
     Focus(y);
@@ -386,8 +389,12 @@ try
     Check("hover before close", () => GetForegroundWindow() == pointerTarget);
     Focus(x);
     Focus(y);
+    Check("pointer stays over the target before close", () => GetCursorPos(out var p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == pointerTarget);
     Press(Win, 'Q');
     Check("SUPER+Q focuses the tile under the stationary cursor", () => !IsWindow(y) && Tiled(remaining) && GetForegroundWindow() == pointerTarget);
+    ShowWindowAsync(dialog, SW_SHOWNOACTIVATE);
+    ShowWindowAsync(tool, SW_SHOWNOACTIVATE);
+    Check("restore float and tool after close", () => Unmoved(dialog, tool));
     nint[] rest = remaining.Append(dialog).Append(tool).ToArray();
 
     void RememberFrames()
