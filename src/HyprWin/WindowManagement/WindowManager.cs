@@ -145,6 +145,7 @@ internal sealed unsafe partial class WindowManager
         _windows.Clear();
         _outputs.Clear();
         _dirty.Clear();
+        _resizeWorkspace = null;
         _dragged = _active = 0;
         _hover = default;
         _cursorOutput = null;
@@ -1155,6 +1156,14 @@ internal sealed unsafe partial class WindowManager
         Changed?.Invoke();
     }
 
+    private Workspace? _resizeWorkspace;
+
+    private void MarkResize(Workspace workspace)
+    {
+        _resizeWorkspace = workspace;
+        _dirty.Add(workspace);
+    }
+
     private void ArrangeDirty()
     {
         if (_dirty.Count > 0) ScheduleSave();
@@ -1162,7 +1171,9 @@ internal sealed unsafe partial class WindowManager
         {
             var workspace = _dirty.First();
             _dirty.Remove(workspace);
-            if (workspace.Visible) Arrange(workspace); // the others are arranged when they are shown
+            bool resizing = workspace == _resizeWorkspace;
+            if (resizing) _resizeWorkspace = null;
+            if (workspace.Visible) Arrange(workspace, resizing); // the others are arranged when shown
         }
     }
 
@@ -1277,7 +1288,7 @@ internal sealed unsafe partial class WindowManager
         _verifying = false;
     }
 
-    private void Arrange(Workspace workspace)
+    private void Arrange(Workspace workspace, bool resizing)
     {
         foreach (var (w, target) in Frames(workspace, workspace.Layout))
         {
@@ -1292,7 +1303,7 @@ internal sealed unsafe partial class WindowManager
             if (target != w.Target) w.Corrections = 0;
             else if (!_config.FloatOnMinimumSize && w.Corrections == MaxCorrections && !w.Fullscreen) continue;
             w.Target = target;
-            if (!MoveToTarget(w)) Refused(w);
+            if (!MoveToTarget(w, resizing)) Refused(w);
             else VerifyLater(w);
             UpdateBorder(w);
         }

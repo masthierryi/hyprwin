@@ -74,7 +74,7 @@ internal static partial class Program
             // Exclude registration, command dispatch and teardown. Count whole tick handlers
             // on each owning thread, including border drawing and thumbnail updates.
             long start = Stopwatch.GetTimestamp();
-            int steadyEnd = Config.DefaultAnimations["windows"].Duration - 50;
+            int steadyEnd = (label == "resize" ? WindowManager.ResizeDuration : Config.DefaultAnimations["windows"].Duration) - 50;
             bool Steady()
             {
                 double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -96,6 +96,8 @@ internal static partial class Program
             }
             if (firstMove == 0 || request == 0 || reveal == 0 || removed == 0 || _count != 1)
                 throw new Exception($"Incomplete ghost landing or extra real moves: {_count}");
+            if (label == "resize" && Stopwatch.GetElapsedTime(start, request).TotalMilliseconds > 250)
+                throw new Exception($"Divider release waited {Stopwatch.GetElapsedTime(start, request).TotalMilliseconds:F1} ms before the real resize");
             samples++;
             double Ms(long stamp) => Stopwatch.GetElapsedTime(start, stamp).TotalMilliseconds;
             worstReady = Math.Max(worstReady, Ms(ready));

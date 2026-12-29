@@ -21,25 +21,29 @@ internal sealed unsafe partial class WindowManager
 
     // ---- Starting -----------------------------------------------------------------------------
 
+    internal const int ResizeDuration = 180;
+    private static readonly Animation ResizeLanding = Config.DefaultAnimations["windows"] with { Duration = ResizeDuration };
+
     /// <summary>The settings for an animation of a window, with the global speed applied, or null if it should not happen.</summary>
-    private Animation? AnimationFor(string name, ManagedWindow w)
+    private Animation? AnimationFor(string name, ManagedWindow w, bool resizing = false)
     {
         var animation = _config.AnimationRules[name];
         if (!animation.Enabled || !(_config.Animations ?? _systemAnimations)) return null;
         if (w.Effects.NoAnimation) return null;
+        if (resizing && animation == Config.DefaultAnimations["windows"]) animation = ResizeLanding;
         if (_config.AnimationSpeed == 1) return animation;
         return animation with { Duration = Math.Max(1, (int)(animation.Duration / _config.AnimationSpeed)) };
     }
 
     /// <summary>Brings a window to its target. False if Windows does not allow us to move it.</summary>
-    private bool MoveToTarget(ManagedWindow w)
+    private bool MoveToTarget(ManagedWindow w, bool resizing = false)
     {
         if (w.Leaving) return true;
         if (_gesture is { Drag.Started: true } gesture && w == gesture.Window) return true;
         if (w.Motion?.To == w.Target && AnimationFor("windows", w) is not null) return true;
         bool opening = w.Opening;
         w.Opening = false;
-        var animation = AnimationFor(opening ? "open" : "windows", w);
+        var animation = AnimationFor(opening ? "open" : "windows", w, resizing && !opening);
         if (w.Hidden || !w.OnScreen || IsZoomed(w.Hwnd) || IsFullscreen(w) || animation is null)
         {
             w.Motion = null;

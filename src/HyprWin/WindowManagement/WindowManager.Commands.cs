@@ -238,13 +238,13 @@ internal sealed unsafe partial class WindowManager
         if (w.PseudoSize is { } size)
         {
             w.PseudoSize = size with { Width = Math.Max(1, size.Width + x), Height = Math.Max(1, size.Height + y) };
-            _dirty.Add(w.Workspace);
+            MarkResize(w.Workspace);
             return;
         }
         var layout = w.Workspace.Layout;
         if (x != 0 ? layout.MoveEdge(w.Hwnd, Direction.Right, x) || layout.MoveEdge(w.Hwnd, Direction.Left, x)
                    : layout.MoveEdge(w.Hwnd, Direction.Down, y) || layout.MoveEdge(w.Hwnd, Direction.Up, y))
-            _dirty.Add(w.Workspace);
+            MarkResize(w.Workspace);
     }
 
     private (int X, int Y) Step(ManagedWindow w, Direction direction)
@@ -267,7 +267,7 @@ internal sealed unsafe partial class WindowManager
         var r = w.Motion?.To ?? from;
         var target = new Rect(r.X + x, r.Y + y, Math.Max(1, r.Width + width), Math.Max(1, r.Height + height));
         UpdateMargins(w);
-        if (AnimationFor("windows", w) is { } animation) StartMotion(w, from, target, animation);
+        if (AnimationFor("windows", w, resizing: width != 0 || height != 0) is { } animation) StartMotion(w, from, target, animation);
         else
         {
             w.Motion = null;

@@ -183,7 +183,8 @@ internal sealed partial class WindowManager
                 else drag.Resize(w.Workspace.Layout, w.Hwnd, dx, dy);
             }
             else if (drop is { } cursor) Drop(w, cursor);
-            _dirty.Add(w.Workspace);
+            if (resize) MarkResize(w.Workspace);
+            else _dirty.Add(w.Workspace);
         }
         else
         {
@@ -192,7 +193,7 @@ internal sealed partial class WindowManager
             if (!resize) return;
             var from = Window.Frame(w.Hwnd);
             if (from == destination) return;
-            if (AnimationFor("windows", w) is { } animation) StartMotion(w, from, destination, animation);
+            if (AnimationFor("windows", w, resizing: true) is { } animation) StartMotion(w, from, destination, animation);
             else Request(w, destination);
         }
     }
