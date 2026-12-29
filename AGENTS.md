@@ -86,7 +86,8 @@ https://github.com/hyprwm/Hyprland/blob/main/example/hyprland.lua
 - Move and open use a 300 ms critically damped spring, retimed from mass 1 and stiffness 238.12.
   Explicit keyboard and pointer resizes settle in 180 ms by default.
   Opening grows from 87%. The old damping 24.21 is opt-in.
-- Workspaces slide one monitor width horizontally over 194 ms with bezier (0.5,0.5)(0.75,1). Fade is optional.
+- Workspaces slide one monitor width horizontally over 194 ms with bezier (0.5,0.5)(0.75,1).
+  Incoming and outgoing windows share a start time. Reversals keep both thumbnails. Fade is optional.
 - Border color: 539 ms, bezier (0.23,1)(0.32,1).
 
 ## Safety

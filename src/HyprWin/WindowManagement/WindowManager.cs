@@ -910,6 +910,7 @@ internal sealed unsafe partial class WindowManager
         }
         ArrangeDirty(); // positions windows before they appear
         foreach (var w in _windows.Values.Where(w => !w.Hidden && w.Floating && w.OnScreen && !w.Sticky)) KeepOnOutput(w);
+        double preparing = Now;
         foreach (var w in _windows.Values.Where(w => w.Hidden && w.OnScreen)) Appear(w);
 
         // Move the focus before hiding, or Windows picks some window to focus by itself.
@@ -937,7 +938,18 @@ internal sealed unsafe partial class WindowManager
         }
         SyncPalettes();
         foreach (var w in hide) Leave(w);
-        foreach (var w in _windows.Values) UpdateBorder(w);
+        // Start both sides together after journal I/O and focus changes. Leave
+        // unrelated slides already running on another monitor alone.
+        double start = Now;
+        foreach (var w in _windows.Values)
+        {
+            if (w.Motion is { WorkspaceSlide: true } slide && slide.Start >= preparing)
+            {
+                slide.Start = start;
+                if (w.Fade is { } fade) fade.Start = start;
+            }
+            UpdateBorder(w);
+        }
         ScheduleStackCheck();
         StartSettling();
     }

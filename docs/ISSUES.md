@@ -44,6 +44,8 @@ The four Win+mouse release orders passed on screen. The 15-minute stop was the r
 
 **Resize latency.** The divider benchmark timed the single real resize request at 317.2 ms. A dedicated 180 ms default for explicit resizes brought that to 198.9 ms in the first rerun. The profile checks for one request within 250 ms and samples allocations before teardown. Moves, swaps and open keep their existing timing.
 
+**Workspace slides.** The review trace showed the incoming Explorer reveal about 14 ms before the outgoing pair. Start both sides after preparation and journal writes, including their fallback fades. A quick reversal used to reveal one client and remove its thumbnail mid-slide. The new private `--slides` check keeps both thumbnails through reversal, then verifies one reveal per window, correct visibility and zero registrations at rest.
+
 ## Task 3 on Windows 10 19045
 
 **Start on Win release, verified on both buttons in both orders.** The paired Ctrl build still opened Start on Win-first left and right drags. A temporary hook trace with injected input recorded Win down at 20589265, left down and both tagged Ctrl events at 20589359, Win up at 20589640 and left up at 20589671 ms. Mouse-first gave 20588390, 20588500, 20588781 and 20588812 ms respectively. Keyboard flags were 0x10 down and 0x90 up, mouse 0x01. The normal synthetic cases retained foreground. A same-tick burst lost foreground to Explorer despite the mask. These traces cannot establish the shell's treatment of physical input.

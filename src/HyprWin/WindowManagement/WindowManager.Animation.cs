@@ -70,7 +70,9 @@ internal sealed unsafe partial class WindowManager
         double start = Now;
         (double, double, double, double) velocity = default;
         var previous = w.Motion;
-        if (previous != null) from = previous.Sample(start, out velocity);
+        // Reverse from the last submitted slide frame, even if session I/O delayed this command.
+        if (workspace && previous is { WorkspaceSlide: true, Published: { } frame }) from = frame;
+        else if (previous != null) from = previous.Sample(start, out velocity);
         var ghost = w.Motion?.Ghost;
         if (ghost != null && ghost.Screen != w.Workspace.Output?.Bounds)
         {
@@ -115,7 +117,7 @@ internal sealed unsafe partial class WindowManager
             w.Motion = null;
             w.Fade = null;
             SetAlpha(w, OpacityOf(w));
-            if (movable) Request(w, home);
+            if (movable && Window.Frame(w.Hwnd) != home) Request(w, home);
             ShowWindowAsync(w.Hwnd, SW_SHOWNA);
             return;
         }
@@ -127,7 +129,9 @@ internal sealed unsafe partial class WindowManager
             if (movable && Window.Frame(w.Hwnd) != home) Request(w, home);
             ShowWindowAsync(w.Hwnd, SW_SHOWNA);
         }
-        if (movable && from != home) StartMotion(w, from, home, animation, workspace: true);
+        // The real window stays at home during a slide. Its thumbnail may still be halfway out.
+        if (movable && (from != home || interrupted && w.Motion is { WorkspaceSlide: true }))
+            StartMotion(w, from, home, animation, workspace: true);
         else w.Motion = null;
         StartFade(w, OpacityOf(w), animation);
     }
@@ -165,7 +169,7 @@ internal sealed unsafe partial class WindowManager
             Refused(w);
             return;
         }
-        if (w.Rest is { } rest) Request(w, rest);
+        if (w.Rest is { } rest && Window.Frame(w.Hwnd) != rest) Request(w, rest);
         w.Rest = null;
     }
 
@@ -282,7 +286,7 @@ internal sealed unsafe partial class WindowManager
         }
         if (!w.Leaving && (motion.ExplorerResize || motion.Ghost is { Hidden: true }) && !Painted(w, motion, now))
         {
-            motion.Ghost?.Publish(motion.To, Byte(w.Alpha));
+            motion.Ghost?.Publish(motion.To, Byte(motion.WorkspaceSlide ? OpacityOf(w) : w.Alpha));
             return;
         }
         if (motion.WorkspaceSlide) w.Alpha = w.Leaving ? 0 : OpacityOf(w);

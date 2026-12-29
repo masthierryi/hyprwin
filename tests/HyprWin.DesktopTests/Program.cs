@@ -35,6 +35,7 @@ internal static partial class Program
         if (args is ["--explorer"]) return PrivateDesktop.Run("--explorer");
         if (args is ["--terminals"]) return PrivateDesktop.Run("--terminals");
         if (args is ["--idle"]) return PrivateDesktop.Run("--idle");
+        if (args is ["--slides"]) return PrivateDesktop.Run("--slides");
         if (args is ["--preview"]) return PrivateDesktop.Run("--preview");
         if (args is ["--profile-motion"]) return PrivateDesktop.Run("--profile-motion");
         if (args is ["--ipc", "still" or "animations"]) return PrivateDesktop.Run($"--{args[1]}");
@@ -64,6 +65,7 @@ internal static partial class Program
             if (args[0] == "--explorer") { TestExplorer(target); return 0; }
             if (args[0] == "--terminals") { TestTerminals(target, args[1]); return 0; }
             if (args[0] == "--idle") { TestIdle(target); return 0; }
+            if (args[0] == "--slides") { TestSlides(target); return 0; }
             if (args[0] == "--preview") { TestPreview(target); return 0; }
             if (args[0] == "--profile-motion") { ProfileMotion(target); return 0; }
             Test(target, args[1]);

@@ -95,6 +95,7 @@ try {
             }
         }
         Invoke-TestStage idle $desktop @('--idle')
+        Invoke-TestStage slides $desktop @('--slides')
         Invoke-TestStage preview $desktop @('--preview')
         if ([Environment]::OSVersion.Version.Build -eq 19045) { Invoke-TestStage terminal-slots $desktop @('--terminals') }
         Invoke-TestStage explorer-resize $desktop @('--explorer')

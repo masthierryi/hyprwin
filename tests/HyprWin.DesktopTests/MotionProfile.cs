@@ -12,6 +12,43 @@ internal static partial class Program
     private static Action<long>? _managerBytes;
     private static long _paint;
 
+    private static void TestSlides(nint target)
+    {
+        nint a = Open("Slide A", 50), b = Open("Slide B", 100);
+        var config = new Config { Animations = false, AnimationBackend = AnimationBackend.Ghost, FocusFollowsMouse = false };
+        var wm = _manager = new WindowManager(config, target, _ => { }, Journal);
+        wm.Start();
+        wm.Execute("movetoworkspacesilent", "2", b);
+        Check("separate workspaces", () => IsWindowVisible(a) && !IsWindowVisible(b));
+        wm.ApplyConfig(config with { Animations = true });
+        Check("layered pair", () => Session.Load(Journal).Windows.Count(e => e.Layered) == 2 && Ghost.Count == 0);
+        int removed = 0, revealed = 0;
+        TraceWrite = (name, hwnd) =>
+        {
+            if (hwnd != a && hwnd != b) return;
+            if (name == "ThumbnailRemoved") Interlocked.Increment(ref removed);
+            if (name == "Reveal") Interlocked.Increment(ref revealed);
+        };
+        try
+        {
+            var timer = Stopwatch.StartNew();
+            wm.Execute("workspace", "2");
+            Check("both slides in flight", () => Ghost.Count == 2 && timer.ElapsedMilliseconds >= 65);
+            wm.Execute("workspace", "1");
+            timer.Restart();
+            Check("reversal in flight", () => timer.ElapsedMilliseconds >= 50);
+            if (removed != 0 || revealed != 0 || Ghost.Count != 2)
+                throw new Exception($"Reversal exposed a client mid-slide ({revealed} reveals, {removed} removed, {Ghost.Count} left)");
+            Check("reverse lands once per client", () => Ghost.Count == 0 && removed == 2 && revealed == 2
+                && IsWindowVisible(a) && !IsWindowVisible(b)
+                && GetLayeredWindowAttributes(a, out _, out var alpha, out _) && alpha == 255);
+            wm.Execute("workspace", "2");
+            Check("next slide finishes cleanly", () => !IsWindowVisible(a) && IsWindowVisible(b) && Ghost.Count == 0);
+        }
+        finally { TraceWrite = null; }
+        wm.Stop();
+    }
+
     private static void ProfileMotion(nint target)
     {
         var resize = new Motion { From = new(0, 0, 500, 500), To = new(0, 0, 950, 500), Animation = Config.DefaultAnimations["windows"] };
