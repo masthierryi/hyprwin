@@ -313,9 +313,17 @@ try
     var existingMaps = Process.GetProcessesByName("charmap").Select(p => p.Id).ToHashSet();
     foreach (char key in "CHARMAP") Press(key);
     Press(0x0D);
-    Check("typing a name and enter starts the app", () => Launcher() == 0 && Process.GetProcessesByName("charmap").Any(p => !existingMaps.Contains(p.Id)));
-    foreach (var process in Process.GetProcessesByName("charmap").Where(p => !existingMaps.Contains(p.Id))) process.CloseMainWindow();
-    Check("(it is gone)", () => Tiled(a, b, c, d));
+    // A process can exist before CloseMainWindow has a window to close.
+    Process? map = null;
+    Check("typing a name and enter starts the app", () =>
+    {
+        map ??= Process.GetProcessesByName("charmap").FirstOrDefault(p => !existingMaps.Contains(p.Id));
+        map?.Refresh();
+        return Launcher() == 0 && map is { HasExited: false } && map.MainWindowHandle != 0;
+    });
+    map?.CloseMainWindow();
+    Check("(it is gone)", () => map is { HasExited: true } && Tiled(a, b, c, d));
+    map?.Dispose();
 
     if (Environment.GetEnvironmentVariable("CI") is not null) // do not change the wallpaper of a developer
     {
@@ -366,12 +374,14 @@ try
     Press(Win, 'S');
     Check("(empty scratchpad)", () => Tiled(a, b, c, d));
 
-    var pointerTarget = remaining.First(h => h != x);
+    // An empty scratchpad can leave the hosted runner console in front of the tiles.
+    // Begin the hover test with the target exposed and another managed window active.
+    var pointerTarget = remaining.Where(h => h != x).OrderBy(h => Window.Frame(h).Y).First();
+    Focus(pointerTarget);
+    Focus(y);
     var under = Window.Frame(pointerTarget);
-    // The floating tool and dialog cover both lower tile centers at 1024x768.
-    // Use the exposed side and verify the actual hit before checking focus.
     int hoverX = under.X < monitor.Work.Right - under.Right ? under.X + 32 : under.Right - 32;
-    Mouse(hoverX, under.Y + under.Height / 2, 0);
+    Mouse(hoverX, under.Y + 20, 0);
     Check("pointer is over the target tile", () => GetCursorPos(out var p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == pointerTarget);
     Check("hover before close", () => GetForegroundWindow() == pointerTarget);
     Focus(x);

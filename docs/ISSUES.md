@@ -4,6 +4,11 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**Hosted desktop focus.** The screenshot from [run 52535318027](https://github.com/masthierryi/hyprwin/actions/runs/52535318027)
+also showed Character Map and the runner console above the tiles. Wait for the launched window
+before closing it and confirm its process exits. Start hover from a managed foreground window
+with the target exposed. Keep the hit test and both focus assertions.
+
 **0.9.1 release checks.** In [run 52534471206](https://github.com/masthierryi/hyprwin/actions/runs/52534471206)
 the test tool covered a lower tile's center at 1024×768. Hover over the exposed side, verify
 the hit window, then check focus before and after close. A separate restart check raced the
