@@ -81,6 +81,26 @@ internal static partial class Program
             if (split > 0 || together == 0) throw new Exception("One slide frame reached the visual thread in pieces");
             wm.Execute("workspace", "2");
             Check("next slide finishes cleanly", () => !IsWindowVisible(a) && IsWindowVisible(b) && !IsWindowVisible(c) && Ghost.Count == 0);
+            wm.Execute("workspace", "3");
+            Check("empty workspace has no clients", () => !IsWindowVisible(a) && !IsWindowVisible(b) && !IsWindowVisible(c) && Ghost.Count == 0);
+            int landed = 0, outlined = 0, premature = 0;
+            TraceWrite = (name, hwnd) =>
+            {
+                int bit = hwnd == a ? 1 : hwnd == c ? 2 : 0;
+                if (bit == 0) return;
+                if (name == "Reveal") Interlocked.Or(ref landed, bit);
+                if (name != "Border") return;
+                if ((Volatile.Read(ref landed) & bit) == 0 || !IsWindowVisible(hwnd)
+                    || !GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out _) || alpha == 0)
+                    Interlocked.Increment(ref premature);
+                else Interlocked.Or(ref outlined, bit);
+            };
+            wm.Execute("workspace", "1");
+            Check("both destination borders return after reveal", () => Volatile.Read(ref outlined) == 3 && Ghost.Count == 0);
+            Console.WriteLine($"Destination border draws before reveal: {premature}");
+            if (premature != 0) throw new Exception("Destination borders appeared on the empty workspace");
+            wm.Execute("workspace", "2");
+            Check("borrowed layer hidden for recovery", () => !IsWindowVisible(c) && IsWindowVisible(b) && Ghost.Count == 0);
         }
         finally { TraceWrite = null; VisualThread.FrameBytes = null; Ghost.TraceFrame = null; }
         var recovery = Journal + ".slide";

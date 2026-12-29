@@ -4,6 +4,8 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**22:23 review, empty workspace.** At 190236.71 ms a destination border was drawn before the first show request at 190236.86 ms. The private `--slides` test recorded 50 border draws before reveal when returning from empty workspace 3. Keep incoming border windows hidden during arrangement and the slide, then restore them with their clients. The rerun counted zero premature draws, restored both borders and passed reversal and alpha recovery. Check empty 3 to populated 2 on screen.
+
 **22:23 review, unequal Explorer swap.** With one slow folder view, the two thumbnails submitted five unpaired frames and their coordinates or widths drifted apart in eight frames. Start the exchanging folders together after painting, with a bounded wait and independent cleanup. The private `--explorer` rerun counted 22 paired updates, zero partial updates, zero drift and zero stale DWM source sizes. Each folder moved and revealed once. Look for trails and uncovered corners on a physical display, including rapid reversals.
 
 **22:23 review, Explorer and Waterfox.** The trace shows a moving thumbnail before the folder redraw. In `--explorer`, a delayed child view reproduced one background erase and five early frames. Covered folder resizes now keep existing pixels and queue a frame and child repaint without erasing. Wait for visible children as well as the parent, bounded by the existing 120 ms paint timeout. In both swap directions the rerun recorded zero erases, zero early frames and one redraw. Check the real dark Explorer view for white frames in both directions.

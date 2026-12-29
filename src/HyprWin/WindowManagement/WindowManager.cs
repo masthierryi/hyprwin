@@ -1426,7 +1426,10 @@ internal sealed unsafe partial class WindowManager
         bool alone = _config.SmartGaps && w.Tiled && w.Workspace.Layout.Windows.Where(h => !w.Workspace.Suspended.Contains(h)).Take(2).Count() == 1;
         double opacity = OpacityOf(w);
         bool blur = _config.Blur && opacity < 1;
-        if (w.Effects.NoBorder || (_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || fullscreen || IsZoomed(w.Hwnd))
+        // Arrange runs before Appear. A zero-opacity composition visual can still
+        // show its previous outline when its HWND is made visible at home.
+        bool arriving = !w.Leaving && (w.Hidden || w.Motion is { WorkspaceSlide: true });
+        if (arriving || w.Effects.NoBorder || (_config.BorderSize <= 0 && !blur) || !(w.OnScreen || w.Leaving) || alone || fullscreen || IsZoomed(w.Hwnd))
         {
             w.Border.Hide();
             return;
