@@ -1,7 +1,9 @@
 # Configuration
 
-HyprWin reads `%USERPROFILE%\.config\hyprwin\init.lua` and creates it on the first start. It is a normal
-[Lua 5.4](https://www.lua.org/manual/5.4/) program. Saving it applies the changes immediately.
+The [launcher](../artifacts/task3-review.ps1) reads [init.lua](../src/HyprWin.Core/init.lua) and
+regenerates `artifacts/task3-review/review.lua` each time it starts HyprWin. The manager watches
+that generated [Lua 5.4](https://www.lua.org/manual/5.4/) file. Saving it applies changes immediately
+for the current session. The launcher ignores `%USERPROFILE%\.config\hyprwin\init.lua`.
 
 If it has an error, a red banner shows what and where, and the previous settings stay active. Misspelled
 settings and commands are skipped with a warning. `print()` writes to the log.
