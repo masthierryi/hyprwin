@@ -368,7 +368,11 @@ try
 
     var pointerTarget = remaining.First(h => h != x);
     var under = Window.Frame(pointerTarget);
-    Mouse(under.X + under.Width / 2, under.Y + under.Height / 2, 0);
+    // The floating tool and dialog cover both lower tile centers at 1024x768.
+    // Use the exposed side and verify the actual hit before checking focus.
+    int hoverX = under.X < monitor.Work.Right - under.Right ? under.X + 32 : under.Right - 32;
+    Mouse(hoverX, under.Y + under.Height / 2, 0);
+    Check("pointer is over the target tile", () => GetCursorPos(out var p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == pointerTarget);
     Check("hover before close", () => GetForegroundWindow() == pointerTarget);
     Focus(x);
     Focus(y);

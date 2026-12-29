@@ -4,6 +4,11 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**0.9.1 release checks.** In [run 52534471206](https://github.com/masthierryi/hyprwin/actions/runs/52534471206)
+the test tool covered a lower tile's center at 1024×768. Hover over the exposed side, verify
+the hit window, then check focus before and after close. A separate restart check raced the
+config writer. Wait for the replacement manager's status before reading its new file.
+
 **0.9.1 packaging.** [CI run 52519212285](https://github.com/masthierryi/hyprwin/actions/runs/52519212285)
 failed on the removed PARITY.md file and on a pending pipe write in the smoke fixture.
 Validate the shipped README in the portable ZIP and wait for the startup status write to complete.

@@ -152,7 +152,10 @@ internal static partial class Program
                 // A fresh config exercises the embedded daily settings on restart.
                 File.Delete(config);
                 using var restart = Process.Start(start) ?? throw new Exception("Cannot restart manager");
-                Check("first start writes the embedded config", () => File.Exists(config) && File.ReadAllText(config) == LuaConfig.DefaultText);
+                Check("restart creates a fresh config", () => File.Exists(config));
+                // The file can still be open for writing. IPC starts after config loading.
+                Request(restart, "status").GetAwaiter().GetResult();
+                Check("first start writes the embedded config", () => File.ReadAllText(config) == LuaConfig.DefaultText);
                 Request(restart, "pause").GetAwaiter().GetResult();
                 Check("restart and pause recover both clients", () => Window.IsShown(a) && Window.IsShown(b));
                 Request(restart, "quit").GetAwaiter().GetResult();
