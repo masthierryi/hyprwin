@@ -4,6 +4,8 @@ The first column gives the current status. The remaining columns preserve the or
 
 ## Task 3 visual review on Windows 10 19045
 
+**22:23 review, Explorer and Waterfox.** The trace shows a moving thumbnail before the folder redraw. In `--explorer`, a delayed child view reproduced one background erase and five early frames. Covered folder resizes now keep existing pixels and queue a frame and child repaint without erasing. Wait for visible children as well as the parent, bounded by the existing 120 ms paint timeout. In both swap directions the rerun recorded zero erases, zero early frames and one redraw. Check the real dark Explorer view for white frames in both directions.
+
 **22:23 review, Waterfox.** The trace showed 465 and 470 px requests with the bypass flag, then two 502 px frames. The private `--browser` test reproduced both clients shrinking on exchange. Moving between equal layout boxes now keeps a refused dimension when both slots are smaller, even across different edge gaps. The rerun kept both at 502 px and a deliberate resize changed the split. The layout still uses 465 and 470 px. Applications can still exceed their slots after a bypassed placement. Check the fourth split, a workspace round trip and two swaps with real Waterfox.
 
 The four Win+mouse release orders passed on screen. The 15-minute stop was the review watchdog. Keep the gesture release logic and smoke checks. The masking key changed after the screenshot investigation.

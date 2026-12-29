@@ -24,6 +24,8 @@ internal static partial class Program
     private static nint _constrained;
     private static int _minimum, _sizeRequests, _noCopy;
     private static nint _folder;
+    private static nint _folderView;
+    private static int _delayPaint, _viewPainted, _erases;
     private static bool _closeRequested, _client;
     private static readonly string Journal = Path.Combine(Path.GetTempPath(), $"hyprwin-tests-{Guid.NewGuid():N}.json");
 
@@ -87,6 +89,18 @@ internal static partial class Program
 
     private static unsafe nint Message(nint hwnd, uint msg, nint w, nint l)
     {
+        if (msg == WM_APP + 73)
+        {
+            Volatile.Write(ref _folderView, CreateWindowEx(0, "HyprWinFixture", "Folder view",
+                0x50000000 /* WS_CHILD | WS_VISIBLE */, 0, 0, 160, 100, hwnd, 0, GetModuleHandle(0), 0));
+            return 0;
+        }
+        if (msg == WM_ERASEBKGND && hwnd == Volatile.Read(ref _folder)) Interlocked.Increment(ref _erases);
+        if (msg == 0x0F && hwnd == Volatile.Read(ref _folderView) && Interlocked.Exchange(ref _delayPaint, 0) != 0)
+        {
+            Thread.Sleep(55); // Leave the child dirty after the folder frame finishes painting.
+            Volatile.Write(ref _viewPainted, 1);
+        }
         if (msg == 0x46 && hwnd == Volatile.Read(ref _folder) && (*(uint*)(l + 2 * nint.Size + 16) & 0x100) != 0)
             Interlocked.Increment(ref _noCopy);
         if (msg == 0x46 && hwnd == Volatile.Read(ref _constrained)) // WM_WINDOWPOSCHANGING
@@ -363,6 +377,39 @@ internal static partial class Program
             Check("browser resize finished", () => timer.ElapsedMilliseconds >= 600);
             Console.WriteLine($"App-owned browser layer writes {writes}, redraws {redraws}");
             if (writes != 1 || redraws != 1) throw new Exception("Uncovered resize must place once and refresh the client");
+
+            wm.Execute("movetoworkspacesilent", "2", client);
+            PostMessage(covered, WM_APP + 73, 0, 0);
+            timer.Restart();
+            Check("folder view ready", () => Volatile.Read(ref _folderView) != 0 && timer.ElapsedMilliseconds >= 650);
+            wm.Execute("resize", "right", browser);
+            timer.Restart();
+            Check("unequal browser and folder", () => timer.ElapsedMilliseconds >= 500 && Window.Frame(browser).Width != Window.Frame(covered).Width);
+            Volatile.Write(ref _folder, covered);
+            foreach (var source in new[] { browser, covered })
+            {
+                int early = 0, frames = 0;
+                writes = redraws = reveals = _erases = _viewPainted = 0;
+                TraceWrite = (name, hwnd) =>
+                {
+                    if (hwnd != covered) return;
+                    if (name == "SetWindowPos") Interlocked.Increment(ref writes);
+                    if (name == "ExplorerRedraw") Interlocked.Increment(ref redraws);
+                    if (name == "Reveal") Interlocked.Increment(ref reveals);
+                    if (name == "ThumbnailFrame")
+                    {
+                        Interlocked.Increment(ref frames);
+                        if (Volatile.Read(ref _viewPainted) == 0) Interlocked.Increment(ref early);
+                    }
+                };
+                var destination = Window.Frame(browser);
+                Volatile.Write(ref _delayPaint, 1);
+                wm.Execute("movewindow", Window.Frame(source).X < Window.Frame(source == browser ? covered : browser).X ? "right" : "left", source);
+                Check("mixed swap landed", () => Window.Frame(covered) == destination && HyprWin.Rendering.Ghost.Count == 0);
+                Console.WriteLine($"Folder frames {frames}, before child paint {early}, background erases {_erases}, redraws {redraws}");
+                if (early != 0 || _viewPainted == 0 || frames == 0 || writes != 1 || redraws != 1 || reveals != 1 || _erases != 0)
+                    throw new Exception("Covered folder resize exposed an erase or moved before its child repainted");
+            }
         }
         finally { TraceWrite = null; }
     }

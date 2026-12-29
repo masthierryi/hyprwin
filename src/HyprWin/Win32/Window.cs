@@ -21,6 +21,20 @@ internal static unsafe class Window
 
     public static Rect OuterRect(nint hwnd) => GetWindowRect(hwnd, out var r) ? ToRect(r) : default;
 
+    private static readonly EnumWindowsProc CheckPaint = (child, pending) =>
+    {
+        if (!IsWindowVisible(child) || !GetUpdateRect(child, 0, 0)) return true;
+        *(bool*)pending = true;
+        return false;
+    };
+
+    public static bool ChildPaintPending(nint hwnd)
+    {
+        bool pending = false;
+        EnumChildWindows(hwnd, CheckPaint, (nint)(&pending));
+        return pending;
+    }
+
     /// <summary>The bounds the user sees. GetWindowRect also includes the invisible resize border.</summary>
     public static Rect Frame(nint hwnd)
     {

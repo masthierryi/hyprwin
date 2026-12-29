@@ -39,7 +39,7 @@ internal sealed class Motion
     public Ghost? Ghost;
     public bool Landing, Direct;
     public bool WorkspaceSlide, Opening;
-    public bool SingleResize, Redrawn;
+    public bool SingleResize, Redrawn, DeferredPaint, PaintReady;
     private bool _acknowledged;
 
     public bool CanReveal(double now, bool atTarget, bool paintPending = false)
@@ -134,9 +134,20 @@ internal sealed class ManagedWindow(nint hwnd, uint pid, WindowInfo info, Worksp
         get;
         set
         {
+            // An interrupted covered resize may have suppressed the native repaint.
+            if (field is { DeferredPaint: true, Redrawn: false } pending && StillExists) Redraw(pending);
             if (field?.Ghost != value?.Ghost) field?.Ghost?.Dispose();
             field = value;
         }
+    }
+
+    public void Redraw(Motion motion)
+    {
+        motion.Redrawn = true;
+        uint flags = Native.RDW_INVALIDATE | Native.RDW_ALLCHILDREN | Native.RDW_NOERASE;
+        if (motion.DeferredPaint) flags |= Native.RDW_FRAME;
+        Native.TraceWrite?.Invoke(Info.Class == "CabinetWClass" ? "ExplorerRedraw" : "ResizeRedraw", Hwnd);
+        Native.RedrawWindow(Hwnd, 0, 0, flags);
     }
     public Fade? Fade { get; set; }
 

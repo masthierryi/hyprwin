@@ -301,15 +301,11 @@ internal sealed unsafe partial class WindowManager
         bool arrived = Window.OuterRect(w.Hwnd) == Outer(w, motion.To);
         if (motion.SingleResize && !motion.Redrawn && (arrived || now - motion.SentAt >= 120))
         {
-            motion.Redrawn = true;
-            // Queue one child repaint after the async resize. Never synchronously
-            // paint a foreign window or erase a visible fallback to white.
-            const uint flags = RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_NOERASE;
-            TraceWrite?.Invoke(w.Info.Class == "CabinetWClass" ? "ExplorerRedraw" : "ResizeRedraw", w.Hwnd);
-            RedrawWindow(w.Hwnd, 0, 0, flags);
+            w.Redraw(motion);
             if (arrived && now - motion.SentAt < 120) return false;
         }
-        return motion.CanReveal(now, arrived, GetUpdateRect(w.Hwnd, 0, 0));
+        return motion.CanReveal(now, arrived, GetUpdateRect(w.Hwnd, 0, 0)
+            || motion.DeferredPaint && arrived && Window.ChildPaintPending(w.Hwnd));
     }
 
     private void Land(ManagedWindow w, Motion motion, double now)
@@ -359,7 +355,7 @@ internal sealed unsafe partial class WindowManager
             if (ghost.Hide(motion.WorkspaceSlide && w.Leaving ? (byte)0 : opacity))
             {
                 // Give the source the entire motion to repaint at its final size.
-                // Openings start transparent. Existing clients keep moving immediately.
+                // Explorer paints its folder view separately from the top-level frame.
                 if (motion.SingleResize)
                 {
                     if (motion.Sent == null)
@@ -367,10 +363,10 @@ internal sealed unsafe partial class WindowManager
                         (motion.Sent, motion.SentAt) = (Outer(w, motion.To), now);
                         if (!Request(w, motion.To)) { Refused(w); return; }
                     }
-                    if (motion.Opening || !motion.Redrawn)
+                    if (!motion.PaintReady && (motion.Opening || motion.DeferredPaint || !motion.Redrawn))
                     {
-                        bool painted = Painted(w, motion, now);
-                        if (motion.Opening && !painted) return;
+                        motion.PaintReady = Painted(w, motion, now);
+                        if (!motion.PaintReady && (motion.Opening || motion.DeferredPaint)) return;
                     }
                 }
                 var frame = motion.Sample(now, out _);

@@ -1361,7 +1361,12 @@ internal sealed unsafe partial class WindowManager
         var current = Window.OuterRect(w.Hwnd);
         if (current.Width == wanted.Width && current.Height == wanted.Height) flags |= SWP_NOSIZE;
         else if (w.Motion is { SingleResize: true } resize && frame == resize.To)
-            flags |= SWP_NOCOPYBITS;
+        {
+            // A live thumbnail shows Explorer's background erase too. Preserve the
+            // old pixels and queue one non-erasing repaint once the resize arrives.
+            resize.DeferredPaint = w.Info.Class == "CabinetWClass" && resize.Ghost is { Hidden: true };
+            flags |= resize.DeferredPaint ? SWP_NOREDRAW : SWP_NOCOPYBITS;
+        }
         if ((wanted.Width < current.Width || wanted.Height < current.Height)
             && _config.BypassSizeLimits && !_config.FloatOnMinimumSize && w.Tiled && frame == w.Target
             && !w.Hidden && !w.Sticky && !w.Fullscreen && !w.NativeFullscreen && !w.Info.HasOwner
