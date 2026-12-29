@@ -105,7 +105,7 @@ internal sealed partial class WindowManager
         if (resize)
         {
             var outline = drag.Position(true, minimum, bounds);
-            if (first) _preview.Show(0, outline, Scaled(2, w.Workspace.Output!), 0, 1, false, _config.ActiveBorder, null, null);
+            if (first) _preview.Show(0, outline, Scaled(3, w.Workspace.Output!), 0, 1, false, _config.ActiveBorder, null, null);
             else _preview.Move(outline, 1);
         }
         else

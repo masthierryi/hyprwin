@@ -134,6 +134,9 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool RedrawWindow(nint hwnd, nint rect, nint region, uint flags);
     [LibraryImport("dwmapi.dll")] public static partial int DwmSetWindowAttribute(nint hwnd, int attribute, in int value, int size);
     [LibraryImport("dwmapi.dll")] public static partial int DwmFlush();
+    [LibraryImport("user32.dll")] public static partial nint BeginDeferWindowPos(int count);
+    [LibraryImport("user32.dll")] public static partial nint DeferWindowPos(nint batch, nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool EndDeferWindowPos(nint batch);
     internal static Action<string, nint>? TraceWrite { get; set; }
     [LibraryImport("user32.dll", EntryPoint = "SetWindowPos", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static partial bool NativeSetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
     public static bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags)

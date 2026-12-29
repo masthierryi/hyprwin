@@ -199,6 +199,13 @@ internal static partial class Program
             Check("no layered preview or interior-sized surface", () =>
                 (GetWindowLong(preview.Hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) == 0
                 && Window.OuterRect(preview.Hwnd).Height == 3, 300);
+            var smaller = left with { Width = left.Width - 140 };
+            preview.Move(smaller, 1);
+            Check("resize outline moves inside the old tile", () => Window.OuterRect(preview.Hwnd).Width == smaller.Width + 6);
+            if (!SetWindowPos(a, 0, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE))
+                throw new Exception("Could not raise test client");
+            Check("inward preview stays above a late client raise", () => WindowManager.EnumerateWindows()
+                .TakeWhile(h => h != a).Count(h => Window.ClassName(h) == "HyprWinPreview" && IsWindowVisible(h)) == 4, 150);
             Check("four solid strips leave interior untouched", () => WindowManager.EnumerateWindows()
                 .Where(h => Window.ClassName(h) == "HyprWinPreview" && IsWindowVisible(h))
                 .Count(h => Math.Min(Window.OuterRect(h).Width, Window.OuterRect(h).Height) == 3) == 4);

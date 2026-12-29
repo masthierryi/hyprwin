@@ -75,6 +75,7 @@ https://github.com/LGUG2Z/komorebi/blob/master/komorebi/src/animation/ghost.rs
 - Every ghost lands on its own, with a timeout. None may stay on screen.
   https://github.com/LGUG2Z/komorebi/commit/365d705c
 - Win+move and resize previews have a hollow outline with no dimming or backdrop.
+  Keep the preview edges above the client while shrinking. Never promote the client itself.
   https://github.com/LGUG2Z/komorebi/commit/2560ee63
 - An interrupted animation continues from its current position and speed.
 - If hiding or thumbnails fail, move the real window as today.

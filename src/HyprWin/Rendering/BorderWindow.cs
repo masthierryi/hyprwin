@@ -92,18 +92,25 @@ internal sealed class BorderWindow(Func<CompositionBorder>? create = null) : IDi
                 new(r.X - size, r.Bottom, r.Width + size * 2, size),
                 new(r.X - size, r.Y, size, r.Height),
                 new(r.Right, r.Y, size, r.Height)];
+            // Only these four non-activating strips can rise above the client.
+            // Move the edges in one batch so a shrinking outline never tears apart.
             for (int i = 0; i < bars.Length; i++)
             {
                 if (_edges[i] == 0)
                     _edges[i] = CreateWindowEx(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
                         Class, "", WS_POPUP, 0, 0, 0, 0, 0, 0, GetModuleHandle(0), 0);
-                var b = bars[i];
-                if (_edges[i] == 0 || !SetWindowPos(_edges[i], 0, b.X, b.Y, b.Width, b.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW))
-                {
-                    Hide();
-                    return;
-                }
+                if (_edges[i] == 0) { Hide(); return; }
             }
+            nint batch = BeginDeferWindowPos(bars.Length);
+            const nint Topmost = -1;
+            for (int i = 0; i < bars.Length && batch != 0; i++)
+            {
+                var b = bars[i];
+                batch = DeferWindowPos(batch, _edges[i], Topmost, b.X, b.Y, b.Width, b.Height,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+            if (batch == 0 || !EndDeferWindowPos(batch)) { Hide(); return; }
+            TraceWrite?.Invoke("PreviewBatch", _edges[0]);
             Hwnd = _edges[0];
         }
 
